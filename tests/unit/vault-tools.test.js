@@ -35,11 +35,13 @@ describe('vault tools: permissions', () => {
     // Secrets (listSecrets, httpRequest) aren't Vault data: they ask per secret (ADR-0033).
     // createDrive makes a drive, not a Vault record: it asks aiCreateDrive (create-drive.mjs).
     // searchDrives reads the user's drives, like readDriveFile: no Vault data, no prompt.
+    // runTerminalCommand runs in the drive terminal, which asks the user there before a change.
     const gated = CAPABILITIES.filter(
       (c) =>
         c.gates?.personal &&
         !c.gates?.tab &&
         !c.gates?.secrets &&
+        !c.gates?.terminal &&
         !c.namedDescription &&
         c.name !== 'openTab' &&
         c.name !== 'createDrive' &&
