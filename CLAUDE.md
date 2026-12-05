@@ -611,6 +611,14 @@ bound to its pin by `pinUrl`, and `reconcileSpacePins` in `bg/ui/tabs/manager.js
 adopts tabs when the pins change. Rules: `shared/pins.mjs` (tests `tests/unit/pins.test.js`). Pin
 through `togglePinned` / `spacePins`, never by setting `tab.isPinned` alone, or the pin won't sync.
 
+**Importing from Arc.** My Library → Import (`library/js/views/import.js`, also Import from Arc… in the
+Spaces menu) reads Arc's `StorableSidebar.json` through internal `nomad.browserImport`
+(`bg/web-apis/bg/browser-import.ts`, which reads only the file it found or the user picked). The
+format and the mapping are `shared/arc-import.mjs` (tests `tests/unit/arc-import.test.js`): each Arc
+Space goes into the Nomad Space with its name (made if there's none, color the nearest of
+`SPACE_COLORS`), Favorites and top-level pinned tabs become its pins (`spacePins.pinAll`), and tabs in
+folders become its bookmarks with a `folder` path (`spacePins.addBookmarks`). Today tabs stay in Arc.
+
 ### Updating a computer from the phone (ADR-0031)
 
 The phone can ask one of the user's computers to install the newest release and restart. The phone

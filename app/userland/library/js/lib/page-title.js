@@ -21,6 +21,7 @@ export const PAGES = [
   ['contacts', 'Contacts', 'far fa-fw fa-address-card'],
   ['history', 'History', 'fas fa-fw fa-history'],
   ['downloads', 'Downloads', 'fas fa-fw fa-arrow-down'],
+  ['import', 'Import', 'fas fa-fw fa-file-import'],
 ];
 
 export const DEFAULT_PAGE = 'drives';

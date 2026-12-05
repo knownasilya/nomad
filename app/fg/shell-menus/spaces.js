@@ -88,6 +88,9 @@ class SpacesMenu extends LitElement {
               <div class="new-btn" @click=${this.onStartCreate}>
                 <span class="fa fa-plus"></span> New space
               </div>
+              <div class="new-btn" @click=${this.onImportArc}>
+                <span class="fa fa-file-import"></span> Import from Arc…
+              </div>
             `}
       </div>
     `;
@@ -145,6 +148,12 @@ class SpacesMenu extends LitElement {
 
   async onSetPersona(id) {
     await bg.spaces.setPersona(this.activeSpace.id, id);
+    bg.shellMenus.close();
+  }
+
+  // Arc's Spaces come in on My Library → Import (shared/arc-import.mjs).
+  onImportArc() {
+    bg.shellMenus.createTab('nomad://library/import');
     bg.shellMenus.close();
   }
 

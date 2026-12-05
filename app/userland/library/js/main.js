@@ -21,6 +21,7 @@ import './views/bookmarks.js';
 import './views/contacts.js';
 import './views/history.js';
 import './views/downloads.js';
+import './views/import.js';
 
 export class LibraryApp extends LitElement {
   static get properties() {
@@ -212,6 +213,7 @@ export class LibraryApp extends LitElement {
                 ></downloads-view>
               `
             : ''}
+          ${this.view === 'import' ? html`<import-view class="full-size"></import-view>` : ''}
         </main>
       </div>
     `;
