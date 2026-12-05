@@ -164,6 +164,7 @@ export class Pane extends EventEmitter {
 
     // webview state
     this.loadingURL = null; // URL being loaded, if any
+    this.deferred = null; // { url, title } a restored pane loads when first shown, if it hasn't yet
     this.isLoading = false; // is the pane loading?
     this.isQuietLoading = false; // is this load one the user didn't start (session restore)?
     this.isReceivingAssets = false; // has the webview started receiving assets in the current load-cycle?
@@ -269,8 +270,15 @@ export class Pane extends EventEmitter {
     return this.tab && this.tab.browserWindow;
   }
 
+  // A tab restored at startup (or otherwise made in the background) waits to load until it is first
+  // shown (`defer`, `show`), the way Arc and Chrome restore a session: until then its address and
+  // title are the saved ones.
   get url() {
-    return this.webContents.getURL();
+    return this.webContents.getURL() || this.deferred?.url || '';
+  }
+
+  get isDeferred() {
+    return Boolean(this.deferred);
   }
 
   get origin() {
@@ -278,6 +286,7 @@ export class Pane extends EventEmitter {
   }
 
   get title() {
+    if (this.deferred) return this.deferred.title || '';
     var title = this.webContents.getTitle();
     if ((!title || toOrigin(title) === this.origin) && this.driveInfo?.title) {
       // fallback to the index.json title field if the page doesnt provide a title
@@ -445,6 +454,7 @@ export class Pane extends EventEmitter {
     // `quiet` is for loads the user didn't start, like restoring the last session: the tab strip
     // leaves out the spinner until the load ends. Any later loadURL or reload shows it again.
     const { quiet, ...loadOpts } = opts || {};
+    this.deferred = null;
     this.isQuietLoading = Boolean(quiet);
     // hyper://<name>/ is a shortcut to what the user named (hyper/names.js): the tab goes to the
     // real address, so the drive keeps one origin and no page can resolve a name for itself.
@@ -454,8 +464,21 @@ export class Pane extends EventEmitter {
   }
 
   reload() {
+    if (this.deferred) return this.wake();
     this.isQuietLoading = false;
     this.webContents.reload();
+  }
+
+  // Keep `url` to load when the pane is first shown, with the title it had when it was saved.
+  defer(url, title = '') {
+    this.deferred = { url, title: typeof title === 'string' ? title : '' };
+  }
+
+  // Load a deferred pane now. It's being shown, so its load gets the usual spinner.
+  wake() {
+    if (!this.deferred) return;
+    const { url } = this.deferred;
+    this.loadURL(url);
   }
 
   setBounds(bounds) {
@@ -470,6 +493,7 @@ export class Pane extends EventEmitter {
   show({ noFocus } = { noFocus: false }) {
     if (this.tab.isHidden) return;
     this.browserWindow.addBrowserView(this.browserView);
+    this.wake();
     if (!noFocus) this.webContents.focus();
     this.emit('showed');
   }

@@ -364,6 +364,11 @@ export function createShellWindow(windowState, createOpts = { dontInitPages: fal
   registerGlobalKeybinding(win, 'Alt+D', onFocusLocation);
   registerGlobalKeybinding(win, 'F5', onReload);
   registerGlobalKeybinding(win, 'F6', onFocusLocation);
+  if (process.platform === 'darwin') {
+    // Chrome's and Arc's previous / next tab on macOS (the menu has Alt+Cmd+Left / Right)
+    registerGlobalKeybinding(win, 'Cmd+Shift+[', () => tabManager.changeActiveBy(win, -1));
+    registerGlobalKeybinding(win, 'Cmd+Shift+]', () => tabManager.changeActiveBy(win, 1));
+  }
 
   // register event handlers
   win.on('browser-backward', onGoBack);
@@ -705,7 +710,7 @@ function globalTabSwitcherKeyHandler(e, input) {
   if (input.type === 'keyDown' && input.key === 'Tab' && input.control) {
     if (!isTabSwitcherActive[win.id]) {
       isTabSwitcherActive[win.id] = true;
-      tabSwitcherSubwindow.show(win);
+      tabSwitcherSubwindow.show(win, { backwards: input.shift });
     } else {
       if (input.shift) {
         tabSwitcherSubwindow.moveSelection(win, -1);
@@ -713,6 +718,11 @@ function globalTabSwitcherKeyHandler(e, input) {
         tabSwitcherSubwindow.moveSelection(win, 1);
       }
     }
+  } else if (isTabSwitcherActive[win.id] && input.type === 'keyDown' && input.key === 'Escape') {
+    // Esc while Ctrl is still held: close the switcher and stay on this tab
+    e.preventDefault();
+    isTabSwitcherActive[win.id] = false;
+    tabSwitcherSubwindow.hide(win, { commit: false });
   } else if (isTabSwitcherActive[win.id] && input.type === 'keyUp' && input.key === 'Control') {
     isTabSwitcherActive[win.id] = false;
     tabSwitcherSubwindow.hide(win);

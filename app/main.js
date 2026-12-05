@@ -12,6 +12,7 @@ process.noAsar = true;
 
 import { app, protocol, nativeTheme, BrowserWindow } from 'electron';
 import { join } from 'path';
+import { pathToFileURL } from 'url';
 
 import { getEnvVar } from './bg/lib/env';
 import * as logger from './bg/logger';
@@ -135,8 +136,10 @@ app.on('open-url', (e, url) => {
 app.on('open-file', (e, filepath) => {
   e.preventDefault(); // we are handling it
   // wait for ready (not waiting can trigger errors)
-  if (app.isReady()) openURL.open(`file://${filepath}`);
-  else app.on('ready', () => openURL.open(`file://${filepath}`));
+  // pathToFileURL: a path with spaces or # in it is a different URL when glued on as is
+  const url = pathToFileURL(filepath).href;
+  if (app.isReady()) openURL.open(url);
+  else app.on('ready', () => openURL.open(url));
 });
 
 app.on('ready', async function () {

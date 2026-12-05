@@ -136,6 +136,18 @@
         ]
       }
     ],
+    "fileAssociations": [
+      {
+        "ext": [
+          "html",
+          "htm",
+          "xhtml"
+        ],
+        "name": "HTML document",
+        "role": "Viewer",
+        "rank": "Alternate"
+      }
+    ],
     "linux": {
       "target": [
         "AppImage"

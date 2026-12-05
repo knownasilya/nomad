@@ -617,50 +617,51 @@ export function setStartPageBackgroundImage(srcPath, appendCurrentDir) {
   });
 }
 
-export async function getDefaultProtocolSettings() {
-  if (IS_LINUX) {
-    // HACK
-    // xdb-settings doesnt currently handle apps that you can't `which`
-    // we can just use xdg-mime directly instead
-    // see https://github.com/beakerbrowser/nomad/issues/915
-    // -prf
-    let [httpHandler, hyperHandler] = await Promise.all([
-      // If there is no default specified, be sure to catch any error
-      // from exec and return '' otherwise Promise.all errors out.
-      exec('xdg-mime query default "x-scheme-handler/http"').catch((err) => ''),
-      exec('xdg-mime query default "x-scheme-handler/hyper"').catch((err) => ''),
-    ]);
-    if (httpHandler && httpHandler.stdout) httpHandler = httpHandler.stdout;
-    if (hyperHandler && hyperHandler.stdout) hyperHandler = hyperHandler.stdout;
-    return {
-      http: (httpHandler || '').toString().trim() === DOT_DESKTOP_FILENAME,
-      hyper: (hyperHandler || '').toString().trim() === DOT_DESKTOP_FILENAME,
-    };
-  }
+// What each "default browser" switch in Settings covers. Web links are http AND https: registering
+// http alone left every https link from another app opening in the old browser.
+const DEFAULT_PROTOCOL_GROUPS = {
+  http: { schemes: ['http', 'https'], linuxTypes: ['text/html', 'application/xhtml+xml'] },
+  hyper: { schemes: ['hyper'], linuxTypes: [] },
+};
 
-  return Promise.resolve(
-    ['http', 'hyper'].reduce((res, x) => {
-      res[x] = app.isDefaultProtocolClient(x);
-      return res;
-    }, {})
-  );
+async function linuxDefaultFor(type) {
+  // xdg-settings doesn't handle apps you can't `which`, so ask xdg-mime directly (beaker#915).
+  // A type with no default makes exec reject: count it as not ours.
+  const res = await exec(`xdg-mime query default "${type}"`).catch(() => '');
+  return ((res && res.stdout) || '').toString().trim();
+}
+
+export async function getDefaultProtocolSettings() {
+  const out = {};
+  for (const [key, { schemes }] of Object.entries(DEFAULT_PROTOCOL_GROUPS)) {
+    if (IS_LINUX) {
+      const handlers = await Promise.all(schemes.map((s) => linuxDefaultFor(`x-scheme-handler/${s}`)));
+      out[key] = handlers.every((h) => h === DOT_DESKTOP_FILENAME);
+    } else {
+      out[key] = schemes.every((s) => app.isDefaultProtocolClient(s));
+    }
+  }
+  return out;
 }
 
 export async function setAsDefaultProtocolClient(protocol) {
+  const group = DEFAULT_PROTOCOL_GROUPS[protocol] || { schemes: [protocol], linuxTypes: [] };
   if (IS_LINUX) {
-    // HACK
-    // xdb-settings doesnt currently handle apps that you can't `which`
-    // we can just use xdg-mime directly instead
-    // see https://github.com/beakerbrowser/nomad/issues/915
-    // -prf
-    await exec(`xdg-mime default ${DOT_DESKTOP_FILENAME} "x-scheme-handler/${protocol}"`);
+    for (const s of group.schemes) {
+      await exec(`xdg-mime default ${DOT_DESKTOP_FILENAME} "x-scheme-handler/${s}"`);
+    }
+    for (const t of group.linuxTypes) {
+      await exec(`xdg-mime default ${DOT_DESKTOP_FILENAME} "${t}"`).catch(() => {});
+    }
     return true;
   }
-  return Promise.resolve(app.setAsDefaultProtocolClient(protocol));
+  // macOS asks the user once per scheme ("Do you want to change your default web browser?").
+  return group.schemes.map((s) => app.setAsDefaultProtocolClient(s)).every(Boolean);
 }
 
 export function removeAsDefaultProtocolClient(protocol) {
-  return Promise.resolve(app.removeAsDefaultProtocolClient(protocol));
+  const group = DEFAULT_PROTOCOL_GROUPS[protocol] || { schemes: [protocol] };
+  return Promise.resolve(group.schemes.map((s) => app.removeAsDefaultProtocolClient(s)).every(Boolean));
 }
 
 export function getInfo() {
