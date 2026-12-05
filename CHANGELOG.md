@@ -2,6 +2,21 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+## [1.54.0](https://github.com/knownasilya/nomad/compare/v1.53.3...v1.54.0) (2026-12-05)
+
+
+### Features
+
+* **bookmarks:** bookmark folders; Arc import keeps its folders ([d299a3c](https://github.com/knownasilya/nomad/commit/d299a3c068f4d3c5cb71ff9f3079ff20e5235fa0))
+* **browser:** smoother day-to-day browsing on desktop ([dfc99bd](https://github.com/knownasilya/nomad/commit/dfc99bd548bc563376a06df66a2eac455fe64200))
+* **library:** import Arc's Spaces, Favorites and pinned tabs ([bec0998](https://github.com/knownasilya/nomad/commit/bec0998d2e846faf98fee37258e97bacf8133af8))
+* **passkeys:** sign in to websites with passkeys Nomad keeps ([1917d7e](https://github.com/knownasilya/nomad/commit/1917d7e5e70ef600f39007542b8f175990bc54ff))
+
+
+### Bug Fixes
+
+* **ai:** stop turns and execute code that repeat the same call ([0ca89ab](https://github.com/knownasilya/nomad/commit/0ca89abf398aced9bc23f1cfd296e68464cb5518))
+
 ### [1.53.3](https://github.com/knownasilya/nomad/compare/v1.53.2...v1.53.3) (2026-11-17)
 
 
