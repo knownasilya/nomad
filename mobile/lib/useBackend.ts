@@ -57,7 +57,7 @@ import {
 } from '../rpc-commands.mjs'
 import type { LogEntry } from './log'
 
-export interface Bookmark { href: string; title: string; createdAt?: string }
+export interface Bookmark { href: string; title: string; createdAt?: string; folder?: string }
 // `pins`: the space's pinned-shortcut hrefs (/nomad/pins.json), sent with every bookmarks reply.
 export interface BookmarksMsg { reqId?: string; ok: boolean; bookmarks: Bookmark[]; pins?: string[]; message?: string }
 export interface HostingMsg { reqId?: string; ok: boolean; hosted?: boolean; count?: number; paused?: boolean; usageBytes?: number; dailyLimitMB?: number; message?: string }

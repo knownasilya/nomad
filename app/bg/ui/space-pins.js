@@ -16,6 +16,7 @@ import * as filesystem from '../filesystem/index';
 import * as spacesDb from '../dbs/spaces';
 import * as logLib from '../logger';
 import * as sp from '../../../shared/pins.mjs';
+import { cleanFolder } from '../../../shared/bookmark-folders.mjs';
 
 const logger = logLib.get().child({ category: 'browser', subcategory: 'space-pins' });
 
@@ -37,7 +38,18 @@ function entry(spaceId) {
   return e;
 }
 
-// The drive a Space keeps its pins in, and whether this Device can change it.
+// The drive a Space keeps its pins and bookmarks in, and whether this Device can change it.
+// (filesystem/bookmarks.js reads and writes a Space's bookmarks there too.)
+export async function spaceDrive(spaceId) {
+  return driveOf(spaceId);
+}
+
+// The Space's pin list as the drive has it now (not the cache).
+export async function readSpacePins(spaceId) {
+  const d = await driveOf(spaceId);
+  return d ? readPins(d.sess) : [];
+}
+
 async function driveOf(spaceId) {
   const space = spacesDb.getCachedAll().find((s) => s.id === spaceId);
   if (!space) return null;
@@ -203,4 +215,32 @@ export function pinAll(spaceId, pages) {
   const hrefs = Object.keys(titles);
   if (!hrefs.length) return Promise.resolve();
   return write(spaceId, (pins) => hrefs.reduce((list, h) => sp.withPin(list, h), pins), titles);
+}
+
+// Bookmark pages in a Space's drive (the Arc import's folders, arc-import.js), in the record the
+// phone and the new tab page read, with the `folder` they came from. A page the Space already has
+// a bookmark for is left as it is. `pages`: [{ href, title, folder? }]. -> how many were added.
+export async function addBookmarks(spaceId, pages) {
+  const d = await driveOf(spaceId);
+  if (!d) throw new Error('No such Space');
+  if (!d.writable) throw new Error('You can view this Space, but not change it');
+  const have = new Set((await readBookmarks(d.sess)).map((b) => sp.normalizePinUrl(b.href)));
+  let added = 0;
+  for (const p of pages || []) {
+    const href = sp.normalizePinUrl(p?.href);
+    if (!sp.isPinnable(href) || have.has(href)) continue;
+    have.add(href);
+    const slug = b4a.toString(crypto.hash(b4a.from(href)), 'hex');
+    const rec = {
+      type: 'nomad/bookmark',
+      href,
+      title: String(p.title || '').trim() || sp.fallbackTitle(href),
+      createdAt: new Date().toISOString(),
+    };
+    const folder = cleanFolder(p.folder);
+    if (folder) rec.folder = folder;
+    await autobases.putInline(d.sess, `${sp.BOOKMARKS_PREFIX}${slug}.json`, JSON.stringify(rec));
+    added++;
+  }
+  return added;
 }

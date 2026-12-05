@@ -16,6 +16,7 @@ import { DRIVE_TEMPLATES, templateIcon } from '../lib/driveTemplates'
 import SearchField, { Marked } from './SearchField'
 import { queryWords } from '../lib/search'
 import type { DriveSearch } from '../lib/useBackend'
+import { folderView, folderTrail, parentFolder } from '../lib/bookmarkFolders'
 
 type Page = 'drives' | 'bookmarks' | 'history' | 'downloads'
 
@@ -64,6 +65,12 @@ export default function Library (props: Props) {
   const t = useTheme()
   const s = useMemo(() => makeStyles(t), [t])
   const [page, setPage] = useState<Page>(initialPage)
+  // The bookmarks folder open on the Bookmarks page ('' for the top). Back steps out of it first.
+  const [folder, setFolder] = useState('')
+  const back = () => {
+    if (page === 'bookmarks' && folder) setFolder(parentFolder(folder))
+    else onClose()
+  }
   const [target, setTarget] = useState<Target | null>(null)
   // Kept apart from `target` so the sheet keeps its rows while it slides away.
   const [sheetOpen, setSheetOpen] = useState(false)
@@ -130,19 +137,21 @@ export default function Library (props: Props) {
   ])
 
   return (
-    <Modal visible={visible} animationType='slide' onRequestClose={onClose} presentationStyle='fullScreen'>
+    <Modal visible={visible} animationType='slide' onRequestClose={back} presentationStyle='fullScreen'>
       <SafeAreaView style={s.root} edges={['top', 'bottom']}>
-        <ScreenHeader title='My Library' onBack={onClose} />
+        <ScreenHeader title='My Library' onBack={back} />
 
         <Tabs tabs={PAGES} value={page} onChange={setPage} />
 
         {page === 'drives' && <DrivesPage {...props} s={s} t={t} onMore={(drive) => openActions({ kind: 'drive', drive })} />}
         {page === 'bookmarks' && (
-          <SitesPage
+          <BookmarksPage
             s={s}
+            t={t}
             items={props.bookmarks}
+            folder={folder}
+            onFolder={setFolder}
             iconFor={props.iconFor}
-            empty='No bookmarks yet. Tap the star in the toolbar to bookmark a page.'
             onOpen={props.onOpen}
             onMore={(site) => openActions({ kind: 'bookmark', site })}
           />
@@ -350,6 +359,87 @@ function DriveResults ({ search, drives, onOpen, s, t }: { search: SearchState; 
   )
 }
 
+// Bookmarks in folders (lib/bookmarkFolders.ts): where you are, the folders here, then the
+// bookmarks here. Folders are made and changed on desktop (My Library → Bookmarks) or by the Arc import.
+function BookmarksPage ({ items, folder, onFolder, iconFor, onOpen, onMore, s, t }: {
+  items: SavedSite[]
+  folder: string
+  onFolder: (folder: string) => void
+  iconFor?: (url: string) => string | undefined
+  onOpen: (url: string) => void
+  onMore: (site: SavedSite) => void
+  s: Styles
+  t: Theme
+}) {
+  const view = folderView(items, folder)
+  const trail = folderTrail(folder)
+  if (!folder && items.length === 0) {
+    return (
+      <ScrollView contentContainerStyle={s.page}>
+        <View style={s.emptyPage}><Text style={s.emptyText}>No bookmarks yet. Tap the star in the toolbar to bookmark a page.</Text></View>
+      </ScrollView>
+    )
+  }
+  const count = view.bookmarks.length
+  return (
+    <ScrollView contentContainerStyle={s.page}>
+      {folder ? (
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.trail}>
+          {trail.map((step, i) => (
+            <View key={step.path || 'top'} style={s.trailStep}>
+              {i ? <Icon name='angle-right' size={12} color={t.textMuted} /> : null}
+              <Pressable
+                onPress={() => onFolder(step.path)}
+                hitSlop={8}
+                accessibilityRole='button'
+                accessibilityLabel={i ? `Open ${step.name}` : 'Open all bookmarks'}
+                style={s.trailBtn}
+              >
+                <Text style={[s.trailText, i === trail.length - 1 && s.trailCurrent]} numberOfLines={1}>{i ? step.name : 'Bookmarks'}</Text>
+              </Pressable>
+            </View>
+          ))}
+        </ScrollView>
+      ) : null}
+      {view.folders.length ? (
+        <ListSection title={view.folders.length === 1 ? '1 folder' : `${view.folders.length} folders`}>
+          {view.folders.map((f, i) => (
+            <ListRow
+              key={f.path}
+              title={f.name}
+              subtitle={f.count === 1 ? '1 bookmark' : `${f.count} bookmarks`}
+              icon='folder'
+              iconColor={t.accent}
+              chevron
+              divider={i > 0}
+              onPress={() => onFolder(f.path)}
+            />
+          ))}
+        </ListSection>
+      ) : null}
+      {count ? (
+        <ListSection title={`${count} ${count === 1 ? 'page' : 'pages'}`}>
+          {view.bookmarks.map((it, i) => (
+            <ListRow
+              key={it.url + it.ts}
+              title={it.title}
+              subtitle={it.url}
+              divider={i > 0}
+              left={<SiteIcon url={it.url} title={it.title} uri={iconFor?.(it.url)} size={24} />}
+              onPress={() => onOpen(it.url)}
+              onLongPress={() => onMore(it)}
+              right={<IconButton icon='ellipsis-v' label={`More for ${it.title}`} size={16} onPress={() => onMore(it)} style={s.more} />}
+            />
+          ))}
+        </ListSection>
+      ) : null}
+      {!count && !view.folders.length ? (
+        <View style={s.emptyPage}><Text style={s.emptyText}>This folder is empty.</Text></View>
+      ) : null}
+    </ScrollView>
+  )
+}
+
 function SitesPage ({ items, empty, iconFor, onOpen, onMore, action, s }: {
   items: SavedSite[]
   empty: string
@@ -445,6 +535,11 @@ function makeStyles (t: Theme) {
     btnText: { color: t.onAccent, fontSize: 15, fontWeight: '600' },
     driveIcon: { width: 32, height: 32, borderRadius: radius.pill, backgroundColor: t.trustBg, alignItems: 'center', justifyContent: 'center' },
     more: { width: 36, marginRight: -space.sm },
+    trail: { alignItems: 'center', gap: space.xs, paddingBottom: space.md },
+    trailStep: { flexDirection: 'row', alignItems: 'center', gap: space.xs },
+    trailBtn: { minHeight: 32, justifyContent: 'center', paddingHorizontal: space.xs },
+    trailText: { color: t.textDim, fontSize: 14 },
+    trailCurrent: { color: t.text, fontWeight: '600' },
     emptyPage: { alignItems: 'center', gap: space.md, paddingHorizontal: space.xl, paddingTop: 48 },
     emptyText: { color: t.textMuted, fontSize: 14, textAlign: 'center', lineHeight: 20 },
     search: { marginBottom: space.lg },

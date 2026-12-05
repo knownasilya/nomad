@@ -746,7 +746,8 @@ export class Pane extends EventEmitter {
 
   async fetchIsBookmarked(noEmit = false) {
     var wasBookmarked = this.isBookmarked;
-    this.isBookmarked = !!(await bookmarks.get(this.url));
+    // The bookmarks of this tab's Space (filesystem/bookmarks.js).
+    this.isBookmarked = !!(await bookmarks.getIn(this.tab?.spaceId || 1, this.url).catch(() => null));
     if (this.isBookmarked && !wasBookmarked) {
       this.captureScreenshot();
     }

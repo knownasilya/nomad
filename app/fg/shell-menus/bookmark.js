@@ -10,6 +10,8 @@ class BookmarkMenu extends LitElement {
       href: { type: String },
       title: { type: String },
       pinned: { type: Boolean },
+      folder: { type: String },
+      folders: { type: Array },
     };
   }
 
@@ -23,15 +25,23 @@ class BookmarkMenu extends LitElement {
     this.href = '';
     this.title = '';
     this.pinned = false;
+    this.folder = '';
+    this.folders = [];
     this.existingBookmark = undefined;
   }
 
   async init(params) {
+    // The window's Space's bookmarks and folders (filesystem/bookmarks.js).
+    bg.bookmarks
+      .folders()
+      .then((list) => (this.folders = list || []))
+      .catch(() => {});
     this.existingBookmark = await bg.bookmarks.get(params.url);
     if (this.existingBookmark) {
       this.href = this.existingBookmark.href || params.url;
       this.title = this.existingBookmark.title || params.metadata.title || '';
       this.pinned = this.existingBookmark.pinned;
+      this.folder = this.existingBookmark.folder || '';
     } else {
       this.href = params.url;
       this.title = params.metadata && params.metadata.title ? params.metadata.title : '';
@@ -68,10 +78,27 @@ class BookmarkMenu extends LitElement {
             <input
               type="text"
               name="href"
-              placeholder="Title"
+              placeholder="URL"
               value="${this.href}"
               @keyup=${this.onChangeHref}
             />
+          </div>
+
+          <div class="input-group">
+            <label for="folder">Folder</label>
+            <input
+              type="text"
+              id="folder"
+              name="folder"
+              list="bookmark-folders"
+              placeholder="None"
+              title="Pick a folder, or type a new one. Work/Docs puts it in Docs inside Work."
+              .value=${this.folder}
+              @input=${(e) => (this.folder = e.target.value)}
+            />
+            <datalist id="bookmark-folders">
+              ${this.folders.map((f) => html`<option value=${f}></option>`)}
+            </datalist>
           </div>
 
           <div class="input-group" style="margin: 5px 0">
@@ -113,6 +140,7 @@ class BookmarkMenu extends LitElement {
       href: this.href,
       title: this.title,
       pinned: this.pinned,
+      folder: this.folder,
     });
     bg.views.refreshState('active');
     bg.shellMenus.close();
@@ -147,7 +175,7 @@ BookmarkMenu.styles = [
     .wrapper {
       box-sizing: border-box;
       padding: 15px 15px 0;
-      height: 195px;
+      height: 245px;
       overflow: hidden;
     }
 

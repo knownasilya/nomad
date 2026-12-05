@@ -9,9 +9,21 @@ import { getAvailableName } from '../../fs.js';
 // =
 
 export class EditBookmarkPopup extends BasePopup {
-  constructor(bookmark) {
+  // `opts.folder`: the folder a new bookmark goes in (My Library's open folder).
+  constructor(bookmark, opts = {}) {
     super();
     this.bookmark = bookmark;
+    this.folder = bookmark?.folder ?? opts?.folder ?? '';
+    this.folders = [];
+    if (typeof nomad.bookmarks !== 'undefined' && nomad.bookmarks.folders) {
+      nomad.bookmarks
+        .folders()
+        .then((list) => {
+          this.folders = list || [];
+          this.requestUpdate();
+        })
+        .catch(() => {});
+    }
     if (bookmark && typeof nomad.bookmarks === 'undefined') {
       // NOTE
       // we're still migrating nomad-app-stdlib from being a purely internal library
@@ -51,8 +63,8 @@ export class EditBookmarkPopup extends BasePopup {
   // management
   //
 
-  static async create(bookmark) {
-    return BasePopup.create(EditBookmarkPopup, bookmark);
+  static async create(bookmark, opts) {
+    return BasePopup.create(EditBookmarkPopup, bookmark, opts);
   }
 
   static destroy() {
@@ -100,6 +112,18 @@ export class EditBookmarkPopup extends BasePopup {
           ${typeof nomad.bookmarks === 'undefined'
             ? ''
             : html`
+                <label for="folder-input">Folder</label>
+                <input
+                  type="text"
+                  id="folder-input"
+                  name="folder"
+                  list="folder-list"
+                  value="${this.folder}"
+                  placeholder="None. Type a name, or Work/Docs for a folder inside a folder"
+                />
+                <datalist id="folder-list">
+                  ${this.folders.map((f) => html`<option value=${f}></option>`)}
+                </datalist>
                 <label class="checkbox" for="pinned-input">
                   <input
                     type="checkbox"
@@ -154,6 +178,7 @@ export class EditBookmarkPopup extends BasePopup {
       title: e.target.title.value,
       pinned: e.target.pinned?.checked,
     };
+    if (e.target.folder) b.folder = e.target.folder.value;
     if (typeof nomad.bookmarks === 'undefined') {
       // userland
       b.href = normalizeUrl(b.href);

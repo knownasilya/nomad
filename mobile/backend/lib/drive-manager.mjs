@@ -601,7 +601,7 @@ export default class DriveManager {
   }
 
   // Bookmarks live in the space Root Drive at /bookmarks/<slug>.json as JSON bodies
-  // ({ type:'nomad/bookmark', href, title, createdAt }) — Autobase has no file metadata, so the
+  // ({ type:'nomad/bookmark', href, title, createdAt, folder? }) — Autobase has no file metadata, so the
   // data is in the body. Lookups/dedup are by href, so the slug only needs to be unique+stable.
   async listBookmarks (rootDriveKey, ns = null) {
     const entry = await this.open(DRIVE_AUTOBASE, rootDriveKey, () => {}, ns)
@@ -619,8 +619,16 @@ export default class DriveManager {
     const entry = await this.open(DRIVE_AUTOBASE, rootDriveKey, () => {}, ns)
     if (!isWritable(entry.drive)) throw new Error('This space is read-only on this device')
     const slug = b4a.toString(crypto.hash(b4a.from(href)), 'hex')
+    const path = `/bookmarks/${slug}.json`
     const rec = { type: 'nomad/bookmark', href, title: title || href, createdAt: new Date().toISOString() }
-    await this._put(DRIVE_AUTOBASE, entry.drive, `/bookmarks/${slug}.json`, b4a.from(JSON.stringify(rec)), { inline: true })
+    // Bookmarking a page again keeps the folder it was in (shared/bookmark-folders.mjs).
+    try {
+      const old = await entry.reader.read(path)
+      const prev = old ? JSON.parse(b4a.toString(old)) : null
+      if (prev?.folder) rec.folder = prev.folder
+      if (prev?.createdAt) rec.createdAt = prev.createdAt
+    } catch {}
+    await this._put(DRIVE_AUTOBASE, entry.drive, path, b4a.from(JSON.stringify(rec)), { inline: true })
   }
 
   async removeBookmark (rootDriveKey, ns, href) {
