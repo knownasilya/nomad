@@ -1,12 +1,14 @@
 package expo.modules.nomadwebviewinsets
 
 import android.app.Activity
+import android.os.Build
 import android.view.View
 import android.view.ViewGroup
 import android.view.ViewTreeObserver
 import android.webkit.WebView
 import androidx.core.graphics.Insets
 import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
@@ -35,6 +37,20 @@ class NomadWebViewInsetsModule : Module() {
     Function("install") {
       val activity = appContext.currentActivity
       activity?.let { a -> a.runOnUiThread { attach(a) } }
+      activity != null
+    }
+
+    // The navigation bar shows the color the browser screen paints under it (the page's, as in
+    // Chrome), with no see-through scrim on top (three-button navigation adds one by default, which
+    // made the strip a different shade), and buttons dark on a light color and light on a dark one.
+    Function("setNavigationBar") { light: Boolean ->
+      val activity = appContext.currentActivity
+      activity?.runOnUiThread {
+        activity.window?.let { window ->
+          if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) window.isNavigationBarContrastEnforced = false
+          WindowCompat.getInsetsController(window, window.decorView).isAppearanceLightNavigationBars = light
+        }
+      }
       activity != null
     }
 

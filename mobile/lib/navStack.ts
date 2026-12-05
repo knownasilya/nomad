@@ -7,17 +7,21 @@
 // the same as a typed address, so back from a typed address lands on the page you left, not on the
 // page the WebView first loaded. Entries one WebView reached by following links share a `session`;
 // stepping between two of them asks that WebView to go back or forward (its page state and scroll
-// survive), and any other step loads the entry fresh. A page opened from a screen remembers the
+// survive), and any other step loads the entry fresh. On Android the WebView also says where it is in
+// its own history (`index`), and each entry keeps its place there (`wi`): a page that rewrites its own
+// address (replaceState, location.replace) changes the entry instead of adding one, and a step the
+// WebView takes by itself (history.back(), skipping a redirect) lands on the entry it reached. A page opened from a screen remembers the
 // screens (`returnTo`), so back from it opens them again: My Library → a bookmark → back is My
 // Library.
 
 import type { DriveType } from './hyperUrl'
 
 // One entry in a tab's back/forward history.
+// `wi` is the entry's index in its session's WebView history, once known.
 export type NavEntry<S = unknown> =
   | { kind: 'home'; session?: number; returnTo?: S[] }
-  | { kind: 'web'; url: string; session?: number; returnTo?: S[] }
-  | { kind: 'hyper'; url: string; driveType: DriveType; ns?: string; detect?: boolean; session?: number; returnTo?: S[] }
+  | { kind: 'web'; url: string; session?: number; wi?: number; returnTo?: S[] }
+  | { kind: 'hyper'; url: string; driveType: DriveType; ns?: string; detect?: boolean; session?: number; wi?: number; returnTo?: S[] }
 
 export interface TabHistory<S = unknown> {
   stack: NavEntry<S>[]
@@ -55,16 +59,23 @@ export function sameUrl (a: string, b: string): boolean {
 // starts a new WebView session.
 export function loadEntry<S> (h: TabHistory<S>, entry: NavEntry<S>, push: boolean, session: number, sp?: number): TabHistory<S> {
   if (push) {
-    const stack = [...h.stack.slice(0, h.sp + 1), { ...entry, session }]
+    const { wi, ...fresh } = entry as NavEntry<S> & { wi?: number }
+    const stack = [...h.stack.slice(0, h.sp + 1), { ...fresh, session } as NavEntry<S>]
     return { stack, sp: stack.length - 1, session, settled: false, pendingStep: false }
   }
   const at = sp ?? h.sp
-  const stack = h.stack.map((e, i) => (i === at ? { ...e, session } : e))
+  // A new WebView session: the entry's place in the last one's history no longer holds.
+  const stack = h.stack.map((e, i) => {
+    if (i !== at) return e
+    const { wi, ...rest } = e as NavEntry<S> & { wi?: number }
+    return { ...rest, session } as NavEntry<S>
+  })
   return { stack, sp: at, session, settled: false, pendingStep: false }
 }
 
-// What the WebView says about its own history as it lands.
-export interface WebHistory { canGoBack: boolean; canGoForward: boolean }
+// What the WebView says about its own history as it lands. `index` is where it is in that history
+// (Android, from the react-native-webview patch); without it the app goes by the URL alone.
+export interface WebHistory { canGoBack: boolean; canGoForward: boolean; index?: number }
 
 // The tab's WebView finished loading `url`. Returns the new history, or null when nothing changes.
 // - after a back/forward the WebView was asked for: that entry now holds where it landed
@@ -76,6 +87,7 @@ export interface WebHistory { canGoBack: boolean; canGoForward: boolean }
 export function pageLoaded<S> (h: TabHistory<S>, url: string, web?: WebHistory): TabHistory<S> | null {
   const cur = h.stack[h.sp]
   if (!cur || cur.kind === 'home') return null
+  if (typeof web?.index === 'number' && web.index >= 0 && cur.session === h.session) return followWebView(h, url, web.index)
   const own = (e: NavEntry<S> | undefined) => !!e && e.kind !== 'home' && e.session === h.session && sameUrl(e.url, url)
   const replace = (): TabHistory<S> => ({
     ...h,
@@ -95,6 +107,35 @@ export function pageLoaded<S> (h: TabHistory<S>, url: string, web?: WebHistory):
     : { kind: 'web', url, session: h.session }
   const stack = [...h.stack.slice(0, h.sp + 1), next]
   return { ...h, stack, sp: stack.length - 1, settled: true }
+}
+
+// The WebView of the session on screen is at `index` in its own history, showing `url`:
+// - the first load of an entry the app loaded (redirects included): that entry is at `index`
+// - an entry of this session is at `index`: the tab is there (back or forward the WebView took, by
+//   the app's asking or the page's), and a page that rewrote its address keeps its entry
+// - further on than any entry: a new page, which gets its own entry (the forward ones go, as in the
+//   WebView)
+function followWebView<S> (h: TabHistory<S>, url: string, index: number): TabHistory<S> | null {
+  const cur = h.stack[h.sp] as Exclude<NavEntry<S>, { kind: 'home' }>
+  const land = (sp: number): TabHistory<S> | null => {
+    const e = h.stack[sp] as Exclude<NavEntry<S>, { kind: 'home' }>
+    if (sp === h.sp && h.settled && !h.pendingStep && e.wi === index && e.url === url) return null
+    return { ...h, stack: h.stack.map((x, i) => (i === sp ? { ...e, url, wi: index } : x)), sp, settled: true, pendingStep: false }
+  }
+  if (!h.settled || cur.wi == null) return land(h.sp)
+  const at = h.stack.findIndex((e) => e.kind !== 'home' && e.session === h.session && e.wi === index)
+  // A forward entry at the same place is where the WebView went only if it's the same page; else a
+  // link followed after going back, which replaces the forward entries.
+  if (at !== -1 && (at <= h.sp || h.pendingStep || sameUrl((h.stack[at] as { url: string }).url, url))) return land(at)
+  if (index > cur.wi) {
+    const next: NavEntry<S> = cur.kind === 'hyper'
+      ? { kind: 'hyper', url, driveType: cur.driveType, ns: cur.ns, detect: false, session: h.session, wi: index }
+      : { kind: 'web', url, session: h.session, wi: index }
+    const stack = [...h.stack.slice(0, h.sp + 1), next]
+    return { ...h, stack, sp: stack.length - 1, settled: true, pendingStep: false }
+  }
+  // Back to a page this tab never had an entry for: the entry on screen becomes it.
+  return land(h.sp)
 }
 
 export type StepPlan<S> =

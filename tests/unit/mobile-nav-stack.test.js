@@ -150,6 +150,89 @@ describe('a tab history', () => {
   })
 })
 
+// Android's WebView says where it is in its own history (`index`): the tab follows that, not the URL.
+describe('a tab history that follows the WebView', () => {
+  const at = (index, canGoBack = index > 0, canGoForward = false) => ({ canGoBack, canGoForward, index })
+  const opened = () => {
+    let h = loadEntry(blank(), web('https://a.com/'), true, 1)
+    h = pageLoaded(h, 'https://a.com/', at(0))
+    return pageLoaded(h, 'https://a.com/b', at(1))
+  }
+
+  it('gives a link its own entry with its place in the WebView', () => {
+    const h = opened()
+    expect(urls(h)).toEqual(['home', 'https://a.com/', 'https://a.com/b'])
+    expect(h.stack.map((e) => e.wi)).toEqual([undefined, 0, 1])
+  })
+
+  it('lets a page rewrite its own address without adding an entry', () => {
+    // replaceState or location.replace: same place in the WebView, new address.
+    let h = opened()
+    h = pageLoaded(h, 'https://a.com/b?q=1', at(1))
+    expect(urls(h)).toEqual(['home', 'https://a.com/', 'https://a.com/b?q=1'])
+    expect(h.sp).toBe(2)
+    // So back goes to the page before it, in the WebView.
+    expect(planStep(h, -1, true)).toEqual({ type: 'native', sp: 1 })
+  })
+
+  it('does not loop back onto a page that rewrote its address on its first load', () => {
+    let h = loadEntry(blank(), web('https://a.com/'), true, 1)
+    h = pageLoaded(h, 'https://a.com/', at(0))
+    h = pageLoaded(h, 'https://a.com/?sei=x', at(0))
+    expect(urls(h)).toEqual(['home', 'https://a.com/?sei=x'])
+    expect(planStep(h, -1, false)).toEqual({ type: 'load', sp: 0 })
+  })
+
+  it('ignores the same page at the same place', () => {
+    const h = opened()
+    expect(pageLoaded(h, 'https://a.com/b', at(1))).toBe(null)
+  })
+
+  it('lands where the WebView went after a back, even past a page it skipped', () => {
+    let h = opened()
+    h = pageLoaded(h, 'https://a.com/c', at(2))
+    // Asked to go back one, the WebView skipped /b (a redirect nobody tapped) and is at /.
+    h = pageLoaded({ ...h, sp: 2, pendingStep: true }, 'https://a.com/', at(0, false, true))
+    expect(h.sp).toBe(1)
+    expect(h.pendingStep).toBe(false)
+    expect(urls(h)).toEqual(['home', 'https://a.com/', 'https://a.com/b', 'https://a.com/c'])
+  })
+
+  it('follows history.back() and history.forward() in the page', () => {
+    let h = opened()
+    h = pageLoaded(h, 'https://a.com/', at(0, false, true))
+    expect(h.sp).toBe(1)
+    h = pageLoaded(h, 'https://a.com/b', at(1))
+    expect(h.sp).toBe(2)
+    expect(urls(h)).toEqual(['home', 'https://a.com/', 'https://a.com/b'])
+  })
+
+  it('drops the forward entries when another link is followed after going back', () => {
+    let h = opened()
+    h = pageLoaded({ ...h, sp: 1, pendingStep: true }, 'https://a.com/', at(0, false, true))
+    h = pageLoaded(h, 'https://a.com/c', at(1))
+    expect(urls(h)).toEqual(['home', 'https://a.com/', 'https://a.com/c'])
+    expect(h.sp).toBe(2)
+  })
+
+  it('forgets an entry\'s place when it is loaded into a new WebView', () => {
+    let h = opened()
+    h = loadEntry(h, web('https://c.com/'), true, 2)
+    h = loadEntry(h, h.stack[2], false, 3, 2)
+    expect(h.stack[2].wi).toBe(undefined)
+    h = pageLoaded(h, 'https://a.com/b', at(0))
+    expect(h.stack[2].wi).toBe(0)
+    expect(urls(h)).toEqual(['home', 'https://a.com/', 'https://a.com/b', 'https://c.com/'])
+  })
+
+  it('keeps a drive page in its drive', () => {
+    let h = loadEntry(blank(), { kind: 'hyper', url: 'hyper://abc/', driveType: 'autobase', ns: 'n' }, true, 1)
+    h = pageLoaded(h, 'hyper://abc/', at(0))
+    h = pageLoaded(h, 'hyper://abc/posts/', at(1))
+    expect(h.stack[2]).toEqual({ kind: 'hyper', url: 'hyper://abc/posts/', driveType: 'autobase', ns: 'n', detect: false, session: 1, wi: 1 })
+  })
+})
+
 describe("Android's back on the browser screen", () => {
   it('closes the AI panel first', () => {
     expect(backAction({ aiOpen: true, editingAddress: true })).toBe('closeAi')

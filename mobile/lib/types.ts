@@ -151,6 +151,58 @@ export const THEME_COLOR_JS = `(function(){
   true;
 })();`
 
+// The color at the bottom of the page, for the strip under it (the navigation bar), as Chrome colors
+// that bar with the page. It reads the element at the bottom middle of the screen and the first
+// background behind it that you can't see through; a page with none has the WebView's canvas (dark
+// for a page in color-scheme dark). Read again as the page scrolls, resizes or changes its look.
+export const PAGE_BG_JS = `(function(){
+  try {
+    if (window.__nomadPageBg) return; window.__nomadPageBg = true;
+    var last, timer;
+    // Computed colors are rgb(r, g, b) or rgba(r, g, b, a). (No regex escapes: this is a template string.)
+    function opaque(c){
+      if (!c) return false;
+      if (c.indexOf('rgb(') === 0) return true;
+      return c.indexOf('rgba(') === 0 && parseFloat(c.split(',')[3]) >= 0.99;
+    }
+    function bgOf(el){
+      for (; el && el.nodeType === 1; el = el.parentElement) {
+        var c = getComputedStyle(el).backgroundColor;
+        if (opaque(c)) return c;
+      }
+      return null;
+    }
+    function sample(){
+      timer = null;
+      var x = Math.floor(window.innerWidth / 2), y = Math.max(0, window.innerHeight - 2);
+      var c = bgOf(document.elementFromPoint(x, y)) || bgOf(document.body) || bgOf(document.documentElement);
+      if (!c) {
+        var scheme = getComputedStyle(document.documentElement).colorScheme || '';
+        if (!scheme || scheme === 'normal') {
+          var meta = document.querySelector('meta[name="color-scheme" i]');
+          scheme = (meta && meta.getAttribute('content')) || '';
+        }
+        var dark = /dark/.test(scheme) && !(/light/.test(scheme) && !window.matchMedia('(prefers-color-scheme: dark)').matches);
+        c = dark ? 'rgb(18, 18, 18)' : null;
+      }
+      if (c === last) return; last = c;
+      try { window.ReactNativeWebView.postMessage(JSON.stringify({ type: 'page-bg', page: location.href, color: c })); } catch(e){}
+    }
+    function soon(){ if (!timer) timer = setTimeout(sample, 200); }
+    sample();
+    window.addEventListener('scroll', soon, { passive: true });
+    window.addEventListener('resize', soon);
+    window.addEventListener('load', soon);
+    try { window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', soon); } catch(e){}
+    if (window.MutationObserver) {
+      var mo = new MutationObserver(soon);
+      mo.observe(document.documentElement, { attributes: true, attributeFilter: ['class', 'style', 'data-theme'] });
+      if (document.body) mo.observe(document.body, { attributes: true, attributeFilter: ['class', 'style', 'data-theme'] });
+    }
+  } catch (e) {}
+  true;
+})();`
+
 // Injected into drive WebViews so in-page `nomad.fs.*` calls (used by app frontends like the blog
 // template) work on mobile. Exposes the SAME `nomad.fs` surface as desktop (ADR-0010) — the method
 // list is the canonical shared/fs-manifest.mjs — over a postMessage bridge to the Bare backend

@@ -60,7 +60,7 @@ import { useNames, useNamesForUrl, mayBeName } from '../lib/useNames'
 import NameSheet from '../components/NameSheet'
 import { resolveAddress, isHyperUrl, shortKey, hyperKeyOf, type DriveType } from '../lib/hyperUrl'
 import { useTheme, radius, type Theme } from '../lib/theme'
-import { CONSOLE_SHIM, FAVICON_JS, THEME_COLOR_JS, VIEW_SOURCE_JS, type ContentMsg, type StatusMsg, type ErrorMsg, type LogEntry } from '../lib/types'
+import { CONSOLE_SHIM, FAVICON_JS, THEME_COLOR_JS, PAGE_BG_JS, VIEW_SOURCE_JS, type ContentMsg, type StatusMsg, type ErrorMsg, type LogEntry } from '../lib/types'
 import { publishTabs, setTabActions, type TabThumb } from '../lib/tabSwitcher'
 import { useShareOpenTabs, type DeviceTabsList, type SyncedSpace } from '../lib/openTabs'
 import { checkForUpdate } from '../lib/updater'
@@ -114,6 +114,10 @@ interface Tab extends TabHistory<Screen> {
   input: string // address bar text
   kind: Kind
   url: string // committed navigation target
+  // The address the app last loaded into a web tab's WebView. The WebView's source stays on it while
+  // the page moves on by itself: following the page's address there would load it again, adding an
+  // entry to the WebView's history that back then walks into (or loops on).
+  src?: string
   title: string
   driveType: DriveType
   reloadToken: number
@@ -125,6 +129,7 @@ interface Tab extends TabHistory<Screen> {
   webCanGoBack?: boolean // the WebView on screen has its own history to step back through
   webCanGoForward?: boolean
   themeColor?: string | null // the site's color for the top bar (THEME_COLOR_JS), until it leaves the site
+  pageBg?: string | null // the color at the bottom of the page (PAGE_BG_JS), for the navigation bar
   // Restored after the app closed, or opened in the background from a link's menu: the entry on
   // screen loads the first time the tab is shown (wakeTab), so forty restored tabs load one page.
   deferred?: boolean
@@ -132,6 +137,16 @@ interface Tab extends TabHistory<Screen> {
   // Opened for another app (a link, a share, selected text): back from its first page closes the
   // tab and returns to that app, as in Chrome.
   fromApp?: boolean
+  // Opened from a link in another tab (target="_blank", or Open in new tab): back from its first page
+  // closes it and shows that tab again, as in Chrome.
+  openerId?: string
+}
+
+// Where the WebView is in its own history, which the react-native-webview patch adds to Android's
+// navigation events (lib/navStack.ts followWebView).
+function webIndex (nav: WebViewNavigation): number | undefined {
+  const i = (nav as WebViewNavigation & { historyIndex?: unknown }).historyIndex
+  return typeof i === 'number' ? i : undefined
 }
 
 let seq = 0
@@ -193,7 +208,7 @@ function fieldsFor (tab: Tab, entry: NavEntry, sameDrive: boolean): Partial<Tab>
     return { kind: 'home', url: '', input: '', title: 'New tab', loading: false, render: undefined, driveKey: undefined }
   }
   if (entry.kind === 'web') {
-    return { kind: 'web', url: entry.url, input: entry.url, loading: true, render: undefined, driveKey: undefined, reloadToken: tab.reloadToken + 1 }
+    return { kind: 'web', url: entry.url, src: entry.url, input: entry.url, loading: true, render: undefined, driveKey: undefined, reloadToken: tab.reloadToken + 1 }
   }
   if (sameDrive) {
     return { kind: 'hyper', url: entry.url, input: entry.url, driveType: entry.driveType, loading: true }
@@ -679,7 +694,7 @@ export default function Browser () {
       const session = newSession()
       setTabs((prev) =>
         prev.map((tb) => (tb.id === id
-          ? { ...tb, ...fields, ...loadEntry(tb, entry, push, session, sp), webCanGoBack: false, webCanGoForward: false, themeColor: entry.kind !== 'home' && sameSite(tb.url, entry.url) ? tb.themeColor : null }
+          ? { ...tb, ...fields, ...loadEntry(tb, entry, push, session, sp), webCanGoBack: false, webCanGoForward: false, pageBg: null, themeColor: entry.kind !== 'home' && sameSite(tb.url, entry.url) ? tb.themeColor : null }
           : tb))
       )
       if (entry.kind === 'hyper') backend.open(id, entry.url, entry.driveType, entry.ns, entry.detect ?? true)
@@ -866,6 +881,12 @@ export default function Browser () {
         const color = parseColor(msg.color) ? String(msg.color) : null
         const tab = tabsRef.current.find((tb) => tb.id === activeIdRef.current)
         if (tab && tab.kind !== 'home' && (tab.themeColor ?? null) !== color) patch(tab.id, { themeColor: color })
+      }
+      // The color at the bottom of the page, for the navigation bar under it (PAGE_BG_JS).
+      else if (msg.type === 'page-bg') {
+        const color = parseColor(msg.color) ? String(msg.color) : null
+        const tab = tabsRef.current.find((tb) => tb.id === activeIdRef.current)
+        if (tab && tab.kind !== 'home' && (tab.pageBg ?? null) !== color) patch(tab.id, { pageBg: color })
       }
       else if (msg.type === 'nomad-rpc' && msg.payload && msg.payload.id) {
         const wv = webviews.current[activeIdRef.current]
@@ -1063,8 +1084,10 @@ export default function Browser () {
     return true
   }, [])
 
+  // `show`: the tab to show instead when this one is on screen (back from a tab opened from a link
+  // shows the tab it came from).
   const closeTab = useCallback(
-    (id: string) => {
+    (id: string, show?: string) => {
       const at = tabsRef.current.findIndex((tb) => tb.id === id)
       if (at !== -1) rememberClosed([{ tab: tabsRef.current[at], at }])
       setTabs((prev) => {
@@ -1079,7 +1102,7 @@ export default function Browser () {
         }
         // Closing the tab on screen shows the one before it, as in Chrome.
         const at = prev.findIndex((tb) => tb.id === id)
-        if (id === activeIdRef.current) setActiveId(next[Math.max(0, at - 1)].id)
+        if (id === activeIdRef.current) setActiveId(show && next.some((tb) => tb.id === show) ? show : next[Math.max(0, at - 1)].id)
         return next
       })
       dropThumbs([id])
@@ -1141,12 +1164,18 @@ export default function Browser () {
   }, [urlFocused, leaveAddress])
   const focusAddressOnReturn = useRef(false)
 
-  // A URL from another Device's tabs (the tab grid) opens in a new tab here. navTo reads tabsRef,
-  // so the new tab goes in there first; its setTabs update runs after the one that adds the tab.
-  const openInNewTab = useCallback((url: string) => {
-    const tb = blankTab()
-    tabsRef.current = [...tabsRef.current, tb]
-    setTabs((prev) => [...prev, tb])
+  // A URL from another Device's tabs (the tab grid) opens in a new tab here, and so does a link a page
+  // opens in a new window (`openerId`: the new tab goes next to that page's, and back from its first
+  // page returns there). navTo reads tabsRef, so the new tab goes in there first; its setTabs update
+  // runs after the one that adds the tab.
+  const openInNewTab = useCallback((url: string, openerId?: string) => {
+    const tb: Tab = { ...blankTab(), ...(openerId ? { openerId } : {}) }
+    const add = (list: Tab[]) => {
+      const at = openerId ? list.findIndex((x) => x.id === openerId) : -1
+      return at === -1 ? [...list, tb] : [...list.slice(0, at + 1), tb, ...list.slice(at + 1)]
+    }
+    tabsRef.current = add(tabsRef.current)
+    setTabs(add)
     setActiveId(tb.id)
     navigate(tb.id, url)
   }, [navigate])
@@ -1155,11 +1184,14 @@ export default function Browser () {
   // this page stays on screen, as in Chrome.
   const openInBackground = useCallback((url: string, title?: string) => {
     const r = resolveAddress(url)
-    const tb = restoredTab({
-      title: title || url,
-      stack: [r.kind === 'hyper' ? { kind: 'hyper', url: r.url, driveType: persist.driveTypeFor(r.url) ?? 'hyperdrive' } : { kind: 'web', url: r.url }],
-      sp: 0
-    })
+    const tb: Tab = {
+      ...restoredTab({
+        title: title || url,
+        stack: [r.kind === 'hyper' ? { kind: 'hyper', url: r.url, driveType: persist.driveTypeFor(r.url) ?? 'hyperdrive' } : { kind: 'web', url: r.url }],
+        sp: 0
+      }),
+      openerId: activeIdRef.current
+    }
     setTabs((prev) => {
       const at = prev.findIndex((x) => x.id === activeIdRef.current)
       return at === -1 ? [...prev, tb] : [...prev.slice(0, at + 1), tb, ...prev.slice(at + 1)]
@@ -1288,7 +1320,7 @@ export default function Browser () {
   useEffect(() => {
     if (!webViewWindows) return
     const subs = [
-      webViewWindows.addListener('onOpenTab', ({ url }) => openInNewTab(url)),
+      webViewWindows.addListener('onOpenTab', ({ url }) => openInNewTab(url, activeIdRef.current)),
       webViewWindows.addListener('onFeed', ({ url }) => openFeed(url))
     ]
     return () => subs.forEach((sub) => sub.remove())
@@ -1416,19 +1448,23 @@ export default function Browser () {
 
   // A page in the tab's WebView finished loading: a link followed in the page becomes its own
   // history entry, so back always returns to the page you were on (lib/navStack.ts pageLoaded).
-  const settlePage = useCallback((id: string, url: string, fields: Partial<Tab>) => {
-    const web = { canGoBack: !!fields.webCanGoBack, canGoForward: !!fields.webCanGoForward }
+  const settlePage = useCallback((id: string, url: string, fields: Partial<Tab>, index?: number) => {
+    const web = { canGoBack: !!fields.webCanGoBack, canGoForward: !!fields.webCanGoForward, index }
     setTabs((prev) => prev.map((tb) => (tb.id === id ? { ...tb, ...fields, ...pageLoaded(tb, url, web) } : tb)))
   }, [])
 
   const onWebNav = useCallback(
-    (id: string, nav: WebViewNavigation) => {
+    (id: string, raw: WebViewNavigation) => {
+      // The event's URL can trail the WebView (a page that finished just after it moved on); the
+      // history's own entry can't, and it goes with the index.
+      const histUrl = (raw as WebViewNavigation & { historyUrl?: unknown }).historyUrl
+      const nav = !raw.loading && typeof histUrl === 'string' && /^https?:/i.test(histUrl) ? { ...raw, url: histUrl } : raw
       const fields: Partial<Tab> = { url: nav.url, input: nav.url, title: nav.title || nav.url, loading: nav.loading, webCanGoBack: nav.canGoBack, webCanGoForward: nav.canGoForward }
       // A link to another site drops the last site's color; the new page reports its own.
       const prev = tabsRef.current.find((tb) => tb.id === id)
       if (prev && !sameSite(prev.url, nav.url)) fields.themeColor = null
       if (nav.loading) return patch(id, fields)
-      settlePage(id, nav.url, fields)
+      settlePage(id, nav.url, fields, webIndex(nav))
       persist.recordVisit(nav.url, nav.title || nav.url)
     },
     [patch, settlePage, persist]
@@ -1438,8 +1474,8 @@ export default function Browser () {
   // the address bar and track WebView history so back/forward drive the WebView, like web tabs.
   // The document title (e.g. a rendered Markdown page's h1) follows into the tab label when set.
   const onHyperNav = useCallback(
-    (id: string, hyperUrl: string, canGoBack: boolean, canGoForward: boolean, title?: string) => {
-      settlePage(id, hyperUrl, { url: hyperUrl, input: hyperUrl, webCanGoBack: canGoBack, webCanGoForward: canGoForward, ...(title ? { title } : {}) })
+    (id: string, hyperUrl: string, canGoBack: boolean, canGoForward: boolean, title?: string, index?: number) => {
+      settlePage(id, hyperUrl, { url: hyperUrl, input: hyperUrl, webCanGoBack: canGoBack, webCanGoForward: canGoForward, ...(title ? { title } : {}) }, index)
       persist.recordVisit(hyperUrl, title || hyperUrl)
     },
     [settlePage, persist]
@@ -1469,9 +1505,15 @@ export default function Browser () {
           case 'leaveAddress': leaveAddress(); return true
         }
         if (goBackActive()) return true
+        const cur = tabsRef.current.find((tb) => tb.id === activeIdRef.current)
+        // A tab opened from a link in another tab, back at its first page: it closes and that tab
+        // shows again, as in Chrome.
+        if (cur?.openerId && tabsRef.current.some((tb) => tb.id === cur.openerId)) {
+          closeTab(cur.id, cur.openerId)
+          return true
+        }
         // A tab another app opened, back at its first page: it closes, and Android goes back to
         // that app (false lets the system take the press), as in Chrome.
-        const cur = tabsRef.current.find((tb) => tb.id === activeIdRef.current)
         if (cur?.fromApp) closeTab(cur.id)
         return false
       })
@@ -1506,6 +1548,25 @@ export default function Browser () {
   const barTint = active.kind === 'home' ? undefined : active.themeColor ?? undefined
   const barTheme = useMemo(() => tintTheme(t, barTint), [t, barTint])
   const insets = useSafeAreaInsets()
+  // What shows under the navigation bar: the page's own color at its bottom, as Chrome colors that
+  // bar, or the app's where the app draws (a new tab, the AI panel, a drive's folder list). The
+  // bar's buttons follow it (dark on light), with no scrim over it.
+  const bottomColor = useMemo(() => {
+    if (aiOpen || active.kind === 'home') return t.bg
+    if (active.pageBg && parseColor(active.pageBg)) return active.pageBg
+    if (active.kind === 'web') return PAGE_CANVAS
+    const type = active.render?.type
+    return type === 'dir' ? t.surface : type === 'http' || type === 'html' ? PAGE_CANVAS : t.bg
+  }, [aiOpen, active.kind, active.pageBg, active.render?.type, t])
+  const bottomLight = tintTheme(t, bottomColor).scheme === 'light'
+  useFocusEffect(
+    useCallback(() => {
+      if (Platform.OS !== 'android') return
+      webViewInsets?.setNavigationBar(bottomLight)
+      // Other screens draw the app's own color there.
+      return () => { webViewInsets?.setNavigationBar(t.scheme === 'light') }
+    }, [bottomLight, t.scheme])
+  )
   // Load the active space's drive registry (its drives, incl. ones added on other devices). A
   // shared space's /drives.json replicates a beat after the space record itself, so a single fetch
   // often comes back empty — retry a few times and keep the largest result, the same way the Vault
@@ -1602,7 +1663,7 @@ export default function Browser () {
     <>
     {/* The bar paints behind the status bar itself (topInset), so the site's color reaches the top
         of the screen as in Chrome; the bottom edge keeps pages clear of the navigation bar. */}
-    <SafeAreaView style={s.root} edges={['bottom']}>
+    <SafeAreaView style={[s.root, { backgroundColor: bottomColor }]} edges={['bottom']}>
       <StatusBar barStyle={barTheme.scheme === 'dark' ? 'light-content' : 'dark-content'} backgroundColor={barTheme.bg} />
       {findOpen ? (
         <FindBar
@@ -1687,7 +1748,7 @@ export default function Browser () {
           onNavigate={(url) => navigate(active.id, url)}
           onWebNav={(nav) => onWebNav(active.id, nav)}
           onWebRequest={(req) => onWebRequest(active.id, req)}
-          onHyperNav={(hyperUrl, canGoBack, canGoForward, title) => onHyperNav(active.id, hyperUrl, canGoBack, canGoForward, title)}
+          onHyperNav={(hyperUrl, canGoBack, canGoForward, title, index) => onHyperNav(active.id, hyperUrl, canGoBack, canGoForward, title, index)}
           onMessage={handleWebMessage}
           onClearHistory={persist.clearHistory}
           onOpenLibrary={() => openScreen({ name: 'library' })}
@@ -2068,7 +2129,7 @@ function TabPane ({
   onClearHistory: () => void
   onOpenLibrary: () => void
   registerWebView: (ref: WebView | null) => void
-  onHyperNav: (hyperUrl: string, canGoBack: boolean, canGoForward: boolean, title?: string) => void
+  onHyperNav: (hyperUrl: string, canGoBack: boolean, canGoForward: boolean, title?: string, index?: number) => void
 }) {
   if (tab.kind === 'home') {
     return (
@@ -2090,7 +2151,7 @@ function TabPane ({
     <WebView
       key={tab.reloadToken}
       ref={registerWebView}
-      source={{ uri: tab.url }}
+      source={{ uri: tab.src || tab.url }}
       // The page's own canvas, not the app's surface: see PAGE_CANVAS.
       style={{ flex: 1, backgroundColor: PAGE_CANVAS }}
       onNavigationStateChange={onWebNav}
@@ -2100,7 +2161,7 @@ function TabPane ({
       userAgent={tab.desktop ? DESKTOP_UA : BROWSER_UA}
       onMessage={(e) => onMessage(e.nativeEvent.data)}
       injectedJavaScriptBeforeContentLoaded={CONSOLE_SHIM}
-      injectedJavaScript={FEED_JS + FAVICON_JS + THEME_COLOR_JS}
+      injectedJavaScript={FEED_JS + FAVICON_JS + THEME_COLOR_JS + PAGE_BG_JS}
       webviewDebuggingEnabled
       allowsBackForwardNavigationGestures
     />
