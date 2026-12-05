@@ -1175,3 +1175,9 @@ lands under the back/home buttons.
   dialog that can grow tall) must apply `useSafeAreaInsets()` itself.
 - A full-screen `Modal` is safe when its content sits in a `SafeAreaView` with the right `edges`
   (see `Library`, `FileExplorer`).
+- The browser screen paints the strip under the navigation bar with the page's own color at its
+  bottom (`PAGE_BG_JS` in `lib/types.ts` reports it as `page-bg`; `bottomColor` in `app/index.tsx`),
+  or the app's on a new tab, the AI panel and a drive's folder list, as Chrome colors that bar.
+  `modules/nomad-webview-insets` `setNavigationBar(light)` turns off Android's see-through scrim
+  (three-button navigation adds one, which made the strip a different shade) and draws the buttons
+  dark on a light color; leaving the screen sets them back for the app's theme.

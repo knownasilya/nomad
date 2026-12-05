@@ -3,7 +3,7 @@ import { View, Text, FlatList, TouchableOpacity, ActivityIndicator, StyleSheet }
 import { WebView } from 'react-native-webview'
 import { PAGE_CANVAS } from '../lib/siteTheme'
 import { useTheme, radius, type Theme } from '../lib/theme'
-import { type DirEntry, CONSOLE_SHIM, FAVICON_JS, NOMAD_SHIM, THEME_COLOR_JS } from '../lib/types'
+import { type DirEntry, CONSOLE_SHIM, FAVICON_JS, NOMAD_SHIM, THEME_COLOR_JS, PAGE_BG_JS } from '../lib/types'
 import { shortKey } from '../lib/hyperUrl'
 import Icon from './Icon'
 
@@ -47,7 +47,9 @@ export default function HyperView ({ render, onNavigate, onMessage, registerWebV
   const webProps = {
     originWhitelist: ['*'],
     injectedJavaScriptBeforeContentLoaded: CONSOLE_SHIM + NOMAD_SHIM,
-    injectedJavaScript: FAVICON_JS + THEME_COLOR_JS, // the page's icon (shortcuts, tab cards) and its color (the top bar)
+    // The page's icon (shortcuts, tab cards), its color (the top bar) and the color at its bottom (the
+    // navigation bar).
+    injectedJavaScript: FAVICON_JS + THEME_COLOR_JS + PAGE_BG_JS,
     webviewDebuggingEnabled: true,
     onMessage: (e: any) => onMessage(e.nativeEvent.data),
     onRenderProcessGone: onRendererGone('renderer'),

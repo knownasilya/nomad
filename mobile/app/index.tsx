@@ -60,7 +60,7 @@ import { useNames, useNamesForUrl, mayBeName } from '../lib/useNames'
 import NameSheet from '../components/NameSheet'
 import { resolveAddress, isHyperUrl, shortKey, hyperKeyOf, type DriveType } from '../lib/hyperUrl'
 import { useTheme, radius, type Theme } from '../lib/theme'
-import { CONSOLE_SHIM, FAVICON_JS, THEME_COLOR_JS, VIEW_SOURCE_JS, type ContentMsg, type StatusMsg, type ErrorMsg, type LogEntry } from '../lib/types'
+import { CONSOLE_SHIM, FAVICON_JS, THEME_COLOR_JS, PAGE_BG_JS, VIEW_SOURCE_JS, type ContentMsg, type StatusMsg, type ErrorMsg, type LogEntry } from '../lib/types'
 import { publishTabs, setTabActions, type TabThumb } from '../lib/tabSwitcher'
 import { useShareOpenTabs, type DeviceTabsList, type SyncedSpace } from '../lib/openTabs'
 import { checkForUpdate } from '../lib/updater'
@@ -129,6 +129,7 @@ interface Tab extends TabHistory<Screen> {
   webCanGoBack?: boolean // the WebView on screen has its own history to step back through
   webCanGoForward?: boolean
   themeColor?: string | null // the site's color for the top bar (THEME_COLOR_JS), until it leaves the site
+  pageBg?: string | null // the color at the bottom of the page (PAGE_BG_JS), for the navigation bar
   // Restored after the app closed, or opened in the background from a link's menu: the entry on
   // screen loads the first time the tab is shown (wakeTab), so forty restored tabs load one page.
   deferred?: boolean
@@ -693,7 +694,7 @@ export default function Browser () {
       const session = newSession()
       setTabs((prev) =>
         prev.map((tb) => (tb.id === id
-          ? { ...tb, ...fields, ...loadEntry(tb, entry, push, session, sp), webCanGoBack: false, webCanGoForward: false, themeColor: entry.kind !== 'home' && sameSite(tb.url, entry.url) ? tb.themeColor : null }
+          ? { ...tb, ...fields, ...loadEntry(tb, entry, push, session, sp), webCanGoBack: false, webCanGoForward: false, pageBg: null, themeColor: entry.kind !== 'home' && sameSite(tb.url, entry.url) ? tb.themeColor : null }
           : tb))
       )
       if (entry.kind === 'hyper') backend.open(id, entry.url, entry.driveType, entry.ns, entry.detect ?? true)
@@ -880,6 +881,12 @@ export default function Browser () {
         const color = parseColor(msg.color) ? String(msg.color) : null
         const tab = tabsRef.current.find((tb) => tb.id === activeIdRef.current)
         if (tab && tab.kind !== 'home' && (tab.themeColor ?? null) !== color) patch(tab.id, { themeColor: color })
+      }
+      // The color at the bottom of the page, for the navigation bar under it (PAGE_BG_JS).
+      else if (msg.type === 'page-bg') {
+        const color = parseColor(msg.color) ? String(msg.color) : null
+        const tab = tabsRef.current.find((tb) => tb.id === activeIdRef.current)
+        if (tab && tab.kind !== 'home' && (tab.pageBg ?? null) !== color) patch(tab.id, { pageBg: color })
       }
       else if (msg.type === 'nomad-rpc' && msg.payload && msg.payload.id) {
         const wv = webviews.current[activeIdRef.current]
@@ -1541,6 +1548,25 @@ export default function Browser () {
   const barTint = active.kind === 'home' ? undefined : active.themeColor ?? undefined
   const barTheme = useMemo(() => tintTheme(t, barTint), [t, barTint])
   const insets = useSafeAreaInsets()
+  // What shows under the navigation bar: the page's own color at its bottom, as Chrome colors that
+  // bar, or the app's where the app draws (a new tab, the AI panel, a drive's folder list). The
+  // bar's buttons follow it (dark on light), with no scrim over it.
+  const bottomColor = useMemo(() => {
+    if (aiOpen || active.kind === 'home') return t.bg
+    if (active.pageBg && parseColor(active.pageBg)) return active.pageBg
+    if (active.kind === 'web') return PAGE_CANVAS
+    const type = active.render?.type
+    return type === 'dir' ? t.surface : type === 'http' || type === 'html' ? PAGE_CANVAS : t.bg
+  }, [aiOpen, active.kind, active.pageBg, active.render?.type, t])
+  const bottomLight = tintTheme(t, bottomColor).scheme === 'light'
+  useFocusEffect(
+    useCallback(() => {
+      if (Platform.OS !== 'android') return
+      webViewInsets?.setNavigationBar(bottomLight)
+      // Other screens draw the app's own color there.
+      return () => { webViewInsets?.setNavigationBar(t.scheme === 'light') }
+    }, [bottomLight, t.scheme])
+  )
   // Load the active space's drive registry (its drives, incl. ones added on other devices). A
   // shared space's /drives.json replicates a beat after the space record itself, so a single fetch
   // often comes back empty — retry a few times and keep the largest result, the same way the Vault
@@ -1637,7 +1663,7 @@ export default function Browser () {
     <>
     {/* The bar paints behind the status bar itself (topInset), so the site's color reaches the top
         of the screen as in Chrome; the bottom edge keeps pages clear of the navigation bar. */}
-    <SafeAreaView style={s.root} edges={['bottom']}>
+    <SafeAreaView style={[s.root, { backgroundColor: bottomColor }]} edges={['bottom']}>
       <StatusBar barStyle={barTheme.scheme === 'dark' ? 'light-content' : 'dark-content'} backgroundColor={barTheme.bg} />
       {findOpen ? (
         <FindBar
@@ -2135,7 +2161,7 @@ function TabPane ({
       userAgent={tab.desktop ? DESKTOP_UA : BROWSER_UA}
       onMessage={(e) => onMessage(e.nativeEvent.data)}
       injectedJavaScriptBeforeContentLoaded={CONSOLE_SHIM}
-      injectedJavaScript={FEED_JS + FAVICON_JS + THEME_COLOR_JS}
+      injectedJavaScript={FEED_JS + FAVICON_JS + THEME_COLOR_JS + PAGE_BG_JS}
       webviewDebuggingEnabled
       allowsBackForwardNavigationGestures
     />
