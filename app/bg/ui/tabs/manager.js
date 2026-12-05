@@ -46,6 +46,8 @@ import { shortOrigin } from '../../../../shared/personas.mjs';
 import * as vault from '../../hyper/vault';
 import { editSpaceRecord, removeKind, spaceEditError } from '../../../../shared/space-records.mjs';
 import * as saveToReader from '../save-to-reader';
+import { touchRecent, recentOrder } from './recent-order.mjs';
+import { assignGroupSpaces as assignSpacesToGroups, groupsInSpace } from './group-spaces.mjs';
 
 const X_POSITION = 0;
 const Y_POSITION = 75;
@@ -60,6 +62,7 @@ var backgroundTabs = []; // Array<Tab>
 var preloadedNewTabs = {}; // map of {[win.id]: Tab}
 var lastSelectedTabIndex = {}; // map of {[win.id]: Number}
 var lastActiveTabBySpace = {}; // map of {[win.id]: {[spaceId]: Tab}}
+var recentTabs = {}; // map of {[win.id]: Array<Tab>}, most recently shown first (Ctrl+Tab)
 var restoringWindows = new Set(); // win.ids whose tabs are being recreated from a session snapshot
 var closedItems = {}; // map of {[win.id]: Array<Object>}
 var windowEvents = {}; // mapof {[win.id]: EventEmitter}
@@ -125,7 +128,7 @@ class Tab extends EventEmitter {
     this.activePaneResize = undefined; // used to track pane resizing
 
     if (opts.fromSnapshot) {
-      this.loadSnapshot(opts.fromSnapshot, { quiet: opts.quietLoad });
+      this.loadSnapshot(opts.fromSnapshot, { quiet: opts.quietLoad, defer: opts.deferLoad });
     } else if (opts.initialPanes) {
       for (let pane of opts.initialPanes) {
         this.attachPane(pane);
@@ -169,13 +172,16 @@ class Tab extends EventEmitter {
         layoutWidth: stack.layoutWidth,
         panes: stack.panes.map((pane) => ({
           url: pane.url || pane.loadingURL,
+          // shown on a restored tab until it loads (it waits to be opened)
+          title: pane.title || undefined,
           layoutHeight: pane.layoutHeight,
         })),
       })),
     };
   }
 
-  loadSnapshot(snapshot, { quiet = false } = {}) {
+  // `defer`: the panes load when the tab is first shown (a restored session), not now.
+  loadSnapshot(snapshot, { quiet = false, defer = false } = {}) {
     if (snapshot.spaceId) this.spaceId = snapshot.spaceId;
     if (snapshot.partition !== undefined) this.partition = snapshot.partition;
     if (snapshot.groupId) this.groupId = snapshot.groupId;
@@ -210,7 +216,8 @@ class Tab extends EventEmitter {
           stack = this.layout.stacks[this.layout.stacks.length - 1];
         }
 
-        pane.loadURL(paneSnapshot.url, quiet ? { quiet } : undefined);
+        if (defer) pane.defer(paneSnapshot.url, paneSnapshot.title);
+        else pane.loadURL(paneSnapshot.url, quiet ? { quiet } : undefined);
       }
     }
     if (this.panes[0]) this.setActivePane(this.panes[0]);
@@ -296,6 +303,8 @@ class Tab extends EventEmitter {
     modals.show(this);
 
     this.resize();
+    const winId = this.browserWindow?.id;
+    if (winId !== undefined) recentTabs[winId] = touchRecent(recentTabs[winId] || [], this);
     this.emit('activated');
   }
 
@@ -885,6 +894,13 @@ export function getVisibleTabs(win) {
   return (activeTabs[win.id] || []).filter((tab) => tab.spaceId === activeSpaceId);
 }
 
+// The window's tabs in the Space it shows, most recently used first: what Ctrl+Tab lists.
+export function getRecentTabs(win) {
+  win = getTopWindow(win);
+  recentTabs[win.id] = recentOrder(recentTabs[win.id] || [], getAll(win)); // drops closed tabs
+  return recentOrder(recentTabs[win.id], getVisibleTabs(win));
+}
+
 export function getAllAcrossWindows() {
   return activeTabs;
 }
@@ -1047,6 +1063,7 @@ export function create(
       initialPanes: opts.initialPanes,
       fromSnapshot: opts.fromSnapshot,
       quietLoad: opts.quietLoad,
+      deferLoad: opts.deferLoad,
       spaceId,
       partition,
     });
@@ -1091,7 +1108,9 @@ export function create(
   }
   // a routed tab always surfaces — that's the point of sending it to another Space
   if (routedSpaceId !== undefined) shouldSetActive = true;
-  if (shouldSetActive || !getActive(win)) {
+  // A session being restored picks its active tab at the end (initializeWindowFromSnapshot), so
+  // the first restored tab doesn't load just for being first.
+  if (shouldSetActive || (!getActive(win) && !opts.deferLoad)) {
     setActive(win, tab);
   }
   emitReplaceState(win);
@@ -1397,11 +1416,13 @@ export function initializeWindowFromSnapshot(win, snapshot) {
         create(win, page);
         continue;
       }
-      // Restored tabs load in the background without a spinner each (Pane.loadURL `quiet`).
+      // Restored tabs load when they are first opened (Pane.defer); a tab that's shown loads at
+      // once, without a spinner each (Pane.loadURL `quiet`).
       const tab = create(win, null, {
         isPinned: page.isPinned,
         fromSnapshot: page,
         quietLoad: true,
+        deferLoad: true,
       });
       if (!tab) continue;
       if (page.isSpaceActive && tab.spaceId) {
@@ -1410,17 +1431,20 @@ export function initializeWindowFromSnapshot(win, snapshot) {
       }
       if (page.isActive) restoredActive = tab;
     }
-    // create() activated the first tab. Go back to the one that was active when the window closed,
-    // or else this space's last active tab, as long as it is in the space the window opens on.
+    // Show the tab that was active when the window closed, or else this space's last active tab, as
+    // long as it is in the space the window opens on; else the space's first tab. Only it loads now.
     const spaceId = getWindowActiveSpaceId(win);
     const target =
       restoredActive && restoredActive.spaceId === spaceId
         ? restoredActive
         : lastActiveTabBySpace[win.id]?.[spaceId];
-    if (target) setActive(win, target);
+    const shown = target || getVisibleTabs(win)[0];
+    if (shown) setActive(win, shown);
+    else if (getAll(win).length) create(win, defaultUrl, { setActive: true, spaceId });
   } finally {
     restoringWindows.delete(win.id);
   }
+  assignGroupSpaces(win);
   triggerSessionSnapshot(win);
 }
 
@@ -1473,8 +1497,9 @@ export function transferTabToWindow(tab, targetWindow) {
     shouldCloseSource = true;
   } else {
     if (tab.isActive) {
-      // setActive(sourceWindow, sourceTabs[i + 1] || sourceTabs[i - 1])
-      changeActiveToLast(sourceWindow);
+      // the Space's last tab, or a new tab when that was the Space's only one
+      if (getVisibleTabs(sourceWindow).length) changeActiveToLast(sourceWindow);
+      else create(sourceWindow, defaultUrl, { setActive: true, spaceId: tab.spaceId });
     }
     emitReplaceState(sourceWindow);
   }
@@ -1686,15 +1711,15 @@ export function findOrCreateTabGroup(win, nameOrId) {
   );
 }
 
+// Next / Previous Tab, Tab 1–8 and Last Tab move among the tabs of the Space the window shows,
+// never into another Space's tabs (which the tab list doesn't show).
 export function changeActiveBy(win, offset) {
   win = getTopWindow(win);
-  var tabs = getAll(win);
+  var tabs = getVisibleTabs(win);
   var active = getActive(win);
   if (tabs.length > 1) {
     var i = tabs.indexOf(active);
-    if (i === -1) {
-      return console.warn('Active page is not in the pages list! THIS SHOULD NOT HAPPEN!');
-    }
+    if (i === -1) i = offset > 0 ? -1 : 0; // the active tab is in another Space: start at an end
 
     i += offset;
     if (i < 0) i = tabs.length - 1;
@@ -1706,7 +1731,7 @@ export function changeActiveBy(win, offset) {
 
 export function changeActiveTo(win, index) {
   win = getTopWindow(win);
-  var tabs = getAll(win);
+  var tabs = getVisibleTabs(win);
   if (index >= 0 && index < tabs.length) {
     setActive(win, tabs[index]);
   }
@@ -1714,8 +1739,8 @@ export function changeActiveTo(win, index) {
 
 export function changeActiveToLast(win) {
   win = getTopWindow(win);
-  var tabs = getAll(win);
-  setActive(win, tabs[tabs.length - 1]);
+  var tabs = getVisibleTabs(win);
+  if (tabs.length) setActive(win, tabs[tabs.length - 1]);
 }
 
 export function getPreviousTabIndex(win) {
@@ -1831,6 +1856,7 @@ export async function dropSpace(id) {
   for (const win of wins) {
     if (getWindowActiveSpaceId(win) === id) await setActiveSpace(win, 1).catch(() => {});
     for (const tab of getAll(win).filter((t) => t.spaceId === id)) await remove(win, tab);
+    tabGroups[win.id] = (tabGroups[win.id] || []).filter((g) => g.spaceId !== id);
   }
   await spacesDb.remove(id).catch(() => {}); // already gone when two calls race
   if (key) await personas.forgetSpace(key).catch(() => {});
@@ -2679,24 +2705,31 @@ function indexOfLastPinnedTabInSpace(win, spaceId) {
   return tabs.length;
 }
 
-function getTabGroups(win) {
+// A window's tab groups in one Space (the one it shows, by default).
+function getTabGroups(win, spaceId = getWindowActiveSpaceId(win)) {
   win = getTopWindow(win);
-  return tabGroups[win.id] || [];
+  return groupsInSpace(tabGroups[win.id] || [], spaceId);
+}
+
+function assignGroupSpaces(win) {
+  win = getTopWindow(win);
+  assignSpacesToGroups(tabGroups[win.id] || [], getAll(win), getWindowActiveSpaceId(win));
 }
 
 function createTabGroup(win, name, color) {
   win = getTopWindow(win);
   tabGroups[win.id] = tabGroups[win.id] || [];
-  const usedColors = tabGroups[win.id].map((g) => g.color);
+  const existing = getTabGroups(win);
+  const usedColors = existing.map((g) => g.color);
   const autoColor = GROUP_COLORS.find((c) => !usedColors.includes(c)) || GROUP_COLORS[0];
-  const existing = tabGroups[win.id];
   const autoName = name || `Group ${existing.length + 1}`;
   const group = {
     id: `grp-${Date.now()}-${Math.random().toString(36).slice(2)}`,
+    spaceId: getWindowActiveSpaceId(win),
     name: autoName,
     color: color || autoColor,
   };
-  existing.push(group);
+  tabGroups[win.id].push(group);
   return group;
 }
 

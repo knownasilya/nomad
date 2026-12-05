@@ -10,6 +10,7 @@ import path from 'path';
 import { BrowserView, BrowserWindow } from 'electron';
 import * as tabManager from '../tabs/manager';
 import * as wcTrust from '../../wc-trust';
+import { switcherStart } from '../tabs/recent-order.mjs';
 
 // constants
 // =
@@ -84,28 +85,19 @@ export function reposition(parentWindow) {
   }
 }
 
-export function show(parentWindow) {
+// Shows the window's tabs in the Space it's on, most recently used first, with the tab before the
+// current one selected (the oldest with `backwards`, for Ctrl+Shift+Tab).
+export function show(parentWindow, { backwards = false } = {}) {
   var view = get(parentWindow);
   if (view) {
-    // read the current tabs state
-    var defaultCurrentSelection = tabManager.getPreviousTabIndex(parentWindow);
-    var allTabs = tabManager.getAllAcrossWindows();
-    var tabInfos = [];
-    for (let winId in allTabs) {
-      for (let tab of allTabs[winId]) {
-        tabInfos.push({
-          winId: +winId,
-          url: tab.url,
-          title: tab.title,
-        });
-      }
-    }
-    view.tabs = tabInfos;
+    var tabs = tabManager.getRecentTabs(parentWindow);
+    var tabInfos = tabs.map((tab) => ({ url: tab.url, title: tab.title || tab.url }));
+    view.tabs = tabs;
 
     // render
     parentWindow.addBrowserView(view);
     view.webContents.executeJavaScript(`
-      window.setTabs(${JSON.stringify(tabInfos)}, ${defaultCurrentSelection}); undefined
+      window.setTabs(${JSON.stringify(tabInfos)}, ${switcherStart(tabs.length, backwards)}); undefined
     `);
     reposition(parentWindow);
   }
@@ -115,17 +107,16 @@ export async function hide(parentWindow, { commit = true } = {}) {
   var view = get(parentWindow);
   if (view) {
     if (commit) {
-      var selectedTab = await view.webContents.executeJavaScript(`
+      var selected = await view.webContents.executeJavaScript(`
         window.getSelection()
       `);
-      if (selectedTab && typeof selectedTab === 'object') {
-        let win = BrowserWindow.fromId(selectedTab.winId);
-        if (!win.isFocused()) {
-          win.focus();
-        }
-        tabManager.setActive(win, selectedTab.tabIndex);
+      var tab = view.tabs && typeof selected === 'number' ? view.tabs[selected] : null;
+      // the tab may have closed while the switcher was open
+      if (tab && tabManager.getAll(parentWindow).includes(tab)) {
+        tabManager.setActive(parentWindow, tab);
       }
     }
+    view.tabs = null;
     parentWindow.removeBrowserView(view);
   }
 }

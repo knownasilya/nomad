@@ -620,7 +620,9 @@ class GeneralSettingsView extends LitElement {
               @change=${() => toggleRegistered(proto)}
             />
             <label for="proto-${proto}">
-              <span class="text"> ${proto}:// </span>
+              <span class="text">
+                ${proto === 'http' ? 'Web links (http:// and https://)' : `${proto}:// links`}
+              </span>
             </label>
           </div>
         `

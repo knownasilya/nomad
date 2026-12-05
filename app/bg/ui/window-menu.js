@@ -3,6 +3,7 @@ import { app, BrowserWindow, dialog, Menu } from 'electron';
 import {
   createShellWindow,
   toggleShellInterface,
+  toggleSidebarCollapsed,
   getActiveWindow,
   getFocusedDevToolsHost,
 } from './windows';
@@ -22,6 +23,9 @@ import * as shellMenus from './subwindows/shell-menus';
 import { download } from './downloads';
 import hyper from '../hyper/index';
 import * as settingsDb from '../dbs/settings';
+import * as spacesDb from '../dbs/spaces';
+import * as prompts from './subwindows/prompts';
+import { clipboard } from 'electron';
 
 // globals
 // =
@@ -40,6 +44,15 @@ export function setup() {
       setApplicationMenu();
     } catch (e) {
       // `pages` not set yet
+    }
+  });
+
+  // a Space was added, renamed or removed: Window → Spaces lists them
+  spacesDb.events.on('changed', () => {
+    try {
+      setApplicationMenu();
+    } catch (e) {
+      // no window yet
     }
   });
 
@@ -65,6 +78,26 @@ export function onSetCurrentLocation(win) {
 export function setApplicationMenu(opts = {}) {
   currentMenuTemplate = buildWindowMenu(opts);
   Menu.setApplicationMenu(Menu.buildFromTemplate(currentMenuTemplate));
+}
+
+// Window → Spaces: one item per Space, the first nine with Ctrl+1–9 on macOS (Arc's keys; Cmd+1–9
+// are the tabs) and Alt+1–9 elsewhere.
+function spaceShortcuts(win) {
+  const spaces = spacesDb.getCachedAll() || [];
+  const activeId = win ? tabManager.getWindowActiveSpaceId(win) : undefined;
+  const mod = process.platform === 'darwin' ? 'Ctrl' : 'Alt';
+  if (!spaces.length) return [{ label: 'No Spaces', enabled: false }];
+  return spaces.map((space, i) => ({
+    id: `space-${space.id}`,
+    label: space.name || `Space ${i + 1}`,
+    type: 'checkbox',
+    checked: space.id === activeId,
+    enabled: !!win,
+    accelerator: i < 9 ? `${mod}+${i + 1}` : undefined,
+    click: function () {
+      if (win) tabManager.setActiveSpace(win, space.id).catch(() => {});
+    },
+  }));
 }
 
 export function buildWindowMenu(opts = {}) {
@@ -306,6 +339,18 @@ export function buildWindowMenu(opts = {}) {
         enabled: !noWindows,
         accelerator: 'CmdOrCtrl+A',
         selector: 'selectAll:',
+      },
+      {
+        // Arc's shortcut. Not `reserved`: a page that uses it itself keeps it.
+        id: 'copyPageAddress',
+        label: 'Copy Page Address',
+        enabled: !!url,
+        accelerator: 'CmdOrCtrl+Shift+C',
+        click: function () {
+          if (!win || !url) return;
+          clipboard.writeText(url);
+          prompts.create(win.webContents, 'toast', { message: 'Copied URL' }).catch(() => {});
+        },
       },
       { type: 'separator' },
       {
@@ -821,6 +866,17 @@ export function buildWindowMenu(opts = {}) {
         },
       },
       {
+        // Arc's shortcut: the tab sidebar folds away and comes back. Pages that save on Cmd/Ctrl+S
+        // (editors, Docs) keep it: menu shortcuts only get the keys a page leaves alone.
+        id: 'toggleSidebar',
+        label: 'Show or Hide Sidebar',
+        enabled: !noWindows,
+        accelerator: 'CmdOrCtrl+S',
+        click: function () {
+          if (win) toggleSidebarCollapsed(win);
+        },
+      },
+      {
         id: 'toggleBrowserUi',
         label: 'Toggle Browser UI',
         enabled: !noWindows,
@@ -886,10 +942,16 @@ export function buildWindowMenu(opts = {}) {
             enabled: !noWindows,
             accelerator: `CmdOrCtrl+9`,
             click: function (item) {
-              if (win) tabManager.setActive(win, tabManager.getAll(win).slice(-1)[0]);
+              if (win) tabManager.changeActiveToLast(win);
             },
           },
         ],
+      },
+      {
+        label: 'Spaces',
+        type: 'submenu',
+        enabled: !noWindows,
+        submenu: spaceShortcuts(win),
       },
       {
         id: 'popOutTab',
