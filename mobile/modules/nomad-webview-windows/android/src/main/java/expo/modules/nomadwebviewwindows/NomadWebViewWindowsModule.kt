@@ -5,6 +5,8 @@ import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Handler
+import android.os.Looper
 import android.os.Message
 import android.util.Log
 import android.webkit.WebSettings
@@ -21,6 +23,7 @@ import expo.modules.kotlin.modules.ModuleDefinition
 // - A window a script opens (a sign-in popup) is a real WebView window, shown over the tab
 //   (PopupWindow). It keeps window.opener, so the popup can post its result back, and the page
 //   sees popup.closed when it goes.
+// - Touch and hold on a link or an image opens the app's link menu (onLinkMenu), as Chrome's does.
 // - A tap on a target="_blank" link opens a new tab, as in Chrome. Browsers treat such a link as
 //   noopener, so nothing waits on it.
 // - An RSS or Atom feed the page tries to download goes to Reader instead of Downloads.
@@ -40,12 +43,14 @@ class NomadWebViewWindowsModule : Module() {
       feed(url)
       return true
     }
+
+    override fun onLongClick (view: WebView): Boolean = linkMenu(view)
   }
 
   override fun definition () = ModuleDefinition {
     Name("NomadWebViewWindows")
 
-    Events("onOpenTab", "onFeed")
+    Events("onOpenTab", "onFeed", "onLinkMenu")
 
     OnCreate {
       RNCWebViewHooks.hooks = hooks
@@ -85,6 +90,45 @@ class NomadWebViewWindowsModule : Module() {
 
   internal fun feed (url: String) {
     sendEvent("onFeed", mapOf("url" to url))
+  }
+
+  // Touch and hold on a page: a link (with its text) or an image goes to the app's menu. The
+  // WebView knows what is under the finger (hitTestResult); a link's text and an image link's href
+  // come from requestFocusNodeHref, which answers on the main thread a moment later. Anything else
+  // (text, an empty spot) returns false and keeps the WebView's own long press.
+  internal fun linkMenu (view: WebView): Boolean {
+    val hit = view.hitTestResult
+    val extra = hit.extra
+    return when (hit.type) {
+      WebView.HitTestResult.SRC_ANCHOR_TYPE, WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE -> {
+        val image = if (hit.type == WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE) extra else null
+        val handler = Handler(Looper.getMainLooper()) { msg ->
+          val href = msg.data?.getString("url")?.takeIf { it.isNotEmpty() }
+          val title = msg.data?.getString("title")?.takeIf { it.isNotEmpty() }
+          val src = msg.data?.getString("src")?.takeIf { it.isNotEmpty() } ?: image
+          val link = href ?: (if (image == null) extra else null)
+          if (link != null || src != null) sendLinkMenu(link, title, src)
+          true
+        }
+        view.requestFocusNodeHref(handler.obtainMessage())
+        true
+      }
+      WebView.HitTestResult.IMAGE_TYPE -> {
+        if (extra.isNullOrEmpty()) return false
+        sendLinkMenu(null, null, extra)
+        true
+      }
+      else -> false
+    }
+  }
+
+  private fun sendLinkMenu (url: String?, title: String?, image: String?) {
+    val event = mutableMapOf<String, Any>()
+    if (url != null) event["url"] = url
+    if (title != null) event["title"] = title
+    // A data: image can be megabytes; the menu has nothing to do with one but show it was an image.
+    if (image != null) event["image"] = if (image.startsWith("data:", ignoreCase = true)) "data:" else image
+    sendEvent("onLinkMenu", event)
   }
 
   // Hands a link to the app that handles it. Like Chrome, a page may only start a browsable

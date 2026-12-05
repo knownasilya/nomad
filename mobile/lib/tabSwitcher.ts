@@ -33,6 +33,7 @@ export interface TabActions {
   close: (id: string) => void
   open: () => void
   closeAll: () => void
+  reopen: () => boolean // brings back what the last close closed; false when there is nothing
   openUrl: (url: string) => void // in a new tab, from another Device's tabs
   deviceTabs: () => Promise<DeviceTabsList | null> // null when this phone isn't linked
 }

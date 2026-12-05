@@ -9,6 +9,9 @@ type Events = {
   onOpenTab: (e: { url: string }) => void
   // An RSS or Atom feed the page tried to download: offer it to Reader.
   onFeed: (e: { url: string }) => void
+  // Touch and hold on a link or an image in the tab: the link (its address and text) and/or the
+  // image's address ("data:" for an inline one). The app shows its link menu.
+  onLinkMenu: (e: { url?: string; title?: string; image?: string }) => void
 }
 
 declare class NomadWebViewWindowsModule extends NativeModule<Events> {

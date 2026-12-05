@@ -118,17 +118,18 @@ export function planStep<S> (h: TabHistory<S>, delta: -1 | 1, webCan: boolean): 
 
 // --- Android's back on the browser screen --------------------------------
 
-export type BackAction = 'closeAiChats' | 'closeAi' | 'leaveAddress' | 'history'
+export type BackAction = 'closeAiChats' | 'closeAi' | 'closeFind' | 'leaveAddress' | 'history'
 
 // What one press of Android's back does on the browser screen, first match wins: close the AI
-// panel, leave the address bar, then step back in the tab's history. While the keyboard is up it
-// takes the first back itself, and closing it leaves the bar too; so `leaveAddress` is the bar
-// still in its editing layout with no keyboard under it, which back must undo as in Chrome
-// instead of stepping the tab (or leaving the app) behind it.
-export function backAction ({ aiOpen, aiChatsOpen = false, editingAddress }: { aiOpen: boolean; aiChatsOpen?: boolean; editingAddress: boolean }): BackAction {
+// panel, close the find-in-page bar, leave the address bar, then step back in the tab's history.
+// While the keyboard is up it takes the first back itself, and closing it leaves the bar too; so
+// `leaveAddress` is the bar still in its editing layout with no keyboard under it, which back must
+// undo as in Chrome instead of stepping the tab (or leaving the app) behind it.
+export function backAction ({ aiOpen, aiChatsOpen = false, finding = false, editingAddress }: { aiOpen: boolean; aiChatsOpen?: boolean; finding?: boolean; editingAddress: boolean }): BackAction {
   // The AI panel's past chats go back to the chat before back closes the panel.
   if (aiOpen && aiChatsOpen) return 'closeAiChats'
   if (aiOpen) return 'closeAi'
+  if (finding) return 'closeFind'
   if (editingAddress) return 'leaveAddress'
   return 'history'
 }

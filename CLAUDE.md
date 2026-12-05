@@ -1114,6 +1114,29 @@ A web tab never hands a web page to another browser.
 - **Google sign-in:** web tabs and popups send `browserUserAgent()`, the WebView's user agent without
   `; wv` and `Version/4.0`, and no `X-Requested-With` header; Google refuses sign-in otherwise.
 
+## Mobile: an everyday browser on Android
+
+- **Tabs survive the app closing.** Every Space's tabs, with their history, are kept in AsyncStorage
+  (`hb:tabs`, rules in `mobile/lib/savedTabs.ts`, tests `tests/unit/mobile-saved-tabs.test.js`). A
+  restored tab is `deferred`: it loads the first time it is shown (`wakeTab` in `app/index.tsx`), so
+  only the tab on screen loads at launch. Links from other apps and the widget wait for the restore.
+- **Default browser.** `app.json` gives the activity a VIEW filter for http and https, so Android
+  offers Nomad as the browser; a link from another app opens in a new tab (`fromApp`: back from its
+  first page closes it and Android returns to the app). `app/+native-intent.tsx` keeps such links
+  away from the router. Settings → Browser asks for the role through `modules/nomad-browser-intents`
+  (`requestDefaultBrowser`, Android's default apps settings when it won't ask).
+- **Share → Nomad and text selection.** SEND (text/plain) and PROCESS_TEXT carry no URI, so the same
+  module hands their text over (`takeLaunchText` once, `onText` after); `sharedAddress` in
+  `mobile/lib/browserIntents.ts` opens the first address in it or searches it.
+- **Link menu.** Touch and hold on a link or image: the react-native-webview patch sets a long-click
+  listener that asks `RNCWebViewHooks.onLongClick`; `nomad-webview-windows` reads `hitTestResult` /
+  `requestFocusNodeHref` and sends `onLinkMenu`. A drive page's loopback links show as hyper://
+  (`menuLink`). Open in new tab adds a deferred tab next to this one.
+- **Menu:** Share…, Find in page (`mobile/lib/findInPage.ts`, a script *string* because Hermes keeps no
+  function source; matches drawn with the CSS Custom Highlight API), Desktop site (`desktopUserAgent`).
+  A swipe along the address bar switches to the tab beside this one; the tab grid offers Undo after a
+  close.
+
 ## Mobile: the home screen search widget
 
 `mobile/modules/nomad-search-widget` is an Android home screen widget: the browser's address bar

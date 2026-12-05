@@ -1,5 +1,5 @@
-import { useMemo } from 'react'
-import { ActivityIndicator, Modal, Platform, Pressable, ScrollView, StyleSheet, Text } from 'react-native'
+import { useEffect, useMemo, useState } from 'react'
+import { ActivityIndicator, AppState, Linking, Modal, Platform, Pressable, ScrollView, StyleSheet, Text } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import ScreenHeader from './ScreenHeader'
 import { ListSection, ListRow, SwitchRow } from './List'
@@ -9,6 +9,7 @@ import { useDesktopUpdates } from '../lib/deviceUpdates'
 import { useMessageNotifySetting } from '../lib/useMessageNotifications'
 import { useCalendarRemindSetting } from '../lib/useCalendarReminders'
 import { addSearchWidget, canAddSearchWidget } from '../lib/useSearchWidget'
+import browserIntents from '../modules/nomad-browser-intents'
 import { checkForUpdate, currentVersion, installUpdate, setAutoInstall, setBetaUpdates, updatesSupported, useAutoInstall, useBetaUpdates, useUpdateState } from '../lib/updater'
 
 interface Props {
@@ -37,6 +38,7 @@ export default function Settings ({ visible, onClose, onOpenDevices, onOpenHosti
   const [notifyCalendar, setNotifyCalendar] = useCalendarRemindSetting()
   // Android's launcher can add the home screen search widget for us (modules/nomad-search-widget).
   const canPinWidget = useMemo(() => canAddSearchWidget(), [])
+  const defaultBrowser = useDefaultBrowser(visible)
 
   return (
     <Modal visible={visible} animationType='slide' onRequestClose={onClose} presentationStyle='fullScreen'>
@@ -47,6 +49,20 @@ export default function Settings ({ visible, onClose, onOpenDevices, onOpenHosti
             <ListRow icon='laptop' title='Devices' subtitle='Your other devices, the spaces they share, and sync details' subtitleLines={2} chevron onPress={onOpenDevices} />
             <ListRow icon='server' title='Hosting' subtitle='How much data hosting drives may use each day' subtitleLines={2} chevron divider onPress={onOpenHosting} />
           </ListSection>
+          {defaultBrowser.supported ? (
+            <ListSection title='Browser'>
+              <ListRow
+                icon='globe'
+                title={defaultBrowser.held ? 'Nomad is your default browser' : 'Make Nomad your default browser'}
+                subtitle={defaultBrowser.held
+                  ? 'Links you tap in other apps open here, in a new tab. Change it in Android’s default apps.'
+                  : 'Links you tap in other apps open here, in a new tab, and back takes you to the app.'}
+                subtitleLines={2}
+                chevron={!defaultBrowser.held}
+                onPress={defaultBrowser.ask}
+              />
+            </ListSection>
+          ) : null}
           <ListSection title='Open tabs'>
             <SwitchRow
               icon='clone'
@@ -147,6 +163,27 @@ export default function Settings ({ visible, onClose, onOpenDevices, onOpenHosti
       </SafeAreaView>
     </Modal>
   )
+}
+
+// Whether Nomad is Android's default browser (its browser role), checked again each time Settings
+// opens or the app comes back from Android's own dialog or settings. ask() shows Android's "Set as
+// default" dialog, or its default apps settings when Android won't ask again.
+function useDefaultBrowser (visible: boolean) {
+  const supported = Platform.OS === 'android' && !!browserIntents
+  const [held, setHeld] = useState(false)
+  useEffect(() => {
+    if (!supported || !visible) return
+    const check = () => { try { setHeld(!!browserIntents?.isDefaultBrowser()) } catch {} }
+    check()
+    const sub = AppState.addEventListener('change', (next) => { if (next === 'active') check() })
+    return () => sub.remove()
+  }, [supported, visible])
+  const ask = () => {
+    let asked = false
+    try { asked = !held && !!browserIntents?.requestDefaultBrowser() } catch {}
+    if (!asked) Linking.sendIntent('android.settings.MANAGE_DEFAULT_APPS_SETTINGS').catch(() => Linking.openSettings())
+  }
+  return { supported, held, ask }
 }
 
 function makeStyles (t: Theme) {

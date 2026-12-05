@@ -1,5 +1,5 @@
-import { useMemo, type Ref } from 'react'
-import { View, TextInput, Text, Pressable, ActivityIndicator, StyleSheet } from 'react-native'
+import { useMemo, useRef, type Ref } from 'react'
+import { View, TextInput, Text, Pressable, ActivityIndicator, Animated, PanResponder, StyleSheet } from 'react-native'
 import { useTheme, radius, type Theme } from '../lib/theme'
 import { tintTheme } from '../lib/siteTheme'
 import type { DriveType } from '../lib/hyperUrl'
@@ -36,7 +36,13 @@ interface Props {
   onTabs: () => void
   onNewTab: () => void // a long press on the tab count, as in Chrome
   onMenu: () => void
+  // A swipe sideways along the bar switches to the next (1, a swipe to the left) or previous (-1)
+  // tab, as in Chrome. Returns false when there is no tab that way.
+  onSwipeTab?: (dir: 1 | -1) => boolean
 }
+
+// How far the finger must go along the bar before the swipe switches tabs.
+const SWIPE_SWITCH = 72
 
 // The browser's one bar, at the top as in Chrome: the Space, the address field (a leading trust icon,
 // a lock for https or the peer-to-peer mark for hyper:// as on desktop, and the Draft preview
@@ -44,9 +50,9 @@ interface Props {
 // are in the menu, as in Chrome, which leaves the address room. While the field has focus it takes
 // the whole row; its trailing buttons clear it and open the recent-sites card (there's no dropdown
 // under the field), and the keyboard's Go key opens what was typed. The bar takes on the site's
-// theme color when it has one.
+// theme color when it has one. A swipe along it switches to the tab beside this one.
 export default function AddressBar (props: Props) {
-  const { value, onChangeText, onSubmit, onReload, loading, isHyper, editing: focused, onFocus, onBlur, onRecents, hasDraft, draftPreviewing, onToggleDraft, siteName, inputRef, canReload = true, tint, topInset = 0, space, aiOpen, onAi, tabCount, onTabs, onNewTab, onMenu } = props
+  const { value, onChangeText, onSubmit, onReload, loading, isHyper, editing: focused, onFocus, onBlur, onRecents, hasDraft, draftPreviewing, onToggleDraft, siteName, inputRef, canReload = true, tint, topInset = 0, space, aiOpen, onAi, tabCount, onTabs, onNewTab, onMenu, onSwipeTab } = props
   const base = useTheme()
   const t = useMemo(() => tintTheme(base, tint), [base, tint])
   const s = useMemo(() => makeStyles(t, !!tint), [t, tint])
@@ -55,9 +61,29 @@ export default function AddressBar (props: Props) {
   // On a site's color, the green and blue marks could vanish; the bar's own text color can't.
   const trustColor = tint ? t.textDim : t.secure
 
+  // Swipe along the bar to switch tabs. The bar claims a move only once it is clearly sideways, so
+  // taps still reach its buttons and the field; the field follows the finger, then springs back.
+  // JS driver throughout: the pan sets the value from JS, and one value can't use both drivers.
+  const dx = useRef(new Animated.Value(0)).current
+  const swipe = useRef(onSwipeTab)
+  swipe.current = onSwipeTab
+  const editingRef = useRef(focused)
+  editingRef.current = focused
+  const pan = useMemo(() => PanResponder.create({
+    onMoveShouldSetPanResponderCapture: (_, g) =>
+      !editingRef.current && !!swipe.current && Math.abs(g.dx) > 16 && Math.abs(g.dx) > Math.abs(g.dy) * 2,
+    onPanResponderTerminationRequest: () => false,
+    onPanResponderMove: (_, g) => dx.setValue(Math.max(-120, Math.min(120, g.dx * 0.6))),
+    onPanResponderRelease: (_, g) => {
+      if (Math.abs(g.dx) > SWIPE_SWITCH || Math.abs(g.vx) > 0.8) swipe.current?.(g.dx < 0 ? 1 : -1)
+      Animated.spring(dx, { toValue: 0, useNativeDriver: false, bounciness: 6 }).start()
+    },
+    onPanResponderTerminate: () => Animated.spring(dx, { toValue: 0, useNativeDriver: false }).start()
+  }), [dx])
+
   return (
     <View style={[s.bar, { paddingTop: topInset }]}>
-      <View style={s.row}>
+      <View style={s.row} {...pan.panHandlers}>
         {focused ? null : (
           <Pressable
             style={s.spaceBtn}
@@ -71,7 +97,7 @@ export default function AddressBar (props: Props) {
             </View>
           </Pressable>
         )}
-        <View style={[s.inputWrap, focused && s.inputFocused, !focused && isHyper && !tint && s.inputHyper]}>
+        <Animated.View style={[s.inputWrap, focused && s.inputFocused, !focused && isHyper && !tint && s.inputHyper, { transform: [{ translateX: dx }] }]}>
           {/* A drive the user named shows its name in a green tag with a check, as on desktop. */}
           {isHyper && siteName && !focused ? (
             <View style={s.nameTag} accessibilityLabel={`Your name for this site: hyper://${siteName}/`}>
@@ -122,7 +148,7 @@ export default function AddressBar (props: Props) {
             // While a drive is still connecting, a spinner is the button: tap it to try again.
             <IconButton label='Connecting. Tap to retry' onPress={onReload} ripple={t.ripple} style={s.inBtn}><ActivityIndicator size='small' color={t.accent} /></IconButton>
           ) : null}
-        </View>
+        </Animated.View>
         {focused ? null : (
           <>
             <IconButton icon='robot' label='AI assistant' onPress={onAi} color={aiOpen ? t.accent : t.textDim} ripple={t.ripple} style={s.btn} />
