@@ -1,4 +1,3 @@
-// @ts-nocheck
 import emitStream from 'emit-stream';
 import EventEmitter from 'events';
 import b4a from 'b4a';
@@ -10,10 +9,12 @@ const logger = baseLogger.child({ category: 'hyper', subcategory: 'drives' });
 
 // dbs
 import * as archivesDb from '../dbs/archives';
+import type { LibraryArchiveMeta } from '../dbs/archives';
 import * as hyperDnsDb from '../dbs/dat-dns';
 
 // hyperdrive modules
 import * as daemon from './daemon';
+import type { DriveSession } from './daemon';
 import * as driveAssets from './assets';
 import * as hyperDns from './dns';
 import * as autobases from './autobases';
@@ -25,8 +26,29 @@ import * as filesystem from '../filesystem/index';
 import { HYPERDRIVE_HASH_REGEX } from '../../lib/const';
 import { InvalidURLError, TimeoutError } from 'beaker-error-constants';
 
+export type { DriveSession };
+
+/** What `getDriveInfo` gives: the cached metadata plus what the live drive says. */
+export interface DriveInfo extends Partial<LibraryArchiveMeta> {
+  key: string;
+  url: string;
+  title: string;
+  description: string;
+  discoveryKey?: Buffer;
+  links?: Record<string, any>;
+  manifest?: Record<string, any>;
+  version?: number;
+  peers?: number;
+}
+
+export interface DriveMetaUpdate {
+  updateMTime?: boolean;
+  /** Wait for the favicon and other assets instead of refreshing them in the background. */
+  updateAssets?: boolean;
+}
+
 // globals
-var driveLoadPromises = {}; // key -> promise
+var driveLoadPromises: Record<string, Promise<DriveSession>> = {}; // key -> promise
 var drivesEvents = new EventEmitter();
 
 // exported API
@@ -34,7 +56,7 @@ export const on = drivesEvents.on.bind(drivesEvents);
 export const addListener = drivesEvents.addListener.bind(drivesEvents);
 export const removeListener = drivesEvents.removeListener.bind(drivesEvents);
 
-export async function setup() {
+export async function setup(opts?: unknown) {
   await daemon.setup();
   logger.info('Initialized hyper stack');
 }
@@ -45,9 +67,8 @@ export async function setup() {
  * serve peers only the blocks it happened to browse — a fresh peer syncing from an
  * announce-only "host" sees an effectively empty drive. Hosting = announce + mirror.
  * (Mobile counterpart: mobile/backend/lib/drive-manager.mjs setHosting/_mirror.)
- * @param {string[]} keys
  */
-export async function ensureHosting(keys) {
+export async function ensureHosting(keys: string[]) {
   for (const key of keys) {
     try {
       await mirrorDrive(key);
@@ -58,15 +79,14 @@ export async function ensureHosting(keys) {
 }
 
 // keyHex -> { core, onAppend } for hosted drives being actively mirrored.
-const activeMirrors = new Map();
+const activeMirrors = new Map<string, { core: any; onAppend: () => void }>();
 
 /**
  * Download a hosted drive's full content and keep downloading as it updates:
  * one full-drive download pass now, re-run whenever the metadata core appends
  * (a peer pushed a new version). Passes are idempotent — local blocks no-op.
- * @param {string} key
  */
-export async function mirrorDrive(key) {
+export async function mirrorDrive(key: string) {
   const keyStr = fromURLToKey(key);
   if (activeMirrors.has(keyStr)) return;
   const drive = await getOrLoadDrive(keyStr, { persistSession: true });
@@ -94,9 +114,8 @@ export async function mirrorDrive(key) {
 /**
  * Stop mirroring a drive (hosting toggled off). The drive itself stays loaded;
  * the caller handles un-announcing (see filesystem removeDrive).
- * @param {string} key
  */
-export function unmirrorDrive(key) {
+export function unmirrorDrive(key: string) {
   const keyStr = fromURLToKey(key);
   const m = activeMirrors.get(keyStr);
   if (!m) return;
@@ -110,14 +129,17 @@ export function createEventStream() {
   return emitStream.toStream(drivesEvents);
 }
 
-export function getDebugLog(key) {
+export function getDebugLog(key: string): string {
   return '';
 }
 
 /**
  * Read drive metadata and persist it to the archives DB.
  */
-export async function pullLatestDriveMeta(drive, { updateMTime, updateAssets } = {}) {
+export async function pullLatestDriveMeta(
+  drive: DriveSession,
+  { updateAssets }: DriveMetaUpdate = {}
+): Promise<(Partial<LibraryArchiveMeta> & { url?: string }) | undefined> {
   try {
     const key = b4a.toString(drive.key, 'hex');
     const version = drive.drive.version;
@@ -139,13 +161,22 @@ export async function pullLatestDriveMeta(drive, { updateMTime, updateAssets } =
     }
 
     const [meta, oldMeta] = await Promise.all([
-      _readIndexJson(drive).catch(() => ({})),
+      _readIndexJson(drive).catch((): Record<string, any> => ({})),
       archivesDb.getMeta(key),
     ]);
     const { title, description, type, author, forkOf } = meta || {};
     const writable = drive.writable;
     const mtime = Date.now();
-    const details = { title, description, type, forkOf, mtime, size: 0, author, writable };
+    const details: Partial<LibraryArchiveMeta> & { url?: string } = {
+      title,
+      description,
+      type,
+      forkOf,
+      mtime,
+      size: 0,
+      author,
+      writable,
+    };
 
     if (!hasMetaChanged(details, oldMeta)) return;
 
@@ -162,17 +193,14 @@ export async function pullLatestDriveMeta(drive, { updateMTime, updateAssets } =
 // drive creation
 // =
 
-export async function createNewRootDrive() {
+export async function createNewRootDrive(): Promise<DriveSession> {
   const drive = await loadDrive(null, { visibility: 'private' });
   await pullLatestDriveMeta(drive);
   return drive;
 }
 
-/**
- * @param {Object} [meta]
- * @returns {Promise<DriveSession>}
- */
-export async function createNewDrive(meta = {}) {
+/** A new drive, with an index.json holding `meta` when there is any. */
+export async function createNewDrive(meta: Record<string, any> = {}): Promise<DriveSession> {
   const drive = await loadDrive(null);
   // Write index.json if any metadata was supplied
   if (meta && Object.keys(meta).length > 0) {
@@ -182,15 +210,14 @@ export async function createNewDrive(meta = {}) {
   return drive;
 }
 
-/**
- * @param {string} srcDriveUrl
- * @param {Object} [opts]
- * @returns {Promise<DriveSession>}
- */
-export async function forkDrive(srcDriveUrl, opts = {}) {
+/** A new drive with a copy of every file of `srcDriveUrl` (its index.json says `forkOf`). */
+export async function forkDrive(
+  srcDriveUrl: string,
+  opts: { title?: string; description?: string; detached?: boolean } = {}
+): Promise<DriveSession> {
   srcDriveUrl = fromKeyToURL(srcDriveUrl);
 
-  let srcDrive;
+  let srcDrive: DriveSession;
   const downloadRes = await Promise.race([
     (async () => {
       srcDrive = await getOrLoadDrive(srcDriveUrl);
@@ -200,8 +227,8 @@ export async function forkDrive(srcDriveUrl, opts = {}) {
   ]);
   if (downloadRes === 'timeout') throw new TimeoutError('Timed out while downloading source drive');
 
-  const srcMeta = await _readIndexJson(srcDrive).catch(() => ({}));
-  const dstMeta = {
+  const srcMeta = await _readIndexJson(srcDrive).catch((): Record<string, any> => ({}));
+  const dstMeta: Record<string, any> = {
     title: opts.title || srcMeta.title,
     description: opts.description || srcMeta.description,
     forkOf: opts.detached ? undefined : fromKeyToURL(srcDriveUrl),
@@ -229,12 +256,26 @@ export async function forkDrive(srcDriveUrl, opts = {}) {
 // drive management
 // =
 
-export async function loadDrive(key, opts) {
-  if (key) {
-    if (!Buffer.isBuffer(key)) {
-      key = await fromURLToKey(key, true);
-      if (!HYPERDRIVE_HASH_REGEX.test(key)) throw new InvalidURLError();
-      key = b4a.from(key, 'hex');
+export interface LoadDriveOpts {
+  /** Keep the session open past the idle garbage collector (a hosted drive). */
+  persistSession?: boolean;
+  /** Unused: the session decides. */
+  visibility?: string;
+}
+
+/** Open a drive by key or URL, or make a new one with `key` null. */
+export async function loadDrive(
+  keyOrUrl: Buffer | string | null,
+  opts?: LoadDriveOpts
+): Promise<DriveSession> {
+  let key: Buffer | null = null;
+  if (keyOrUrl) {
+    if (Buffer.isBuffer(keyOrUrl)) {
+      key = keyOrUrl;
+    } else {
+      const keyHex = await fromURLToKey(keyOrUrl, true);
+      if (!HYPERDRIVE_HASH_REGEX.test(keyHex)) throw new InvalidURLError();
+      key = b4a.from(keyHex, 'hex');
     }
   }
 
@@ -253,7 +294,7 @@ export async function loadDrive(key, opts) {
   return p;
 }
 
-async function _loadDriveInner(key, opts) {
+async function _loadDriveInner(key: Buffer | null, opts?: LoadDriveOpts): Promise<DriveSession> {
   try {
     const domain = await hyperDns.reverseResolve(key);
     const drive = await daemon.createHyperdriveSession({ key, domain });
@@ -288,19 +329,22 @@ async function _loadDriveInner(key, opts) {
   }
 }
 
-export function getDrive(key) {
-  key = fromURLToKey(key);
-  return daemon.getHyperdriveSession({ key });
+/** The open session of a drive, or undefined. Never loads one. */
+export function getDrive(key: string | Buffer): DriveSession | undefined {
+  return daemon.getHyperdriveSession({ key: fromURLToKey(key) });
 }
 
-export async function getDriveCheckout(drive, version) {
+export async function getDriveCheckout(
+  drive: DriveSession,
+  version?: number | string | null
+): Promise<{ isHistoric: boolean; checkoutFS: DriveSession }> {
   // ADR-0010: Autobase drives have no point-in-time checkout (Q5) — always serve the live view.
   // Prevents callers from opening an autobase core as a versioned Hyperdrive (which hangs).
   if (drive && drive.base) return { isHistoric: false, checkoutFS: drive };
   let isHistoric = false;
   let checkoutFS = drive;
   if (typeof version !== 'undefined' && version !== null) {
-    const seq = parseInt(version);
+    const seq = parseInt(String(version));
     if (Number.isNaN(seq)) {
       if (version !== 'latest') throw new Error('Invalid version identifier: ' + version);
     } else {
@@ -318,8 +362,12 @@ export async function getDriveCheckout(drive, version) {
   return { isHistoric, checkoutFS };
 }
 
-export async function getOrLoadDrive(key, opts) {
-  key = await fromURLToKey(key, true);
+/** The drive's open session (a collaborative one when it is an Autobase), loading it if needed. */
+export async function getOrLoadDrive(
+  keyOrUrl: string | Buffer,
+  opts?: LoadDriveOpts
+): Promise<DriveSession> {
+  const key = await fromURLToKey(keyOrUrl, true);
   // ADR-0010: root/space/collaborative drives are Autobase — opening one as a Hyperdrive hangs.
   // A loaded collaborative session is the right handle; return it so downstream `.base`-aware
   // code paths (filesystem helpers, getDriveCheckout) work and Hyperdrive open is never attempted.
@@ -330,24 +378,25 @@ export async function getOrLoadDrive(key, opts) {
   return loadDrive(key, opts);
 }
 
-export async function unloadDrive(key) {
-  key = fromURLToKey(key, false);
-  daemon.closeHyperdriveSession({ key });
+export async function unloadDrive(key: string | Buffer) {
+  daemon.closeHyperdriveSession({ key: fromURLToKey(key, false) });
 }
 
-export function isDriveLoaded(key) {
-  key = fromURLToKey(key);
-  return !!daemon.getHyperdriveSession({ key });
+export function isDriveLoaded(key: string | Buffer): boolean {
+  return !!daemon.getHyperdriveSession({ key: fromURLToKey(key) });
 }
 
 // drive fetch/query
 // =
 
-export async function getDriveInfo(key, { ignoreCache, onlyCache } = {}) {
-  var meta;
+export async function getDriveInfo(
+  key: string | Buffer,
+  { ignoreCache, onlyCache }: { ignoreCache?: boolean; onlyCache?: boolean } = {}
+): Promise<DriveInfo> {
+  var meta: any;
   try {
     key = await fromURLToKey(key, true);
-    var drive;
+    var drive: DriveSession | undefined;
     if (!onlyCache) {
       drive = getDrive(key);
       if (!drive && ignoreCache) drive = await loadDrive(key);
@@ -361,7 +410,7 @@ export async function getDriveInfo(key, { ignoreCache, onlyCache } = {}) {
       await drive.pullLatestDriveMeta();
       [meta, indexMeta, driveInfo] = await Promise.all([
         archivesDb.getMeta(key),
-        _readIndexJson(drive).catch(() => ({})),
+        _readIndexJson(drive).catch((): Record<string, any> => ({})),
         drive.getInfo(),
       ]);
     } else {
@@ -386,25 +435,40 @@ export async function getDriveInfo(key, { ignoreCache, onlyCache } = {}) {
   return meta;
 }
 
-export async function clearFileCache(key) {
+export async function clearFileCache(key: string | Buffer) {
   return {};
 }
 
-export async function getPrimaryUrl(url) {
+export async function getPrimaryUrl(url: string): Promise<string> {
   const key = await fromURLToKey(url, true);
   const datDnsRecord = await hyperDnsDb.getCurrentByKey(key);
   if (!datDnsRecord) return `hyper://${key}/`;
   return `hyper://${datDnsRecord.name}/`;
 }
 
-export async function confirmDomain(key) {
+export async function confirmDomain(key: string) {
   // DISABLED — hyper: does not currently use DNS
 }
 
 // helpers
 // =
 
-export function fromURLToKey(url, lookupDns = false) {
+/**
+ * A drive's hex key from its URL (or the key itself). A Buffer comes back as it is. With
+ * `lookupDns`, a name is resolved, so the answer may be a promise: await it.
+ */
+export function fromURLToKey(url: string, lookupDns?: false): string;
+export function fromURLToKey(url: string, lookupDns: boolean): string | Promise<string>;
+export function fromURLToKey(url: Buffer, lookupDns?: boolean): Buffer;
+export function fromURLToKey(url: string | Buffer, lookupDns?: false): string | Buffer;
+export function fromURLToKey(
+  url: string | Buffer,
+  lookupDns?: boolean
+): string | Buffer | Promise<string>;
+export function fromURLToKey(
+  url: string | Buffer,
+  lookupDns = false
+): string | Buffer | Promise<string> {
   if (Buffer.isBuffer(url)) return url;
   if (HYPERDRIVE_HASH_REGEX.test(url)) return url;
 
@@ -419,10 +483,10 @@ export function fromURLToKey(url, lookupDns = false) {
   return urlp.host;
 }
 
-export function fromKeyToURL(key) {
-  if (typeof key !== 'string') key = b4a.toString(key, 'hex');
-  if (!key.startsWith('hyper://')) return `hyper://${key}/`;
-  return key;
+export function fromKeyToURL(key: string | Buffer): string {
+  const str = typeof key === 'string' ? key : b4a.toString(key, 'hex');
+  if (!str.startsWith('hyper://')) return `hyper://${str}/`;
+  return str;
 }
 
 // internal helpers
@@ -431,13 +495,13 @@ export function fromKeyToURL(key) {
 /**
  * Read /index.json from a drive session (replaces readManifest).
  */
-async function _readIndexJson(drive) {
+async function _readIndexJson(drive: DriveSession): Promise<Record<string, any>> {
   const buf = await drive.drive.get('/index.json');
   if (!buf) return {};
   return JSON.parse(b4a.toString(buf));
 }
 
-function hasMetaChanged(m1, m2) {
+function hasMetaChanged(m1: Record<string, any>, m2: Record<string, any>): boolean {
   for (const k of ['title', 'description', 'forkOf', 'size', 'author', 'writable', 'mtime']) {
     if (!m1[k]) m1[k] = undefined;
     if (!m2[k]) m2[k] = undefined;
@@ -451,7 +515,7 @@ function hasMetaChanged(m1, m2) {
 }
 
 const _urlsEqRe = /([0-9a-f]{64})/i;
-function _urlsEq(a, b) {
+function _urlsEq(a: string | undefined, b: string | undefined): boolean {
   if (!a && !b) return true;
   if (typeof a !== typeof b) return false;
   const ma = _urlsEqRe.exec(a);

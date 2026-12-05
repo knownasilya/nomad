@@ -1,7 +1,7 @@
 import sqlite3 from 'sqlite3';
 import path from 'path';
 import { cbPromise } from '../../lib/functions';
-import { setupSqliteDB, handleQueryBuilder } from '../lib/db';
+import { setupSqliteDB, handleQueryBuilder, type Migration } from '../lib/db';
 
 import V1 from './schemas/profile-data.v1.sql';
 import V2 from './schemas/profile-data.v2.sql';
@@ -58,82 +58,65 @@ import V52 from './schemas/profile-data.v52.sql';
 import V53 from './schemas/profile-data.v53.sql';
 import V54 from './schemas/profile-data.v54.sql';
 
-// typedefs
+// types
 // =
 
-/**
- * @typedef {Object} SQLiteResult
- * @prop {string} lastID
- */
+/** What `run` resolves to: the rowid of the last INSERT. */
+export interface SQLiteResult {
+  lastID: number;
+}
 
 // globals
 // =
 
-let db;
-let migrations;
-let setupPromise;
+let db: sqlite3.Database;
+let migrations: Migration[];
+let setupPromise: Promise<void>;
 
 // exported methods
 // =
 
-/**
- * @param {Object} opts
- * @param {string} opts.userDataPath
- */
-export const setup = function (opts) {
+export const setup = function (opts: { userDataPath: string }) {
   // open database
   const dbPath = path.join(opts.userDataPath, 'Profiles');
   db = new sqlite3.Database(dbPath);
   setupPromise = setupSqliteDB(db, { migrations }, '[PROFILES]');
 };
 
-/**
- * @param {...(any)} args
- * @return {Promise<any>}
- */
-export const get = async function (...args) {
+// Each takes SQL and its parameters (or a knex query builder) and resolves with the row(s).
+
+/** The first row the query gives, or undefined. */
+export const get = async function <T = any>(...args: any[]): Promise<T> {
   await setupPromise;
   args = handleQueryBuilder(args);
-  return cbPromise((cb) => db.get(...args, cb));
+  return cbPromise<T>((cb) => (db.get as any)(...args, cb));
 };
 
-/**
- * @param {...(any)} args
- * @return {Promise<Array<any>>}
- */
-export const all = async function (...args) {
+/** Every row the query gives. */
+export const all = async function <T = any>(...args: any[]): Promise<T[]> {
   await setupPromise;
   args = handleQueryBuilder(args);
-  return cbPromise((cb) => db.all(...args, cb));
+  return cbPromise<T[]>((cb) => (db.all as any)(...args, cb));
 };
 
-/**
- * @param {...(any)} args
- * @return {Promise<SQLiteResult>}
- */
-export const run = async function (...args) {
+/** Run a statement that returns no rows. */
+export const run = async function (...args: any[]): Promise<SQLiteResult> {
   await setupPromise;
   args = handleQueryBuilder(args);
-  return cbPromise((cb) =>
-    db.run(...args, function (err) {
+  return cbPromise<SQLiteResult>((cb) =>
+    (db.run as any)(...args, function (this: sqlite3.RunResult, err: Error | null) {
       if (err) cb(err);
       else cb(null, { lastID: this.lastID });
     })
   );
 };
 
-/**
- * @returns {Promise<void>}
- */
 export const serialize = function () {
-  return db.serialize();
+  db.serialize();
 };
 
-/**
- * @returns {Promise<void>}
- */
 export const parallelize = function () {
-  return db.parallelize();
+  db.parallelize();
 };
 
 export const getSqliteInstance = () => db;
@@ -197,7 +180,7 @@ migrations = [
   migration(V53),
   migration(V54),
 ];
-function migration(file, opts = {}) {
+function migration(file: string, opts: { canFail?: boolean } = {}): Migration {
   return (cb) => {
     if (opts.canFail) {
       var orgCb = cb;

@@ -1,6 +1,10 @@
 import { dialog } from 'electron';
 import jetpack from 'fs-jetpack';
 
+/**
+ * @param {string} dst
+ * @param {{ noPrompt?: boolean }} [opts]
+ */
 export async function checkFolderIsEmpty(dst, { noPrompt } = {}) {
   // check if there are files in the destination path
   try {

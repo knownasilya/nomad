@@ -34,7 +34,6 @@ export async function runSetupFlow() {
       autoHideMenuBar: true,
       fullscreenable: false,
       resizable: false,
-      fullscreenWindowTitle: true,
       frame: false,
       width: 600,
       height: 500,

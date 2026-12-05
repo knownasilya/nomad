@@ -22,6 +22,7 @@ var handler;
 var activeCaptures = {}; // [url] => Promise<NativeImage>
 
 export function setup() {
+  /** @type {Record<string, { type: string, data: number | Buffer, headers: Record<string, string> }>} */
   var DEFAULTS = {
     favicon: {
       type: 'image/png',

@@ -106,6 +106,10 @@ export function isRequest(rec) {
 //   'self'      this Device asked itself
 //   'stranger'  the asking Device isn't in the Vault (it was removed)
 //   'stale'     older than REQUEST_TTL_MS (or from the future)
+/**
+ * @param {any} rec
+ * @param {{ ownKey?: string, devices?: any[], now?: number }} [opts]
+ */
 export function judgeRequest(rec, { ownKey, devices = [], now = Date.now() } = {}) {
   if (!isRequest(rec)) return { ok: false, reason: 'invalid' };
   if (rec.device !== ownKey) return { ok: false, reason: 'other' };
@@ -214,6 +218,7 @@ export function compareVersions(a, b) {
   return 0;
 }
 
+/** @returns {[number[], string[]]} */
 function splitVersion(v) {
   const s = String(v || '').replace(/^v/, '');
   const dash = s.indexOf('-');
@@ -230,6 +235,10 @@ function splitVersion(v) {
 
 // The user's computers that run an older Nomad than `version` (the phone's), so the phone can offer
 // to update them. A computer with no version on its record is left out: it predates this feature.
+/**
+ * @param {any} devices
+ * @param {{ ownKey?: string, version?: string }} [opts]
+ */
 export function behindDesktops(devices, { ownKey, version } = {}) {
   const v = cleanVersion(version);
   if (!v) return [];

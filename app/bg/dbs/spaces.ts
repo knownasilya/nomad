@@ -6,17 +6,40 @@ import * as settingsDb from './settings';
 // Device's Space list (hyper/vault.js publishOwnSpaces).
 export const events = new EventEmitter();
 
+// types
+// =
+
+/** A row of the profile DB's `spaces` table. */
+export interface Space {
+  id: number;
+  name: string;
+  icon: string;
+  color: string;
+  /** The Electron session partition, `persist:space-<id>` ('' for Personal). */
+  partition: string;
+  root_drive_url: string | null;
+  sort_order: number;
+  created_at: number;
+}
+
+export interface SpaceChanges {
+  name?: string;
+  icon?: string;
+  color?: string;
+  rootDriveUrl?: string;
+}
+
 // globals
 // =
 
 var activeSpaceId = 1;
-var spacesCache = []; // Array<Space>
+var spacesCache: Space[] = [];
 
 // exported api
 // =
 
 export async function setup() {
-  spacesCache = await db.all('SELECT * FROM spaces ORDER BY sort_order ASC, id ASC');
+  spacesCache = await db.all<Space>('SELECT * FROM spaces ORDER BY sort_order ASC, id ASC');
   const stored = await settingsDb.get('active_space_id');
   activeSpaceId = stored ? Number(stored) : 1;
 
@@ -30,9 +53,9 @@ export async function setup() {
 // The default space's Root Drive is always the profile's root drive. Keep the stored URL in step
 // with it: setup recreates the root drive when the old one is unusable, and a stale URL here is what
 // the Vault publishes to other Devices. Returns the previous URL when it changed, else null.
-export async function backfillDefaultSpaceDrive(rootDriveUrl) {
+export async function backfillDefaultSpaceDrive(rootDriveUrl: string): Promise<string | null> {
   // Always query DB directly — don't rely on the in-memory cache being ready
-  const space = await db.get('SELECT * FROM spaces WHERE id = 1');
+  const space = await db.get<Space>('SELECT * FROM spaces WHERE id = 1');
   if (space && space.root_drive_url !== rootDriveUrl) {
     await db.run('UPDATE spaces SET root_drive_url = ? WHERE id = 1', [rootDriveUrl]);
     // refresh cache entry
@@ -44,43 +67,51 @@ export async function backfillDefaultSpaceDrive(rootDriveUrl) {
   return null;
 }
 
-export async function list() {
-  spacesCache = await db.all('SELECT * FROM spaces ORDER BY sort_order ASC, id ASC');
+export async function list(): Promise<Space[]> {
+  spacesCache = await db.all<Space>('SELECT * FROM spaces ORDER BY sort_order ASC, id ASC');
   return spacesCache;
 }
 
-export async function get(id) {
-  return db.get('SELECT * FROM spaces WHERE id = ?', [id]);
+export async function get(id: number): Promise<Space | undefined> {
+  return db.get<Space>('SELECT * FROM spaces WHERE id = ?', [id]);
 }
 
-export function getCachedAll() {
+export function getCachedAll(): Space[] {
   return spacesCache;
 }
 
-export function getCachedActiveId() {
+export function getCachedActiveId(): number {
   return activeSpaceId;
 }
 
-export function getCachedActive() {
+export function getCachedActive(): Space | null {
   return spacesCache.find((s) => s.id === activeSpaceId) || spacesCache[0] || null;
 }
 
-export async function getActive() {
+export async function getActive(): Promise<Space | undefined> {
   return get(activeSpaceId);
 }
 
-export async function setActive(id) {
-  id = Number(id);
-  const space = await get(id);
-  if (!space) throw new Error('Space not found: ' + id);
-  activeSpaceId = id;
-  await settingsDb.set('active_space_id', String(id));
+export async function setActive(id: number | string): Promise<Space> {
+  const spaceId = Number(id);
+  const space = await get(spaceId);
+  if (!space) throw new Error('Space not found: ' + spaceId);
+  activeSpaceId = spaceId;
+  await settingsDb.set('active_space_id', String(spaceId));
   // refresh cache
-  spacesCache = await db.all('SELECT * FROM spaces ORDER BY sort_order ASC, id ASC');
+  spacesCache = await db.all<Space>('SELECT * FROM spaces ORDER BY sort_order ASC, id ASC');
   return space;
 }
 
-export async function create({ name, icon = 'circle', color = '#6c6cff' }) {
+export async function create({
+  name,
+  icon = 'circle',
+  color = '#6c6cff',
+}: {
+  name: string;
+  icon?: string;
+  color?: string;
+}): Promise<Space> {
   // The root_drive_url is set later by filesystem after the drive is created
   const result = await db.run(
     'INSERT INTO spaces (name, icon, color, partition, created_at) VALUES (?, ?, ?, ?, ?)',
@@ -90,14 +121,17 @@ export async function create({ name, icon = 'circle', color = '#6c6cff' }) {
   // Update partition now that we have the id
   await db.run('UPDATE spaces SET partition = ? WHERE id = ?', [`persist:space-${id}`, id]);
   const space = await get(id);
-  spacesCache = await db.all('SELECT * FROM spaces ORDER BY sort_order ASC, id ASC');
+  spacesCache = await db.all<Space>('SELECT * FROM spaces ORDER BY sort_order ASC, id ASC');
   events.emit('changed');
   return space;
 }
 
-export async function update(id, { name, icon, color, rootDriveUrl }) {
-  const fields = [];
-  const values = [];
+export async function update(
+  id: number,
+  { name, icon, color, rootDriveUrl }: SpaceChanges
+): Promise<Space | undefined> {
+  const fields: string[] = [];
+  const values: unknown[] = [];
   if (name !== undefined) {
     fields.push('name = ?');
     values.push(name);
@@ -125,7 +159,7 @@ export async function update(id, { name, icon, color, rootDriveUrl }) {
   return space;
 }
 
-export async function remove(id) {
+export async function remove(id: number): Promise<void> {
   if (id === 1) throw new Error('Cannot delete the Personal space');
   await db.run('DELETE FROM spaces WHERE id = ?', [id]);
   spacesCache = spacesCache.filter((s) => s.id !== id);

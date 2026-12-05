@@ -2,39 +2,42 @@ import sqlite3 from 'sqlite3';
 import path from 'path';
 import { parseDriveUrl } from '../../lib/urls';
 import { cbPromise } from '../../lib/functions';
-import { setupSqliteDB } from '../lib/db';
+import { setupSqliteDB, type Migration } from '../lib/db';
 
 // globals
 // =
 
-var db;
-var migrations;
-var setupPromise;
+var db: sqlite3.Database;
+var migrations: Migration[];
+var setupPromise: Promise<void>;
+
+/** How `set` and `get` find the row's origin. */
+export interface SiteDataOpts {
+  /** `url` is already the origin to use, as given. */
+  dontExtractOrigin?: boolean;
+  /** Key on protocol, host, port and path (no trailing slash), not just the origin. */
+  normalizeUrl?: boolean;
+}
+
+/** A stored permission: 1 allowed, 0 denied. Some (the AI's grants) keep a time or text. */
+export type PermValue = number | string;
 
 // exported methods
 // =
 
-/**
- * @param {Object} opts
- * @param {string} opts.userDataPath
- */
-export function setup(opts) {
+export function setup(opts: { userDataPath: string }) {
   // open database
   var dbPath = path.join(opts.userDataPath, 'SiteData');
   db = new sqlite3.Database(dbPath);
   setupPromise = setupSqliteDB(db, { migrations }, '[SITEDATA]');
 }
 
-/**
- * @param {string} url
- * @param {string} key
- * @param {number | string} value
- * @param {Object} [opts]
- * @param {boolean} [opts.dontExtractOrigin]
- * @param {boolean} [opts.normalizeUrl]
- * @returns {Promise<void>}
- */
-export async function set(url, key, value, opts) {
+export async function set(
+  url: string,
+  key: string,
+  value: PermValue,
+  opts?: SiteDataOpts
+): Promise<void> {
   await setupPromise;
   var origin = opts && opts.dontExtractOrigin ? url : await extractOrigin(url);
   if (!origin) return null;
@@ -52,12 +55,7 @@ export async function set(url, key, value, opts) {
   });
 }
 
-/**
- * @param {string} url
- * @param {string} key
- * @returns {Promise<void>}
- */
-export async function clear(url, key) {
+export async function clear(url: string, key: string): Promise<void> {
   await setupPromise;
   var origin = await extractOrigin(url);
   if (!origin) return null;
@@ -72,41 +70,29 @@ export async function clear(url, key) {
   });
 }
 
-/**
- * @param {string} url
- * @param {string} key
- * @param {Object} [opts]
- * @param {boolean} [opts.dontExtractOrigin]
- * @param {boolean} [opts.normalizeUrl]
- * @returns {Promise<string>}
- */
-export async function get(url, key, opts) {
+export async function get(url: string, key: string, opts?: SiteDataOpts): Promise<any> {
   await setupPromise;
   var origin = opts && opts.dontExtractOrigin ? url : await extractOrigin(url);
   if (!origin) return null;
   if (opts && opts.normalizeUrl) origin = normalizeUrl(origin);
   return cbPromise((cb) => {
-    db.get(`SELECT value FROM sitedata WHERE origin = ? AND key = ?`, [origin, key], (err, res) => {
-      if (err) return cb(err);
-      cb(null, res && res.value);
-    });
+    db.get(
+      `SELECT value FROM sitedata WHERE origin = ? AND key = ?`,
+      [origin, key],
+      (err, res: { value: any } | undefined) => {
+        if (err) return cb(err);
+        cb(null, res && res.value);
+      }
+    );
   });
 }
 
-/**
- * @param {string} url
- * @param {string} key
- * @returns {Promise<string>}
- */
-export function getPermission(url, key) {
+export function getPermission(url: string, key: string): Promise<PermValue | undefined> {
   return get(url, 'perm:' + key);
 }
 
-/**
- * @param {string} url
- * @returns {Promise<Object>}
- */
-export async function getPermissions(url) {
+/** Every stored permission of the site, by permission name. */
+export async function getPermissions(url: string): Promise<Record<string, PermValue> | null> {
   await setupPromise;
   const origin = await extractOrigin(url);
   if (!origin) return null;
@@ -115,18 +101,16 @@ export async function getPermissions(url) {
     db.all(
       `SELECT key, value FROM sitedata WHERE origin = ? AND key LIKE 'perm:%'`,
       [origin],
-      (err, rows) => {
+      (err, rows: { key: string; value: any }[]) => {
         if (err) return cb(err);
 
         // convert to a dictionary
         // TODO - pull defaults from browser settings
-        let perms = {
-          /* js: true */
-        };
+        let perms: Record<string, PermValue> = {};
 
         if (rows) {
           rows.forEach((row) => {
-            perms[row.key.slice('5')] = row.value;
+            perms[row.key.slice(5)] = row.value;
           });
         }
         cb(null, perms);
@@ -135,11 +119,7 @@ export async function getPermissions(url) {
   });
 }
 
-/**
- * @param {string} url
- * @returns {Promise<Array<string>>}
- */
-export async function getNetworkPermissions(url) {
+export async function getNetworkPermissions(url: string): Promise<string[] | null> {
   await setupPromise;
   const origin = await extractOrigin(url);
   if (!origin) return null;
@@ -148,11 +128,11 @@ export async function getNetworkPermissions(url) {
     db.all(
       `SELECT key, value FROM sitedata WHERE origin = ? AND key LIKE 'perm:network:%'`,
       [origin],
-      (err, rows) => {
+      (err, rows: { key: string; value: any }[]) => {
         if (err) return cb(err);
 
         // convert to array
-        var origins = /** @type string[] */ ([]);
+        var origins: string[] = [];
         if (rows) {
           rows.forEach((row) => {
             if (row.value) origins.push(row.key.split(':').pop());
@@ -164,31 +144,16 @@ export async function getNetworkPermissions(url) {
   });
 }
 
-/**
- * @param {string} url
- * @param {string} key
- * @param {string | number} value
- * @returns {Promise<void>}
- */
-export function setPermission(url, key, value) {
-  value = value ? 1 : 0;
-  return set(url, 'perm:' + key, value);
+/** Store a yes (any truthy value, kept as 1) or a no (0). */
+export function setPermission(url: string, key: string, value: unknown): Promise<void> {
+  return set(url, 'perm:' + key, value ? 1 : 0);
 }
 
-/**
- * @param {string} url
- * @param {string} key
- * @returns {Promise<void>}
- */
-export function clearPermission(url, key) {
+export function clearPermission(url: string, key: string): Promise<void> {
   return clear(url, 'perm:' + key);
 }
 
-/**
- * @param {string} key
- * @returns {Promise<void>}
- */
-export async function clearPermissionAllOrigins(key) {
+export async function clearPermissionAllOrigins(key: string): Promise<void> {
   await setupPromise;
   key = 'perm:' + key;
   return cbPromise((cb) => {
@@ -215,21 +180,13 @@ export const WEBAPI = {
 // internal methods
 // =
 
-/**
- * @param {string} originURL
- * @returns {Promise<string>}
- */
-async function extractOrigin(originURL) {
+async function extractOrigin(originURL: string): Promise<string | undefined> {
   var urlp = parseDriveUrl(originURL);
   if (!urlp || !urlp.host || !urlp.protocol) return;
   return urlp.protocol + urlp.host + (urlp.port ? `:${urlp.port}` : '');
 }
 
-/**
- * @param {string} originURL
- * @returns {string}
- */
-function normalizeUrl(originURL) {
+function normalizeUrl(originURL: string): string {
   try {
     var urlp = new URL(originURL);
     return (

@@ -1,5 +1,4 @@
-// @ts-nocheck
-import { session } from 'electron';
+import { session, type BrowserWindow, type WebContents } from 'electron';
 import { PERMS, getPermId, getPermParam, renderPermDesc } from '../../lib/permissions';
 import hyper from '../hyper/index';
 import * as sitedata from '../dbs/sitedata';
@@ -13,14 +12,75 @@ import * as filesystem from '../filesystem/index';
 import { textTag, promptAlert } from './notify-rules.mjs';
 import { EventEmitter } from 'events';
 
+// types
+// =
+
+/** How a permission behaves (its entry in app/lib/permissions.ts PERMS). */
+interface PermDef {
+  /** true keeps every answer for the site; 'allow' keeps only a yes. */
+  persist?: boolean | 'allow';
+  /** Asks for the same permission on the same page share one prompt. */
+  idempotent?: boolean;
+  alwaysAllow?: boolean;
+  alwaysDisallow?: boolean;
+  /** Asked even of a trusted nomad:// page (the AI's permissions). */
+  promptTrusted?: boolean;
+  /** Only a login Session grants it; never prompted for. */
+  sessionOnly?: boolean;
+  experimental?: boolean;
+  requiresRefresh?: boolean;
+}
+
+/** Extra details a prompt shows, such as `externalURL` for openExternal. */
+export type PermOpts = Record<string, any>;
+
+/**
+ * The answer: true or false, or a yes with more in it from the prompt: 'similar' (allow similar
+ * clicks for the chat), or the length of a timed grant.
+ */
+export type Decision = boolean | string | number;
+type DecisionCb = (decision: Decision) => void;
+
+interface ActiveRequest {
+  id: number;
+  webContents: WebContents;
+  tab: any;
+  win: BrowserWindow;
+  url: string;
+  permission: string;
+  cbs: DecisionCb[];
+  /** When it opened (ISO). */
+  at: string;
+  /** The prompt as plain text, for the home page. */
+  text?: { title?: string; body?: string; ai?: boolean };
+}
+
+/** What the home page shows for a prompt that waits. */
+export interface WaitingPrompt {
+  id: number;
+  title: string;
+  body: string;
+  ai: boolean;
+  at: string;
+  tabTitle: string;
+}
+
+export type PromptHook = (prompt: {
+  win: BrowserWindow;
+  tab: any;
+  url: string;
+  desc: string;
+  ai: boolean;
+}) => Promise<{ done(): void } | void> | { done(): void } | void;
+
 // globals
 // =
 
 var idCounter = 0;
-var activeRequests = [];
+var activeRequests: ActiveRequest[] = [];
 // Told when a prompt opens, so the OS can say so when nobody sees it (bg/ui/desktop-notifications.js).
 // Returns { done() } for when it's answered.
-var promptHook = null;
+var promptHook: PromptHook | null = null;
 // 'changed' when a prompt opens or is answered (the home page's Needs you, vault.ts `watchHome`).
 export const events = new EventEmitter();
 
@@ -29,47 +89,59 @@ export const events = new EventEmitter();
 
 export function setup() {
   // wire up handlers
-  session.defaultSession.setPermissionRequestHandler(onPermissionRequestHandler);
+  // Electron's own asks (media, notifications, openExternal, …): its details are the prompt's opts.
+  session.defaultSession.setPermissionRequestHandler((wc, permission, cb, details) =>
+    onPermissionRequestHandler(wc, permission, (decision) => cb(!!decision), details as PermOpts)
+  );
 }
 
-export function setPromptHook(fn) {
+export function setPromptHook(fn: PromptHook | null) {
   promptHook = fn;
 }
 
-export function requestPermission(permission, webContents, opts) {
-  return new Promise((resolve, reject) =>
+/** Ask the user (or a stored answer) whether the page in `webContents` may have `permission`. */
+export function requestPermission(
+  permission: string,
+  webContents: WebContents,
+  opts?: PermOpts
+): Promise<Decision> {
+  return new Promise((resolve) =>
     onPermissionRequestHandler(webContents, permission, resolve, opts)
   );
 }
 
-export function grantPermission(permission, webContents) {
+function permDef(permission: string): PermDef | undefined {
+  return PERMS[getPermId(permission)];
+}
+
+export function grantPermission(permission: string, webContents: WebContents | string): Promise<void> {
   var siteURL = typeof webContents === 'string' ? webContents : webContents.getURL();
 
   // update the DB
-  const PERM = PERMS[getPermId(permission)];
+  const PERM = permDef(permission);
   if (PERM && PERM.persist) {
     sitedata.setPermission(siteURL, permission, 1);
   }
   return Promise.resolve();
 }
 
-export function revokePermission(permission, webContents) {
+export function revokePermission(permission: string, webContents: WebContents | string): Promise<void> {
   var siteURL = typeof webContents === 'string' ? webContents : webContents.getURL();
 
   // update the DB
-  const PERM = PERMS[getPermId(permission)];
+  const PERM = permDef(permission);
   if (PERM && PERM.persist) {
     sitedata.clearPermission(siteURL, permission);
   }
   return Promise.resolve();
 }
 
-export function queryPermission(permission, webContents) {
+export function queryPermission(permission: string, webContents: WebContents) {
   return sitedata.getPermission(webContents.getURL(), permission);
 }
 
 // The prompts open now, for the home page: { id, title, body, ai, at, tabTitle }, in plain text.
-export function waitingPrompts() {
+export function waitingPrompts(): WaitingPrompt[] {
   return activeRequests
     .filter((req) => req.win && !req.win.isDestroyed())
     .map((req) => ({
@@ -83,7 +155,7 @@ export function waitingPrompts() {
 }
 
 // Bring a waiting prompt's window and tab to the front. False when it was answered already.
-export function showPrompt(id) {
+export function showPrompt(id: number | string): boolean {
   const req = activeRequests.find((r) => r.id === Number(id));
   if (!req || !req.win || req.win.isDestroyed()) return false;
   if (req.win.isMinimized()) req.win.restore();
@@ -93,7 +165,7 @@ export function showPrompt(id) {
   return true;
 }
 
-function tabTitleOf(tab) {
+function tabTitleOf(tab: any): string {
   try {
     return String(tab?.activePane?.title || tab?.title || '').slice(0, 200);
   } catch {
@@ -101,7 +173,7 @@ function tabTitleOf(tab) {
   }
 }
 
-export function denyAllRequests(win) {
+export function denyAllRequests(win: BrowserWindow) {
   // remove all requests in the window, denying as we go
   activeRequests = activeRequests.filter((req) => {
     if (req.win === win) {
@@ -115,7 +187,18 @@ export function denyAllRequests(win) {
   events.emit('changed');
 }
 
-export async function checkLabsPerm({ perm, labApi, apiDocsUrl, sender }) {
+/** A hyper:// page may use an experimental API once its index.json opts in and the user says yes. */
+export async function checkLabsPerm({
+  perm,
+  labApi,
+  apiDocsUrl,
+  sender,
+}: {
+  perm: string;
+  labApi: string;
+  apiDocsUrl: string;
+  sender: WebContents;
+}): Promise<true> {
   var urlp = parseDriveUrl(sender.getURL());
   if (urlp.protocol === 'nomad:') return true;
   if (urlp.protocol === 'hyper:') {
@@ -127,7 +210,7 @@ export async function checkLabsPerm({ perm, labApi, apiDocsUrl, sender }) {
     let drive = hyper.drives.getDrive(key);
     if (drive) {
       let { checkoutFS } = await hyper.drives.getDriveCheckout(drive, urlp.version);
-      let indexJson = {};
+      let indexJson: Record<string, any> = {};
       try {
         const buf = await checkoutFS.drive.get('/index.json');
         if (buf) indexJson = JSON.parse(buf.toString());
@@ -154,11 +237,16 @@ export async function checkLabsPerm({ perm, labApi, apiDocsUrl, sender }) {
 // event handlers
 // =
 
-async function onPermissionRequestHandler(webContents, permission, cb, opts) {
+async function onPermissionRequestHandler(
+  webContents: WebContents,
+  permission: string,
+  cb: DecisionCb,
+  opts?: PermOpts
+) {
   const url = webContents.getURL();
 
   // always allow trusted interfaces, except for a perm the AI asks for (promptTrusted)
-  const PERM = PERMS[getPermId(permission)];
+  const PERM = permDef(permission);
   if (wcTrust.isWcTrusted(webContents) && !PERM?.promptTrusted) {
     return cb(true);
   }
@@ -169,7 +257,7 @@ async function onPermissionRequestHandler(webContents, permission, cb, opts) {
   if (PERM && PERM.alwaysDisallow) return cb(false);
 
   // special cases
-  if (permission === 'openExternal' && opts.externalURL.startsWith('mailto:')) {
+  if (permission === 'openExternal' && opts?.externalURL?.startsWith('mailto:')) {
     return cb(true);
   }
 
@@ -192,9 +280,9 @@ async function onPermissionRequestHandler(webContents, permission, cb, opts) {
   }
 
   // if we're already tracking this kind of permission request, and the perm is idempotent, then bundle them
-  var req = PERM.idempotent
+  var req: ActiveRequest | undefined = PERM.idempotent
     ? activeRequests.find((req) => req.webContents === webContents && req.permission === permission)
-    : false;
+    : undefined;
   if (req) {
     req.cbs.push(cb);
     return;
@@ -212,7 +300,7 @@ async function onPermissionRequestHandler(webContents, permission, cb, opts) {
   // run the UI flow
   tab.setActivePane(tab.findPane(webContents));
   var alert = await openPromptAlert({ win, tab, url, permission, opts, PERM });
-  var decision;
+  var decision: Decision;
   try {
     decision = await permPromptSubwindow.create(win, tab, {
       permission,
@@ -246,7 +334,21 @@ async function onPermissionRequestHandler(webContents, permission, cb, opts) {
 
 // A notification for a prompt nobody sees (Nomad isn't in front, or its tab isn't showing), with
 // what the prompt asks as plain text.
-async function openPromptAlert({ win, tab, url, permission, opts, PERM }) {
+async function openPromptAlert({
+  win,
+  tab,
+  url,
+  permission,
+  opts,
+  PERM,
+}: {
+  win: BrowserWindow;
+  tab: any;
+  url: string;
+  permission: string;
+  opts?: PermOpts;
+  PERM: PermDef;
+}): Promise<{ done(): void }> {
   const none = { done() {} };
   if (!promptHook) return none;
   try {
@@ -258,7 +360,7 @@ async function openPromptAlert({ win, tab, url, permission, opts, PERM }) {
 }
 
 // What a prompt asks, as plain text.
-function describe({ url, permission, opts }) {
+function describe({ url, permission, opts }: { url: string; permission: string; opts?: PermOpts }): string {
   try {
     return renderPermDesc({
       html: textTag,
@@ -273,7 +375,7 @@ function describe({ url, permission, opts }) {
   }
 }
 
-function sessionGrants(webContents, url, permission) {
+function sessionGrants(webContents: WebContents, url: string, permission: string): boolean {
   try {
     const spaceId = filesystem.getSpaceIdForWebContents(webContents.id) || 1;
     return personas.sessionGrants(url, spaceId, permission);
@@ -282,17 +384,17 @@ function sessionGrants(webContents, url, permission) {
   }
 }
 
-async function waitForPendingTabRequests(tab) {
+async function waitForPendingTabRequests(tab: any) {
   var reqs = activeRequests.filter((req) => req.tab === tab);
   if (reqs.length === 0) return;
-  let promises = [];
+  let promises: Promise<unknown>[] = [];
   for (let req of reqs) {
     promises.push(new Promise((resolve) => req.cbs.push(resolve)));
   }
   await Promise.all(promises);
 }
 
-function getContaining(webContents) {
+function getContaining(webContents: WebContents): { win?: BrowserWindow; tab?: any } {
   var tab = tabManager.findTab(webContents);
   if (tab) {
     return { win: tab.browserWindow, tab };

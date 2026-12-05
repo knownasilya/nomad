@@ -956,6 +956,11 @@ export function findContainingWindow(webContents) {
   }
 }
 
+/**
+ * @param {any} win
+ * @param {string} [url]
+ * @param {{ setActive?: boolean, setActiveBySettings?: boolean, isPinned?: boolean, focusLocationBar?: boolean, adjacentActive?: boolean, tabIndex?: number, initialPanes?: any, fromSnapshot?: any, quietLoad?: boolean, addedPaneUrls?: any, spaceId?: number }} [opts]
+ */
 export function create(
   win,
   url,

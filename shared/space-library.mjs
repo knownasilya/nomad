@@ -176,6 +176,7 @@ export function markWriterGranted(rec, by, now = new Date().toISOString()) {
 
 // The grants a Device makes with no prompt: an editor's, not granted yet, for a Drive this Device
 // writes (`canWrite`), from a member who can still edit.
+/** @param {(drive: string) => boolean} [canWrite] */
 export function writersToGrant(records, members, canWrite = () => false) {
   const role = roleMap(members);
   return (records || []).filter(
@@ -191,6 +192,7 @@ export function pendingRequests(records, members) {
 
 // The grants to take off a Drive this Device writes: a member who left or was removed, or an
 // editor's grant once they can only view. A viewer's approved ask stays while they are a member.
+/** @param {(drive: string) => boolean} [canWrite] */
 export function writersToRevoke(records, members, canWrite = () => false) {
   const role = roleMap(members);
   return (records || []).filter((r) => {
@@ -287,6 +289,7 @@ export function noticesToPrune(records, memberId, keep = KEEP_NOTICES) {
 // { drives, bookmarks: [{ name, value }], follows: [rec], notes: [rec], names: [rec], events: [rec], feeds: [rec],
 //   contacts: [rec], home: { layout, cards } }.
 // Returns [{ path, value }]; /drives.json is the one record that isn't from a list.
+/** @param {{ space: any, owner: any, items?: { drives?: any[], bookmarks?: any[], follows?: any[], notes?: any[], names?: any[], events?: any[], feeds?: any[], contacts?: any[], home?: any } }} plan */
 export function planShare({ space, owner, items = {} }, now = new Date().toISOString()) {
   const out = [
     { path: LIB_INDEX, value: makeSpaceIndex(space, now) },

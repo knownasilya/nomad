@@ -318,10 +318,6 @@ app.on('quit', () => {
   log.info('Program quit');
 });
 
-app.on('custom-ready-to-show', () => {
-  // our first window is ready to show, do any additional setup
-});
-
 // only run one instance
 const isFirstInstance = app.requestSingleInstanceLock();
 if (!isFirstInstance) {

@@ -2,7 +2,7 @@ import EventEmitter from 'events';
 import sqlite3 from 'sqlite3';
 import path from 'path';
 import { cbPromise } from '../../lib/functions';
-import { setupSqliteDB } from '../lib/db';
+import { setupSqliteDB, type Migration } from '../lib/db';
 import { getEnvVar } from '../lib/env';
 import * as profileDb from './profile-data-db';
 
@@ -70,22 +70,17 @@ const OLD_NOMAD_SEARCH_URL = 'nomad://desktop/?q=';
 // globals
 // =
 
-var db;
-var migrations;
-var setupPromise;
-var defaultSettings;
+var db: sqlite3.Database;
+var migrations: Migration[];
+var setupPromise: Promise<void>;
+var defaultSettings: Record<string, any>;
 var events = new EventEmitter();
-var cachedValues = {};
+var cachedValues: Record<string, any> = {};
 
 // exported methods
 // =
 
-/**
- * @param {Object} opts
- * @param {string} opts.userDataPath
- * @param {string} opts.homePath
- */
-export const setup = async function (opts) {
+export const setup = async function (opts: { userDataPath: string; homePath?: string }) {
   // open database
   var dbPath = path.join(opts.userDataPath, 'Settings');
   db = new sqlite3.Database(dbPath);
@@ -216,14 +211,13 @@ export const on = events.on.bind(events);
 export const once = events.once.bind(events);
 
 /**
- * @param {string} key
- * @param {string | number | object} value
- * @returns {Promise<void>}
+ * Store a setting. A JSON-encoded one (search_engines, ai_servers, …) takes the value itself.
+ * Emits 'set' (key, stored) and 'set:<key>' (stored), with the stored form: JSON text for those.
  */
-export async function set(key, value) {
+export async function set(key: string, value: unknown): Promise<void> {
   // The cache keeps the decoded value (getCached callers expect what get() returns). The 'set'
   // events still carry the stored string, which their listeners parse.
-  let stored = value;
+  let stored: unknown = value;
   if (JSON_ENCODED_SETTINGS.includes(key)) {
     stored = JSON.stringify(value);
   }
@@ -246,35 +240,32 @@ export async function set(key, value) {
 }
 
 // Whether `key` is stored as JSON text. Its 'set' events carry that text, not the value.
-export function isJsonEncoded(key) {
+export function isJsonEncoded(key: string): boolean {
   return JSON_ENCODED_SETTINGS.includes(key);
 }
 
-/**
- * @param {string} key
- * @returns {string | number}
- */
-export function getCached(key) {
+/** The decoded value of a cached setting (new_tabs_in_foreground, url_routing_rules). */
+export function getCached(key: string): any {
   return cachedValues[key];
 }
 
-export function setCachedValue(key, value) {
+export function setCachedValue(key: string, value: unknown) {
   if (CACHED_VALUES.includes(key)) cachedValues[key] = value;
 }
 
 /**
- * @param {string} key
- * @returns {boolean | Promise<string | number | object>}
+ * A setting's value: what was stored (decoded for a JSON-encoded one), or its default.
  */
-export const get = function (key) {
+export const get = function (key: string): Promise<any> {
   // env variables
   if (key === 'no_welcome_tab') {
-    return Number(getEnvVar('NOMAD_NO_WELCOME_TAB')) === 1;
+    return Promise.resolve(Number(getEnvVar('NOMAD_NO_WELCOME_TAB')) === 1);
   }
   // stored values
   return setupPromise.then(() =>
     cbPromise((cb) => {
-      db.get(`SELECT value FROM settings WHERE key = ?`, [key], (err, row) => {
+      db.get(`SELECT value FROM settings WHERE key = ?`, [key], (err, found: any) => {
+        let row = found;
         if (row) {
           row = row.value;
           if (JSON_ENCODED_SETTINGS.includes(key)) {
@@ -294,17 +285,15 @@ export const get = function (key) {
   );
 };
 
-/**
- * @returns {Promise<Object>}
- */
-export const getAll = function () {
-  return setupPromise.then((v) =>
+/** Every setting: the defaults, overlaid with what is stored. */
+export const getAll = function (): Promise<Record<string, any>> {
+  return setupPromise.then(() =>
     cbPromise((cb) => {
-      db.all(`SELECT key, value FROM settings`, (err, rows) => {
+      db.all(`SELECT key, value FROM settings`, (err, rows: { key: string; value: any }[]) => {
         if (err) {
           return cb(err);
         }
-        var obj = {};
+        var obj: Record<string, any> = {};
         rows.forEach((row) => {
           // parse non-string values
           if (JSON_ENCODED_SETTINGS.includes(row.key)) {
@@ -330,10 +319,8 @@ export const getAll = function () {
  * For global keys, reads from the global settings table.
  * For per-space keys, reads from space_settings and falls back to hardcoded defaults
  * (never the shared global settings table, so spaces are fully isolated).
- * @param {number} spaceId
- * @param {string} key
  */
-export async function getForSpace(spaceId, key) {
+export async function getForSpace(spaceId: number, key: string): Promise<any> {
   if (!spaceId || GLOBAL_SETTINGS.has(key)) return get(key);
   const row = await profileDb.get(
     'SELECT value FROM space_settings WHERE spaceId = ? AND key = ?',
@@ -358,13 +345,12 @@ export async function getForSpace(spaceId, key) {
 /**
  * Get all settings for a specific space.
  * Merges: hardcoded defaults + global settings (for GLOBAL_SETTINGS keys only) + space overrides.
- * @param {number} spaceId
  */
-export async function getAllForSpace(spaceId) {
+export async function getAllForSpace(spaceId: number): Promise<Record<string, any>> {
   if (!spaceId) return getAll();
 
   // Start from hardcoded defaults
-  var obj = Object.assign({}, defaultSettings);
+  var obj: Record<string, any> = Object.assign({}, defaultSettings);
 
   // Overlay global-only keys from the global settings table
   for (const key of GLOBAL_SETTINGS) {
@@ -394,13 +380,10 @@ export async function getAllForSpace(spaceId) {
 
 /**
  * Set a setting for a specific space.
- * @param {number} spaceId
- * @param {string} key
- * @param {string|number|object} value
  */
-export async function setForSpace(spaceId, key, value) {
+export async function setForSpace(spaceId: number, key: string, value: unknown): Promise<void> {
   if (!spaceId || GLOBAL_SETTINGS.has(key)) return set(key, value);
-  let stored = value;
+  let stored: unknown = value;
   if (JSON_ENCODED_SETTINGS.includes(key)) stored = JSON.stringify(value);
   await profileDb.run(
     'INSERT OR REPLACE INTO space_settings (spaceId, key, value, ts) VALUES (?, ?, ?, ?)',
@@ -417,10 +400,8 @@ export async function setForSpace(spaceId, key, value) {
 
 /**
  * Fix a stored value that an older version saved in a shape this one no longer uses.
- * @param {string} key
- * @param {any} value
  */
-function upgradeValue(key, value) {
+function upgradeValue(key: string, value: any): any {
   if (key === 'search_engines' && Array.isArray(value)) {
     return value.map((se) =>
       se && se.url === OLD_NOMAD_SEARCH_URL ? { ...se, url: NOMAD_SEARCH_URL } : se

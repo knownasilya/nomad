@@ -1,4 +1,3 @@
-// @ts-nocheck
 import path from 'path';
 import { URL } from 'url';
 import mkdirp from 'mkdirp';
@@ -11,67 +10,56 @@ import lock from '../../lib/lock';
 import { HYPERDRIVE_HASH_REGEX } from '../../lib/const';
 import * as hyperDns from '../hyper/dns';
 
-// typedefs
+// types
 // =
 
-/**
- * @typedef {import('../dat/daemon').DaemonHyperdrive} DaemonHyperdrive
- *
- * @typedef {Object} LibraryArchiveMeta
- * @prop {string} key
- * @prop {string} url
- * @prop {string} title
- * @prop {string} description
- * @prop {string} type
- * @prop {string} memberOf
- * @prop {number} mtime
- * @prop {number} size
- * @prop {string} author
- * @prop {string} forkOf
- * @prop {boolean} writable
- * @prop {number} lastAccessTime
- * @prop {number} lastLibraryAccessTime
- *
- * @typedef {Object} MinimalLibraryArchiveRecord
- * @prop {string} key
- */
+/** A drive's cached metadata (archives_meta), as `getMeta` gives it. */
+export interface LibraryArchiveMeta {
+  key: string;
+  url: string;
+  title: string;
+  description: string;
+  type: string;
+  memberOf: string;
+  mtime: number;
+  size: number;
+  author: string;
+  forkOf: string;
+  writable: boolean;
+  lastAccessTime: number;
+  lastLibraryAccessTime: number;
+  [extra: string]: any;
+}
+
+export interface MinimalLibraryArchiveRecord {
+  key: string;
+}
 
 // globals
 // =
 
-var datPath;
-/** @type string - path to the dat folder */
+/** Path to the dat folder. */
+var datPath: string;
 var events = new Events();
 
 // exported methods
 // =
 
-/**
- * @param {Object} opts
- * @param {string} opts.userDataPath
- */
-export function setup(opts) {
+export function setup(opts: { userDataPath: string }) {
   // make sure the folders exist
   datPath = path.join(opts.userDataPath, 'Dat');
   mkdirp.sync(path.join(datPath, 'Archives'));
 }
 
-/**
- * @returns {string}
- */
-export function getDatPath() {
+export function getDatPath(): string {
   return datPath;
 }
 
 /**
- * @description Get the path to an archive's files.
- * @param {string | Buffer | DaemonHyperdrive} archiveOrKey
- * @returns {string}
+ * Get the path to an archive's files.
  */
-//
-export function getArchiveMetaPath(archiveOrKey) {
-  var key;
-  /** @type string */
+export function getArchiveMetaPath(archiveOrKey: string | Buffer | { key: Buffer }): string {
+  var key: string;
   if (typeof archiveOrKey === 'string') {
     key = archiveOrKey;
   } else if (Buffer.isBuffer(archiveOrKey)) {
@@ -83,11 +71,9 @@ export function getArchiveMetaPath(archiveOrKey) {
 }
 
 /**
- * @description Delete all db entries and files for an archive.
- * @param {string} key
- * @returns {Promise<number>}
+ * Delete all db entries and files for an archive. Resolves with the bytes removed.
  */
-export async function deleteArchive(key) {
+export async function deleteArchive(key: string): Promise<number> {
   const path = getArchiveMetaPath(key);
   const info = await jetpack.inspectTreeAsync(path);
   await Promise.all([
@@ -103,13 +89,13 @@ export const addListener = events.addListener.bind(events);
 export const removeListener = events.removeListener.bind(events);
 
 /**
- * @description Upsert the last-access time.
- * @param {string | Buffer} key
- * @param {string} [timeVar]
- * @param {number} [value]
- * @returns {Promise<void>}
+ * Upsert the last-access time.
  */
-export async function touch(key, timeVar = 'lastAccessTime', value = -1) {
+export async function touch(
+  key: string | Buffer,
+  timeVar: 'lastAccessTime' | 'lastLibraryAccessTime' = 'lastAccessTime',
+  value = -1
+): Promise<void> {
   var release = await lock('archives-db:meta');
   try {
     if (timeVar !== 'lastAccessTime' && timeVar !== 'lastLibraryAccessTime') {
@@ -127,11 +113,7 @@ export async function touch(key, timeVar = 'lastAccessTime', value = -1) {
   }
 }
 
-/**
- * @param {string} key
- * @returns {Promise<boolean>}
- */
-export async function hasMeta(key) {
+export async function hasMeta(key: string | Buffer): Promise<boolean> {
   // massage inputs
   var keyStr = typeof key !== 'string' ? datEncoding.toStr(key) : key;
   if (!HYPERDRIVE_HASH_REGEX.test(keyStr)) {
@@ -156,15 +138,13 @@ export async function hasMeta(key) {
 }
 
 /**
- * @description
  * Get a single archive's metadata.
- * Returns an empty object on not-found.
- * @param {string | Buffer} key
- * @param {Object} [opts]
- * @param {boolean} [opts.noDefault]
- * @returns {Promise<LibraryArchiveMeta>}
+ * Returns a default record on not-found, or undefined with `noDefault`.
  */
-export async function getMeta(key, { noDefault } = { noDefault: false }) {
+export async function getMeta(
+  key: string | Buffer,
+  { noDefault }: { noDefault?: boolean } = { noDefault: false }
+): Promise<LibraryArchiveMeta> {
   // massage inputs
   var keyStr = typeof key !== 'string' ? datEncoding.toStr(key) : key;
   var origKeyStr = keyStr;
@@ -179,7 +159,7 @@ export async function getMeta(key, { noDefault } = { noDefault: false }) {
   }
 
   // fetch
-  var meta = await db.get(
+  var meta = await db.get<any>(
     `
     SELECT
         archives_meta.*,
@@ -213,12 +193,12 @@ export async function getMeta(key, { noDefault } = { noDefault: false }) {
 }
 
 /**
- * @description Write an archive's metadata.
- * @param {string | Buffer} key
- * @param {LibraryArchiveMeta} [value]
- * @returns {Promise<void>}
+ * Write an archive's metadata.
  */
-export async function setMeta(key, value) {
+export async function setMeta(
+  key: string | Buffer,
+  value?: Partial<LibraryArchiveMeta>
+): Promise<void> {
   // massage inputs
   var keyStr = datEncoding.toStr(key);
 
@@ -274,12 +254,7 @@ export async function setMeta(key, value) {
 // internal methods
 // =
 
-/**
- * @param {string} key
- * @param {string} name
- * @returns {LibraryArchiveMeta}
- */
-function defaultMeta(key, name) {
+function defaultMeta(key: string, name: string): LibraryArchiveMeta {
   return {
     key,
     url: `hyper://${name}/`,
@@ -297,25 +272,21 @@ function defaultMeta(key, name) {
   };
 }
 
-/**
- * @param {boolean} b
- * @returns {number}
- */
-function flag(b) {
+function flag(b: unknown): number {
   return b ? 1 : 0;
 }
 
 /**
- * @param {string} originURL
- * @returns {string}
+ * `protocol:host`, with no slashes: this once checked url.parse's `slashes`, which a WHATWG URL
+ * doesn't have, so every stored author and forkOf that isn't a drive is in this form.
  */
-export function extractOrigin(originURL) {
+export function extractOrigin(originURL: string): string | undefined {
   const urlp = new URL(originURL);
   if (!urlp || !urlp.host || !urlp.protocol) return;
-  return urlp.protocol + (urlp.slashes ? '//' : '') + urlp.host;
+  return urlp.protocol + urlp.host;
 }
 
-function normalizeDriveUrl(url) {
+function normalizeDriveUrl(url: string): string | undefined {
   var match = url.match(HYPERDRIVE_HASH_REGEX);
   if (match) {
     return `hyper://${match[0]}/`;

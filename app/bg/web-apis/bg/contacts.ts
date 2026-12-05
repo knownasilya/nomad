@@ -25,7 +25,7 @@ export default {
     });
     let info = await drives
       .getDriveInfo(url, { ignoreCache: false, onlyCache: true })
-      .catch((e) => ({}));
+      .catch((): Partial<drives.DriveInfo> => ({}));
     return {
       url,
       title: info.title || '',
@@ -43,7 +43,7 @@ export default {
     });
     let info = await drives
       .getDriveInfo(url, { ignoreCache: false, onlyCache: true })
-      .catch((e) => ({}));
+      .catch((): Partial<drives.DriveInfo> => ({}));
     return {
       url,
       title: info.title || '',

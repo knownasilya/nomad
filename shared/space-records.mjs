@@ -29,6 +29,7 @@ export function cleanSpaceName(name) {
 }
 
 // Why `{ name?, color? }` can't be saved on a Space, or null. Only the fields given are checked.
+/** @param {{ name?: string, color?: string }} [edit] */
 export function spaceEditError({ name, color } = {}) {
   if (name !== undefined && !cleanSpaceName(name)) return 'Give the Space a name';
   if (color !== undefined && !COLOR_RE.test(String(color))) return 'Pick one of the colors';
@@ -36,6 +37,10 @@ export function spaceEditError({ name, color } = {}) {
 }
 
 // `rec` with the edit applied (name cleaned). The fields not given stay as they were.
+/**
+ * @param {any} rec
+ * @param {{ name?: string, color?: string }} [edit]
+ */
 export function editSpaceRecord(rec, { name, color } = {}) {
   const next = { ...rec };
   if (name !== undefined) next.name = cleanSpaceName(name);

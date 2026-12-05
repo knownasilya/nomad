@@ -20,22 +20,28 @@ import { TOKEN_BYTES, capToken, keptPicked, MAX_PICKED_PER_ORIGIN } from './capa
 //
 // Only the site that owns one can modify or delete it; the user removes picked ones in site-info.
 
-// typedefs
+// types
 // =
 
-/**
- * @typedef {Object} CapabilityMapping
- * @prop {String} owningOrigin
- * @prop {String} token
- * @prop {Object} target
- * @prop {String} target.key
- * @prop {String} target.version
- * @prop {String} target.path - '/' for the whole drive, '/dir/' for a folder, '/file' for a file
- * @prop {Boolean} [picked] - chosen by the user in the file picker
- * @prop {String} [title] - the picked item's name
- * @prop {String} [driveTitle]
- * @prop {Number} [createdAt]
- */
+export interface CapabilityTarget {
+  /** The drive's hex key. */
+  key: string;
+  version: string | null;
+  /** '/' for the whole drive, '/dir/' for a folder, '/file' for a file. */
+  path: string;
+}
+
+export interface CapabilityMapping {
+  owningOrigin: string;
+  token: string;
+  target: CapabilityTarget;
+  /** Chosen by the user in the file picker. */
+  picked?: boolean;
+  /** The picked item's name. */
+  title?: string;
+  driveTitle?: string;
+  createdAt?: number;
+}
 
 // globals
 // =
@@ -45,12 +51,11 @@ const FILE = 'capabilities.json';
 // Emits 'changed' when a picked capability is added or removed.
 export const events = new EventEmitter();
 
-/** @type CapabilityMapping[] */
-var capabilities = [];
+var capabilities: CapabilityMapping[] = [];
 var loaded = false;
-var writes = Promise.resolve();
+var writes: Promise<void> = Promise.resolve();
 
-function filePath() {
+function filePath(): string {
   return path.join(app.getPath('userData'), FILE);
 }
 
@@ -67,7 +72,7 @@ function load() {
   }
 }
 
-function savePicked() {
+function savePicked(): Promise<void> {
   events.emit('changed');
   const caps = capabilities.filter((c) => c.picked);
   const text = JSON.stringify({ version: 1, caps }, null, 2);
@@ -80,23 +85,16 @@ function savePicked() {
 // exported api
 // =
 
-/**
- * @param {string} capUrl
- * @returns {CapabilityMapping}
- */
-export function lookupCap(capUrl) {
+/** The capability a `hyper://<token>.cap/` URL names, or undefined. */
+export function lookupCap(capUrl: string): CapabilityMapping | undefined {
   load();
   var token = extractToken(capUrl);
   if (!token) throw new Error('Invalid capability URL');
   return capabilities.find((c) => c.token === token);
 }
 
-/**
- * @param {String} origin
- * @param {String} target
- * @returns {String}
- */
-export function createCap(origin, target) {
+/** A page's own capability for a whole drive (`target` is its hyper:// URL). Gives its URL. */
+export function createCap(origin: string, target: string): string {
   load();
   var token = generateToken();
   capabilities.push({
@@ -111,12 +109,13 @@ export function createCap(origin, target) {
 /**
  * A capability for one file or folder the user picked. One per site and item: picking the same
  * item again gives the same capability back.
- * @param {String} origin
- * @param {{ key: String, path: String }} target - the drive's hex key and the item's scope
- * @param {{ title?: String, driveTitle?: String }} [meta]
- * @returns {Promise<CapabilityMapping>}
+ * `target` is the drive's hex key and the item's scope.
  */
-export async function createPickedCap(origin, target, meta = {}) {
+export async function createPickedCap(
+  origin: string,
+  target: { key: string; path: string },
+  meta: { title?: string; driveTitle?: string } = {}
+): Promise<CapabilityMapping> {
   load();
   const key = String(target.key).toLowerCase();
   const same = capabilities.find(
@@ -124,7 +123,7 @@ export async function createPickedCap(origin, target, meta = {}) {
       c.picked && c.owningOrigin === origin && c.target.key === key && c.target.path === target.path
   );
   if (same) return same;
-  const cap = {
+  const cap: CapabilityMapping = {
     owningOrigin: origin,
     token: generateToken(),
     target: { key, version: null, path: target.path },
@@ -149,23 +148,14 @@ export async function createPickedCap(origin, target, meta = {}) {
   return cap;
 }
 
-/**
- * A site's capabilities.
- * @param {String} origin
- * @returns {CapabilityMapping[]}
- */
-export function listCaps(origin) {
+/** A site's capabilities. */
+export function listCaps(origin: string): CapabilityMapping[] {
   load();
   return capabilities.filter((c) => c.owningOrigin === origin);
 }
 
-/**
- * @param {String} origin
- * @param {String} capUrl
- * @param {String} target
- * @returns {Void}
- */
-export function modifyCap(origin, capUrl, target) {
+/** Point a page's own capability at another drive. Never a picked one. */
+export function modifyCap(origin: string, capUrl: string, target: string): void {
   load();
   var token = extractToken(capUrl);
   if (!token) throw new Error('Invalid capability URL');
@@ -183,12 +173,8 @@ export function modifyCap(origin, capUrl, target) {
   cap.target = parseTarget(target);
 }
 
-/**
- * @param {String} origin - the owning site, or null for the user (site-info)
- * @param {String} capUrl
- * @returns {Promise<Void>}
- */
-export async function deleteCap(origin, capUrl) {
+/** `origin` is the owning site, or null for the user (site-info). */
+export async function deleteCap(origin: string | null, capUrl: string): Promise<void> {
   load();
   var token = extractToken(capUrl);
   if (!token) throw new Error('Invalid capability URL');
@@ -206,17 +192,17 @@ export async function deleteCap(origin, capUrl) {
 // internal methods
 // =
 
-function generateToken() {
+function generateToken(): string {
   var buf = crypto.randomBytes(TOKEN_BYTES);
   var encoder = new base32.Encoder({ type: 'rfc4648', lc: true });
   return encoder.write(buf).finalize();
 }
 
-function extractToken(capUrl) {
+function extractToken(capUrl: string): string | null {
   return capToken(capUrl);
 }
 
-function parseTarget(target) {
+function parseTarget(target: string): CapabilityTarget {
   try {
     var urlp = parseDriveUrl(target);
     if (urlp.protocol !== 'hyper:') throw new Error();

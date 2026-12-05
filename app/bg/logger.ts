@@ -12,24 +12,32 @@ import { join } from 'path';
 const { combine, timestamp, json, simple, colorize, padLevels } = winston.format;
 import tailFile from './lib/tail-file';
 
-// typedefs
+// types
 // =
 
-/**
- * @typedef {Object} LogQueryOpts
- * @prop {number} [logFile = 0] - Which logfile to read
- * @prop {string} [sort = 'asc'] - Sort direction
- * @prop {number} [since] - Start time
- * @prop {number} [until] - End time
- * @prop {number} [offset] - Event-slice offset
- * @prop {number} [limit] - Max number of objects to output
- * @prop {any} [filter] - Attribute filters
- */
+export interface LogQueryOpts {
+  /** Which logfile to read (0 is the current one). */
+  logFile?: number;
+  /** Sort direction. */
+  sort?: 'asc' | 'desc';
+  /** Start time (ms). */
+  since?: number;
+  /** End time (ms). */
+  until?: number;
+  /** Event-slice offset. */
+  offset?: number;
+  /** Max number of objects to output. */
+  limit?: number;
+  /** Attribute filters: each key matches one value or any of a list. */
+  filter?: Record<string, unknown>;
+}
+
+export type Logger = winston.Logger;
 
 // globals
 // =
 
-var logPath;
+var logPath: string;
 const logger = winston.createLogger({
   level: 'silly',
 });
@@ -37,7 +45,7 @@ const logger = winston.createLogger({
 // exported api
 // =
 
-export async function setup(p) {
+export async function setup(p: string) {
   logPath = p;
 
   // rotate logfiles from previous runs
@@ -46,7 +54,7 @@ export async function setup(p) {
     await rotateLogFile(i);
   }
 
-  const shortenKeys = winston.format((info, opts) => {
+  const shortenKeys = winston.format((info) => {
     shortenObjKeys(info);
     return info;
   });
@@ -69,16 +77,14 @@ export async function setup(p) {
   logger.info('Logger started');
 }
 
-export const get = () => logger;
-export const category = (category) => logger.child({ category });
-export const child = (arg) => logger.child(arg);
+export const get = (): Logger => logger;
+export const category = (category: string): Logger => logger.child({ category });
+export const child = (arg: Record<string, unknown>): Logger => logger.child(arg);
 
 /**
  * Query a slice of the log.
- * @param {LogQueryOpts} [opts]
- * @returns {Promise<Object[]>}
  */
-export async function query(opts = {}) {
+export async function query(opts: LogQueryOpts = {}): Promise<any[]> {
   return new Promise((resolve, reject) => {
     opts.limit = opts.limit || 100;
     var readFn = opts.sort === 'desc' ? fsReverse : fs.createReadStream;
@@ -88,7 +94,7 @@ export async function query(opts = {}) {
     const nosplit = readFn === fsReverse; // fs-reverse splits for us
     pump(
       readPipeline(readStream, opts, nosplit),
-      concat({ encoding: 'object' }, (res) => resolve(/** @type any */ (res))),
+      concat({ encoding: 'object' }, (res: any) => resolve(res)),
       reject
     );
   });
@@ -96,17 +102,15 @@ export async function query(opts = {}) {
 
 /**
  * Create a read stream of the log.
- * @param {LogQueryOpts} [opts]
- * @returns {NodeJS.ReadStream}
  */
-export function stream(opts = {}) {
+export function stream(opts: LogQueryOpts = {}): Readable {
   var readStream = tailFile(getLogPath(opts.logFile || 0));
   return readPipeline(readStream, opts);
 }
 
 export const WEBAPI = {
   query,
-  stream: (opts) => {
+  stream: (opts?: LogQueryOpts) => {
     opts = opts || {};
     var s2 = new Readable({
       read() {},
@@ -126,7 +130,7 @@ export const WEBAPI = {
     return s2;
   },
   async listDaemonLog() {
-    var file = await new Promise((resolve, reject) => {
+    var file = await new Promise<string>((resolve, reject) => {
       pump(
         fs.createReadStream(join(os.homedir(), '.hyperdrive/log.json'), {
           start: 0,
@@ -153,7 +157,7 @@ export const WEBAPI = {
 // internal methods
 // =
 
-function shortenObjKeys(obj) {
+function shortenObjKeys(obj: any) {
   for (let key in obj) {
     if (obj[key] && typeof obj[key] === 'object') {
       shortenObjKeys(obj[key]);
@@ -164,7 +168,7 @@ function shortenObjKeys(obj) {
   }
 }
 
-function massageFilters(filter) {
+function massageFilters(filter: any): Record<string, unknown[]> | false {
   if (filter && typeof filter === 'object') {
     // make each filter an array
     for (let k in filter) {
@@ -176,12 +180,12 @@ function massageFilters(filter) {
   return filter;
 }
 
-function getLogPath(num) {
+function getLogPath(num: number): string {
   if (num) return logPath + '.' + num;
   return logPath;
 }
 
-async function rotateLogFile(num) {
+async function rotateLogFile(num: number) {
   try {
     var p = getLogPath(num);
     var info = await jetpack.inspectAsync(p);
@@ -193,7 +197,7 @@ async function rotateLogFile(num) {
   }
 }
 
-async function retireLogFile(num) {
+async function retireLogFile(num: number) {
   try {
     var p = getLogPath(num);
     var info = await jetpack.inspectAsync(p);
@@ -205,12 +209,7 @@ async function retireLogFile(num) {
   }
 }
 
-/**
- * @param {any} readStream
- * @param {LogQueryOpts} opts
- * @returns {any}
- */
-function readPipeline(readStream, opts, nosplit = false) {
+function readPipeline(readStream: any, opts: LogQueryOpts, nosplit = false): any {
   var beforeOffset = 0;
   var beforeLimit = 0;
   var offset = opts.offset || 0;

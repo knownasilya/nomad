@@ -159,6 +159,10 @@ export function rankDocs(docs, words, limit = 50) {
  * the next search tries them again. Desktop (app/bg/hyper/drive-search.js) and the phone
  * (mobile/backend/lib/drive-search.mjs) each bring their own files and read.
  */
+/**
+ * @param {any} files
+ * @param {{ old?: Map<string, any> | null, read?: (path: string, file?: any) => any, deadline?: number }} [opts]
+ */
 export async function indexFiles(files, { old = null, read, deadline = Infinity } = {}) {
   const docs = new Map();
   let missing = false;

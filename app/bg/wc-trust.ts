@@ -27,19 +27,34 @@
  *    be given trust through this system. This means iframes cant run trusted code, for now.
  */
 
-import { app } from 'electron';
+import { app, type WebContents } from 'electron';
 import { isHyperOrPearUrl } from '../lib/urls';
 
 export const TRUST = {
   UNKNOWN: -1,
   UNTRUSTED: 0,
   TRUSTED: 1,
-};
+} as const;
+
+export type Trust = (typeof TRUST)[keyof typeof TRUST];
+
+interface WcInfo {
+  id: number;
+  url: string | undefined;
+  trust: Trust;
+}
+
+/** The parts of a finished main-frame request this reads (session.webRequest.onCompleted). */
+interface CompletedRequest {
+  url: string;
+  resourceType: string;
+  responseHeaders?: Record<string, string | string[]>;
+}
 
 // globals
 // =
 
-var wcInfos = {};
+var wcInfos: Record<number, WcInfo> = {};
 
 // exported api
 // =
@@ -48,20 +63,20 @@ export function setup() {
   app.on('web-contents-created', (e, wc) => trackWc(wc));
 }
 
-export function isWcTrusted(wc) {
+export function isWcTrusted(wc: WebContents | number): boolean {
   var wcid = typeof wc === 'number' ? wc : wc.id;
   return wcInfos[wcid]?.trust === TRUST.TRUSTED;
 }
 
-export function setWcTrust(wc, trust) {
-  var wcid = typeof wc === 'number' ? wc : wc.id;
+export function setWcTrust(wc: WebContents, trust: Trust) {
+  var wcid = wc.id;
   wcInfos[wcid] = { id: wcid, url: wc.getURL(), trust };
 }
 
-export function onWebRequestCompleted(details) {
+export function onWebRequestCompleted(details: CompletedRequest) {
   if (details.resourceType === 'mainFrame') {
     // find the wc going to this URL with no trust currently assigned
-    var wcInfo;
+    var wcInfo: WcInfo | undefined;
     for (let id in wcInfos) {
       if (wcInfos[id].trust === TRUST.UNKNOWN && wcInfos[id].url === details.url) {
         wcInfo = wcInfos[id];
@@ -75,7 +90,7 @@ export function onWebRequestCompleted(details) {
       wcInfo.trust = TRUST.TRUSTED;
     } else if (
       isHyperOrPearUrl(details.url) &&
-      details.responseHeaders['Nomad-Trusted-Interface']
+      details.responseHeaders?.['Nomad-Trusted-Interface']
     ) {
       wcInfo.trust = TRUST.TRUSTED;
     } else {
@@ -87,7 +102,7 @@ export function onWebRequestCompleted(details) {
 // internal methods
 // =
 
-function trackWc(wc) {
+function trackWc(wc: WebContents) {
   const id = wc.id;
   wcInfos[id] = { id, url: undefined, trust: TRUST.UNKNOWN };
   wc.on('did-start-navigation', (e, url, isInPlace, isMainFrame) => {
@@ -105,7 +120,7 @@ function trackWc(wc) {
       wcInfos[id].trust = TRUST.TRUSTED;
     }
   });
-  wc.on('destroyed', (e) => {
+  wc.on('destroyed', () => {
     delete wcInfos[id];
   });
 }

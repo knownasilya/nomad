@@ -76,7 +76,7 @@ function queryValue(query, key) {
  *   { kind: 'asset', id?, folder?, tag?, url, place }  nomad://assets, or one file, folder or tag there
  * `url` is the one to open. `place` says where it is, e.g. "My Library → Mods".
  * @param {string} href
- * @returns {null | { kind: string, url: string, id?: string, view?: string, day?: string, place?: string }}
+ * @returns {null | { kind: string, url: string, id?: string, view?: string, day?: string, place?: string, folder?: string, tag?: string }}
  */
 export function parseItemLink(href) {
   const s = String(href || '').trim();

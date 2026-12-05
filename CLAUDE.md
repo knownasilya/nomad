@@ -42,6 +42,17 @@ The Mac app is signed with a free **self-signed** certificate (`NOMAD_MAC_CERT`,
 Squirrel.Mac rejects every update to an ad-hoc build ("code failed to satisfy specified code
 requirement(s)"), and a build signed with a different certificate can't update either.
 
+## TypeScript
+
+The main process is moving to TypeScript one module at a time. Vite's main bundle compiles `.ts`
+as it goes, and imports are extensionless, so converting a module in `app/bg` is `git mv x.js x.ts`
+plus types; nothing that imports it changes. Write new `app/bg` modules as `.ts`. `npm run typecheck`
+(`tsconfig.json`: `app/main.js`, all of `app/bg`, `app/lib`, `shared/`, JS included through
+`checkJs`) is at **zero errors** and CI (`.github/workflows/typecheck.yml`) keeps it there. The
+config is still loose (`strict: false`), so an untyped parameter is `any`; type what a module
+exports. `shared/*.mjs` stays JavaScript with JSDoc types: the phone's Bare worklet runs those files
+as they are, and Bare can't read TypeScript (see the Bare notes below).
+
 ## Keeping the built-in AI prompt in sync with docs
 
 `app/bg/ai/api-reference.mjs` is the hand-maintained summary of the public JavaScript APIs. It exports two strings:

@@ -96,9 +96,7 @@ async function dispatch(method, params, callTool, token) {
   if (method === 'ping') return {}
   if (method === 'tools/list') return { tools: mcpToolList() }
   if (method === 'tools/call') return callMcpTool(params || {}, callTool, token)
-  const err = new Error(`method not found: ${method}`)
-  err.rpcCode = -32601
-  throw err
+  throw Object.assign(new Error(`method not found: ${method}`), { rpcCode: -32601 })
 }
 
 async function callMcpTool(params, callTool, token) {
@@ -126,6 +124,7 @@ async function callMcpTool(params, callTool, token) {
 function contentFrom(value) {
   if (value && typeof value === 'object' && typeof value.imageDataUrl === 'string') {
     const match = /^data:([^;,]+);base64,(.+)$/.exec(value.imageDataUrl)
+    /** @type {Array<{ type: string, text?: string, mimeType?: string, data?: string }>} */
     const content = [{ type: 'text', text: value.text || 'Screenshot captured.' }]
     if (match) content.push({ type: 'image', mimeType: match[1], data: match[2] })
     return content

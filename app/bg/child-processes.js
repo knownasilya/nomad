@@ -11,10 +11,11 @@ process.on('exit', closeAll);
 
 export async function spawn(id, modulePath, ...args) {
   var fullModulePath = require.resolve(modulePath);
+  /** @type {import('child_process').ForkOptions} */
   const opts = {
     stdio: 'inherit',
     env: Object.assign({}, process.env, {
-      ELECTRON_RUN_AS_NODE: 1,
+      ELECTRON_RUN_AS_NODE: '1',
     }),
   };
   console.log(`Starting external process ${id}`);

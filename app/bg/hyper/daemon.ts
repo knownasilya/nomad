@@ -1,4 +1,3 @@
-// @ts-nocheck
 import { app } from 'electron';
 import path from 'path';
 import Corestore from 'corestore';
@@ -14,20 +13,55 @@ const logger = baseLogger.child({ category: 'hyper', subcategory: 'daemon' });
 const GARBAGE_COLLECT_INTERVAL = 30e3;
 const MAX_SESSION_AGE = 300e3; // 5 min
 
+// types
+// =
+
+/**
+ * An open Hyperdrive (v11) and what Nomad keeps about it. A versioned checkout is its own
+ * session (`<key>+<version>`) that shares the base drive's swarm discovery.
+ */
+export interface DriveSession {
+  key: Buffer;
+  discoveryKey: Buffer;
+  url: string;
+  writable: boolean;
+  domain?: string;
+  /** Kept open by the garbage collector (a hosted, mirrored drive). */
+  persistSession: boolean;
+  /** The Hyperdrive itself. */
+  drive: any;
+  getInfo(): Promise<{ version: number }>;
+  /** Set by hyper/drives.ts: reads index.json into the archives DB. */
+  pullLatestDriveMeta?: (opts?: { updateMTime?: boolean; updateAssets?: boolean }) => Promise<any>;
+  /** The drive version the archives DB was last refreshed from. */
+  lastMetaPullVersion?: number;
+  /** Present on a collaborative (Autobase) session, which hyper/autobases.js makes. */
+  base?: any;
+  _lastUsed: number;
+  _isCheckout: boolean;
+  _close(): void;
+}
+
+/** The older name assets.js and others use in JSDoc. */
+export type DaemonHyperdrive = DriveSession;
+
+/** Which session: its hex key, or the key (and version for a checkout). */
+export type SessionRef = string | { key?: Buffer | string; version?: number; domain?: string };
+
 // globals
-var store; // Corestore instance
-var swarm; // Hyperswarm instance
-var sessions = {}; // sessionKey -> DriveSession
-var discoveries = {}; // discoveryKeyHex -> Hyperswarm Discovery
+var store: any; // Corestore instance
+var swarm: any; // Hyperswarm instance
+var sessions: Record<string, DriveSession> = {}; // sessionKey -> DriveSession
+var discoveries: Record<string, any> = {}; // discoveryKeyHex -> Hyperswarm Discovery
 var events = new EventEmitter();
 
 export const on = events.on.bind(events);
 
-export function isActive() {
+export function isActive(): boolean {
   return !!store;
 }
 
-export function requiresShutdown() {
+export function requiresShutdown(): boolean {
   return !!store;
 }
 
@@ -84,25 +118,23 @@ export async function shutdown() {
   }
 }
 
-/**
- * @param {Object|string} opts
- * @returns {DriveSession|undefined}
- */
-export function getHyperdriveSession(opts) {
+export function getHyperdriveSession(opts: SessionRef): DriveSession | undefined {
   return sessions[_sessionKey(opts)];
 }
 
 /**
  * Open or create a Hyperdrive v11 session.
- *
- * @param {Object} opts
- * @param {Buffer|string} [opts.key]      - hex key or Buffer; omit to create new
- * @param {number}        [opts.version]  - if set, returns a read-only checkout
- * @param {boolean}       [opts.writable] - unused (writable is derived from key ownership)
- * @param {string}        [opts.domain]   - DNS alias for the URL
- * @returns {Promise<DriveSession>}
  */
-export async function createHyperdriveSession(opts) {
+export async function createHyperdriveSession(opts: {
+  /** Hex key or Buffer; omit to create a new drive. */
+  key?: Buffer | string;
+  /** If set, a read-only checkout at that version. */
+  version?: number;
+  /** Unused: writable comes from key ownership. */
+  writable?: boolean;
+  /** DNS alias for the URL. */
+  domain?: string;
+}): Promise<DriveSession> {
   const sessKey = _sessionKey(opts);
   if (sessions[sessKey]) {
     sessions[sessKey]._lastUsed = Date.now();
@@ -163,9 +195,8 @@ export async function createHyperdriveSession(opts) {
 
 /**
  * Close a drive session. Safe to call if the session doesn't exist.
- * @param {Object|string} opts
  */
-export function closeHyperdriveSession(opts) {
+export function closeHyperdriveSession(opts: SessionRef) {
   const key = _sessionKey(opts);
   if (!sessions[key]) return;
   logger.debug(`Closing drive session ${key}`);
@@ -175,10 +206,11 @@ export function closeHyperdriveSession(opts) {
 
 /**
  * Configure swarm announce/lookup for a drive.
- * @param {Buffer|string} discoveryKey
- * @param {{ announce: boolean, lookup: boolean }} opts
  */
-export async function configureNetwork(discoveryKey, { announce, lookup }) {
+export async function configureNetwork(
+  discoveryKey: Buffer | string,
+  { announce, lookup }: { announce: boolean; lookup: boolean }
+) {
   const keyBuf = Buffer.isBuffer(discoveryKey) ? discoveryKey : b4a.from(discoveryKey, 'hex');
   const discKeyStr = b4a.toString(keyBuf, 'hex');
 
@@ -192,13 +224,12 @@ export async function configureNetwork(discoveryKey, { announce, lookup }) {
   }
 }
 
-/**
- * @param {Buffer|string} key
- * @returns {Array<{remoteAddress: string, type: string}>|undefined}
- */
-export function listPeerAddresses(key) {
+/** Every swarm connection (not only this drive's: Hyperswarm doesn't say which topic one is for). */
+export function listPeerAddresses(
+  key?: Buffer | string
+): Array<{ remoteAddress: string; type: 'relay' | 'direct' }> | undefined {
   if (!swarm) return undefined;
-  return [...swarm.connections].map((c) => ({
+  return [...swarm.connections].map((c: any) => ({
     remoteAddress: c.rawStream?.remoteHost || 'unknown',
     type: c.relayedThrough ? 'relay' : 'direct',
   }));
@@ -207,7 +238,14 @@ export function listPeerAddresses(key) {
 // internal
 // =
 
-function _makeSession(sessKey, key, discoveryKey, drive, domain, writable) {
+function _makeSession(
+  sessKey: string,
+  key: Buffer,
+  discoveryKey: Buffer,
+  drive: any,
+  domain: string | undefined,
+  writable: boolean
+): DriveSession {
   const keyStr = b4a.toString(key, 'hex');
   const url = `hyper://${domain || keyStr}/`;
   return {
@@ -240,7 +278,7 @@ function _makeSession(sessKey, key, discoveryKey, drive, domain, writable) {
   };
 }
 
-function _sessionKey(opts) {
+function _sessionKey(opts: SessionRef): string {
   if (typeof opts === 'string') return opts;
   const key = Buffer.isBuffer(opts.key) ? b4a.toString(opts.key, 'hex') : opts.key || '';
   let k = key;
