@@ -113,14 +113,14 @@ export function reposition(parentWindow) {
         x: view.boundsOpt.rightOffset,
         y: view.boundsOpt?.top ?? 72,
         width: 250,
-        height: 195,
+        height: 245, // title, URL, folder, pin
       });
     } else if (view.menuId === 'bookmark-edit') {
       setBounds({
         x: view.boundsOpt.left,
         y: view.boundsOpt.top,
         width: 250,
-        height: 195,
+        height: 245,
       });
     } else if (view.menuId === 'donate') {
       setBounds({

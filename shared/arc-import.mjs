@@ -24,9 +24,9 @@
 // How it maps (My Library → Import, app/bg/ui/arc-import.js):
 //   Arc Space                → a Nomad Space with the same name (an existing one is reused), its
 //                              color the nearest of SPACE_COLORS
-//   Favorites + top-level    → that Space's pinned pages (tiles at the top of the sidebar; pins.mjs)
-//   pinned tabs
-//   pinned tabs in folders   → that Space's bookmarks, each with its `folder` path ("Work/Docs")
+//   Favorites                → that Space's pinned pages (tiles at the top of the sidebar; pins.mjs)
+//   pinned tabs              → that Space's bookmarks, in their Arc folders (`folder` "Work/Docs",
+//                              shared/bookmark-folders.mjs); or, by choice, the top-level ones pinned
 //   Today (unpinned) tabs    → left out: Arc archives them itself
 //
 // Pure: no imports but the shared palette. Tests: tests/unit/arc-import.test.js.
@@ -229,6 +229,8 @@ export function parseArcSidebar(input) {
         const tab = tabOf(it);
         if (tab) out.push(tab);
         else if (count) skipped++;
+        // Arc can keep a tab under another tab; it sits beside its parent here.
+        out.push(...walk(it.id, depth + 1, seen, count));
       } else if (d.list) {
         out.push({
           kind: 'folder',
@@ -294,7 +296,9 @@ export function flattenTabs(nodes, folder = '') {
   for (const node of nodes || []) {
     if (node.kind === 'tab') out.push({ url: node.url, title: node.title, folder });
     else if (node.kind === 'folder') {
-      const path = folder ? `${folder}/${node.title}` : node.title;
+      // A '/' in an Arc folder's name would read as a folder inside a folder here.
+      const name = node.title.replace(/\//g, '-');
+      const path = folder ? `${folder}/${name}` : name;
       out.push(...flattenTabs(node.children, path));
     }
   }
@@ -346,11 +350,11 @@ export function summarize(parsed, existing = []) {
 // What importing one Arc Space writes:
 //   { arcId, name, color, spaceId (an existing Space, or null to make one),
 //     pins: [{ url, title }], bookmarks: [{ href, title, folder }] }
-// `opts.favorites` (default true) pins the Favorites, `opts.pinTabs` (default true) pins the
-// top-level pinned tabs; whatever isn't pinned (folders, and the top level when pinTabs is off) is
-// bookmarked. Pins past the cap become bookmarks too.
+// `opts.favorites` (default true) pins the Favorites; `opts.pinTabs` (default false) pins the
+// top-level pinned tabs too. Every other pinned tab is bookmarked, in its Arc folder (an Arc Space
+// often has 40 to 70 pinned tabs: too many tiles). Pins past the cap become bookmarks too.
 export function planSpace(space, existing = [], opts = {}) {
-  const { favorites = true, pinTabs = true } = opts;
+  const { favorites = true, pinTabs = false } = opts;
   const into = matchSpace(space.title, existing);
   const tabs = flattenTabs(space.pinned);
   const pins = [];

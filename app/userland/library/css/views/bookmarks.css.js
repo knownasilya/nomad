@@ -6,6 +6,147 @@ const cssStr = css`
 
   :host {
     display: block;
+    --bookmarks-folder: #e0a526;
+    --bookmarks-drop-bg: var(--lib-nav-active-bg, #eef2ff);
+    --bookmarks-drop-border: var(--lib-nav-active-text, #4f46e5);
+    --bookmarks-err: #dc2626;
+  }
+
+  @media (prefers-color-scheme: dark) {
+    :host {
+      --bookmarks-folder: #f2c14e;
+      --bookmarks-err: #f87171;
+    }
+  }
+
+  /* Where you are: the folder trail and the folder's actions */
+
+  .trail {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+    min-height: 40px;
+    padding: 4px 10px;
+    border-bottom: 1px solid var(--border-color--semi-light);
+  }
+
+  .crumbs {
+    display: flex;
+    flex: 1;
+    align-items: center;
+    flex-wrap: wrap;
+    min-width: 0;
+    gap: 2px;
+  }
+
+  .crumbs .sep {
+    font-size: 11px;
+    color: var(--text-color--very-light);
+  }
+
+  .crumb {
+    height: 26px;
+    padding: 0 8px;
+    border: 1px solid transparent;
+    border-radius: 6px;
+    background: none;
+    color: var(--text-color--light);
+    font-size: 13px;
+    cursor: pointer;
+  }
+
+  .crumb:hover {
+    background: var(--lib-row-hover-bg);
+    color: var(--text-color--default);
+  }
+
+  .crumb.current {
+    color: var(--text-color--default);
+    font-weight: 600;
+  }
+
+  .crumb.drop {
+    border-color: var(--bookmarks-drop-border);
+    background: var(--bookmarks-drop-bg);
+  }
+
+  .trail-actions {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .trail-actions button {
+    height: 26px;
+    padding: 0 10px;
+    border: 1px solid var(--border-color--light);
+    border-radius: 6px;
+    background: var(--bg-color--default);
+    color: var(--text-color--default);
+    font-size: 12px;
+    cursor: pointer;
+  }
+
+  .trail-actions button:hover {
+    background: var(--lib-row-hover-bg);
+  }
+
+  .trail-actions button.primary {
+    border-color: var(--bookmarks-drop-border);
+    background: var(--bookmarks-drop-border);
+    color: #fff;
+  }
+
+  .rename {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .rename input {
+    width: 240px;
+    height: 26px;
+    padding: 0 8px;
+    border: 1px solid var(--border-color--light);
+    border-radius: 6px;
+    background: var(--bg-color--default);
+    color: var(--text-color--default);
+    font-size: 13px;
+  }
+
+  .trail .error {
+    font-size: 12px;
+    color: var(--bookmarks-err);
+  }
+
+  /* Folders */
+
+  .bookmark.folder .folder-icon {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 16px;
+    color: var(--bookmarks-folder);
+  }
+
+  .bookmark.folder .title {
+    font-weight: 600;
+  }
+
+  .bookmark.folder:hover {
+    text-decoration: none !important;
+  }
+
+  .bookmark.drop {
+    background: var(--bookmarks-drop-bg);
+    box-shadow: inset 0 0 0 1px var(--bookmarks-drop-border);
+  }
+
+  .bookmark .href .fa-folder {
+    margin-right: 4px;
+    color: var(--bookmarks-folder);
   }
 
   a {
@@ -190,6 +331,10 @@ const cssStr = css`
   .bookmarks.card-view .bookmark:hover {
     background: var(--lib-row-hover-bg);
     box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06);
+  }
+
+  .bookmarks.card-view .bookmark.folder .folder-icon {
+    font-size: 26px;
   }
 
   .bookmarks.card-view .bookmark .favicon {

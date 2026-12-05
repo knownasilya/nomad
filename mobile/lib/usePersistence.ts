@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { cleanFolder } from './bookmarkFolders'
 import AsyncStorage from '@react-native-async-storage/async-storage'
 import { normalizeUrl, type DriveType } from './hyperUrl'
 import type { Backend } from './useBackend'
@@ -7,6 +8,7 @@ export interface SavedSite {
   url: string
   title: string
   ts: number
+  folder?: string // a bookmark's folder path, "Work/Docs" (lib/bookmarkFolders.ts)
 }
 
 export interface SavedDrive {
@@ -25,9 +27,9 @@ const HISTORY_LIMIT = 200
 
 const driveKey = (url: string) => (url.replace('hyper://', '').split('/')[0] || '').toLowerCase()
 
-// Bookmark records from the drive ({href,title,createdAt}) -> SavedSite ({url,title,ts}).
-const fromDriveBookmarks = (bms: Array<{ href: string; title: string; createdAt?: string }>): SavedSite[] =>
-  bms.map((b) => ({ url: b.href, title: b.title || b.href, ts: b.createdAt ? Date.parse(b.createdAt) : 0 }))
+// Bookmark records from the drive ({href,title,createdAt,folder?}) -> SavedSite ({url,title,ts,folder}).
+const fromDriveBookmarks = (bms: Array<{ href: string; title: string; createdAt?: string; folder?: string }>): SavedSite[] =>
+  bms.map((b) => ({ url: b.href, title: b.title || b.href, ts: b.createdAt ? Date.parse(b.createdAt) : 0, folder: cleanFolder(b.folder) }))
 
 // A failed write to a synced space (e.g. it is read-only on this phone) is reported here.
 type OnError = (message: string) => void

@@ -36,6 +36,7 @@ function sample() {
     // Work: pinned has a tab, a folder with a subfolder, a split view and an easel
     ...container('work-pinned', ['w1', 'wf', 'ws', 'we', 'w-arc'], { spaceItems: { _0: 'work' } }),
     ...tab('w1', 'work-pinned', 'https://github.com/knownasilya/nomad', 'nomad · GitHub', 'Nomad repo'),
+    ...tab('w1a', 'w1', 'https://github.com/knownasilya/nomad/pulls', 'Pulls'),
     ...folder('wf', 'work-pinned', 'Docs', ['wf1', 'wsub']),
     ...tab('wf1', 'wf', 'https://docs.example.com/a', 'Doc A'),
     ...folder('wsub', 'wf', 'Specs', ['wsub1']),
@@ -104,6 +105,7 @@ describe('parseArcSidebar', () => {
     const work = spaces[0];
     expect(work.pinned).toEqual([
       { kind: 'tab', url: 'https://github.com/knownasilya/nomad', title: 'Nomad repo' },
+      { kind: 'tab', url: 'https://github.com/knownasilya/nomad/pulls', title: 'Pulls' },
       {
         kind: 'folder',
         title: 'Docs',
@@ -176,7 +178,11 @@ describe('nearestSpaceColor', () => {
 describe('flattenTabs', () => {
   it('gives folder paths', () => {
     const { spaces } = parseArcSidebar(sample());
-    expect(flattenTabs(spaces[0].pinned).map((t) => t.folder)).toEqual(['', 'Docs', 'Docs/Specs', '', '']);
+    expect(flattenTabs(spaces[0].pinned).map((t) => t.folder)).toEqual(['', '', 'Docs', 'Docs/Specs', '', '']);
+  });
+  it('keeps a slash in a folder name from nesting', () => {
+    const nodes = [{ kind: 'folder', title: 'Read/Watch', children: [{ kind: 'tab', url: 'https://a.com/', title: 'A' }] }];
+    expect(flattenTabs(nodes)[0].folder).toBe('Read-Watch');
   });
 });
 
@@ -191,17 +197,29 @@ describe('matchSpace and summarize', () => {
   });
   it('counts what each Space brings', () => {
     const [work, home] = summarize(parseArcSidebar(sample()), existing);
-    expect(work).toMatchObject({ title: 'Work', favorites: 2, pinned: 3, inFolders: 2, folders: 2, today: 2, into: { id: 4 } });
+    expect(work).toMatchObject({ title: 'Work', favorites: 2, pinned: 4, inFolders: 2, folders: 2, today: 2, into: { id: 4 } });
     expect(home).toMatchObject({ title: 'Home', favorites: 1, pinned: 2, inFolders: 0, into: null });
   });
 });
 
 describe('planSpace', () => {
   const { spaces } = parseArcSidebar(sample());
-  it('pins Favorites and top-level tabs, bookmarks folders', () => {
+  it('pins Favorites and bookmarks the pinned tabs in their folders', () => {
     const plan = planSpace(spaces[0], [{ id: 4, name: 'Work' }]);
     expect(plan.spaceId).toBe(4);
-    expect(plan.pins.map((p) => p.title)).toEqual(['Gmail', 'Calendar', 'Nomad repo', 'Left', 'Right']);
+    expect(plan.pins.map((p) => p.title)).toEqual(['Gmail', 'Calendar']);
+    expect(plan.bookmarks.map((b) => [b.title, b.folder])).toEqual([
+      ['Nomad repo', ''],
+      ['Pulls', ''],
+      ['Doc A', 'Docs'],
+      ['Spec', 'Docs/Specs'],
+      ['Left', ''],
+      ['Right', ''],
+    ]);
+  });
+  it('pins the top-level tabs too when asked', () => {
+    const plan = planSpace(spaces[0], [], { pinTabs: true });
+    expect(plan.pins.map((p) => p.title)).toEqual(['Gmail', 'Calendar', 'Nomad repo', 'Pulls', 'Left', 'Right']);
     expect(plan.bookmarks).toEqual([
       { href: 'https://docs.example.com/a', title: 'Doc A', folder: 'Docs' },
       { href: 'https://specs.example.com/', title: 'Spec', folder: 'Docs/Specs' },
@@ -211,10 +229,10 @@ describe('planSpace', () => {
     const plan = planSpace(spaces[0], [], { pinTabs: false, favorites: false });
     expect(plan.spaceId).toBe(null);
     expect(plan.pins).toEqual([]);
-    expect(plan.bookmarks.map((b) => b.title)).toEqual(['Nomad repo', 'Doc A', 'Spec', 'Left', 'Right']);
+    expect(plan.bookmarks.map((b) => b.title)).toEqual(['Nomad repo', 'Pulls', 'Doc A', 'Spec', 'Left', 'Right']);
   });
   it('doesn’t pin or bookmark a page twice', () => {
-    const plan = planSpace(spaces[1], []);
+    const plan = planSpace(spaces[1], [], { pinTabs: true });
     expect(plan.pins.map((p) => p.url)).toEqual([
       'https://outlook.office.com/',
       'https://www.youtube.com/',
@@ -227,7 +245,7 @@ describe('planSpace', () => {
       ...spaces[2],
       pinned: Array.from({ length: 105 }, (_, i) => ({ kind: 'tab', url: `https://a${i}.com/`, title: `A${i}` })),
     };
-    const plan = planSpace(many, [], { favorites: false });
+    const plan = planSpace(many, [], { favorites: false, pinTabs: true });
     expect(plan.pins).toHaveLength(100);
     expect(plan.bookmarks).toHaveLength(5);
     expect(plan.color).toBe('#6c6cff');

@@ -9,8 +9,8 @@ import importCSS from '../../css/views/import.css.js';
 
 // My Library → Import: bring Arc's Spaces in (nomad.browserImport, bg/web-apis/bg/browser-import.ts;
 // the mapping is shared/arc-import.mjs). Each Arc Space goes into a Nomad Space with its name, made
-// if there's none; its Favorites and top-level pinned tabs are pinned there, and the tabs in its
-// folders are bookmarked with their folder.
+// if there's none; its Favorites are pinned there, and its pinned tabs are bookmarked in their
+// folders (shared/bookmark-folders.mjs).
 
 const plural = (n, one, many = one + 's') => `${n} ${n === 1 ? one : many}`;
 
@@ -38,7 +38,7 @@ export class ImportView extends LitElement {
     this.preview = null;
     this.selected = new Set();
     this.favorites = true;
-    this.pinTabs = true;
+    this.pinTabs = false;
     this.state = 'looking';
     this.error = '';
     this.results = [];
@@ -76,9 +76,9 @@ export class ImportView extends LitElement {
       <link rel="stylesheet" href="nomad://app-stdlib/css/fontawesome.css" />
       <div class="intro">
         Bring your Arc browser’s Spaces into Nomad. Each Arc Space becomes a Nomad Space with the same
-        name, or goes into the one you already have. Its Favorites and pinned tabs are pinned at the
-        top of the sidebar, and the tabs in its folders are saved as bookmarks in that Space. Today’s
-        tabs stay in Arc. Importing again adds only what’s new.
+        name, or goes into the one you already have. Its Favorites are pinned at the top of the
+        sidebar, and its pinned tabs become bookmarks in that Space, in the same folders. Today’s tabs
+        stay in Arc. Importing again adds only what’s new.
       </div>
       ${this.state === 'looking' ? html`<div class="empty">Looking for Arc…</div>` : ''}
       ${this.state === 'missing' ? this.renderMissing() : ''}
@@ -140,7 +140,7 @@ export class ImportView extends LitElement {
               <label class="check">
                 <input type="checkbox" .checked=${this.pinTabs} ?disabled=${busy}
                   @change=${(e) => (this.pinTabs = e.target.checked)} />
-                Pin the pinned tabs that aren’t in a folder (otherwise they’re bookmarked)
+                Also pin the pinned tabs that aren’t in a folder, as tiles at the top of the sidebar
               </label>
             </div>
             <div class="buttons">

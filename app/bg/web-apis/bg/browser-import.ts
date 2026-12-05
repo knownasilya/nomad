@@ -84,7 +84,7 @@ export default {
     assertLibrary(this);
     const parsed = await readArc(String(file || ''));
     const want = new Set(Array.isArray(opts?.spaces) ? opts.spaces.map(String) : []);
-    const planOpts = { favorites: opts?.favorites !== false, pinTabs: opts?.pinTabs !== false };
+    const planOpts = { favorites: opts?.favorites !== false, pinTabs: opts?.pinTabs === true };
     const existing = await existingSpaces();
     const results = [];
     for (const space of parsed.spaces) {

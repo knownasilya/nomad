@@ -270,7 +270,12 @@ export class LibraryApp extends LitElement {
   }
 
   async onCreateBookmark() {
-    await EditBookmarkPopup.create();
+    const folder = this.shadowRoot.querySelector('bookmarks-view')?.folder || '';
+    try {
+      await EditBookmarkPopup.create(undefined, { folder });
+    } catch {
+      return; // cancelled
+    }
     toast.create('Bookmark added');
     if (this.view === 'bookmarks') {
       this.shadowRoot.querySelector('bookmarks-view').load();

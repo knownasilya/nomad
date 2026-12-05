@@ -16,6 +16,7 @@ import * as filesystem from '../filesystem/index';
 import * as spacesDb from '../dbs/spaces';
 import * as logLib from '../logger';
 import * as sp from '../../../shared/pins.mjs';
+import { cleanFolder } from '../../../shared/bookmark-folders.mjs';
 
 const logger = logLib.get().child({ category: 'browser', subcategory: 'space-pins' });
 
@@ -37,7 +38,18 @@ function entry(spaceId) {
   return e;
 }
 
-// The drive a Space keeps its pins in, and whether this Device can change it.
+// The drive a Space keeps its pins and bookmarks in, and whether this Device can change it.
+// (filesystem/bookmarks.js reads and writes a Space's bookmarks there too.)
+export async function spaceDrive(spaceId) {
+  return driveOf(spaceId);
+}
+
+// The Space's pin list as the drive has it now (not the cache).
+export async function readSpacePins(spaceId) {
+  const d = await driveOf(spaceId);
+  return d ? readPins(d.sess) : [];
+}
+
 async function driveOf(spaceId) {
   const space = spacesDb.getCachedAll().find((s) => s.id === spaceId);
   if (!space) return null;
@@ -225,7 +237,8 @@ export async function addBookmarks(spaceId, pages) {
       title: String(p.title || '').trim() || sp.fallbackTitle(href),
       createdAt: new Date().toISOString(),
     };
-    if (p.folder) rec.folder = String(p.folder).slice(0, 500);
+    const folder = cleanFolder(p.folder);
+    if (folder) rec.folder = folder;
     await autobases.putInline(d.sess, `${sp.BOOKMARKS_PREFIX}${slug}.json`, JSON.stringify(rec));
     added++;
   }
