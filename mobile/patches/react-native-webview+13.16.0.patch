@@ -13,6 +13,24 @@ index 07f73fd..2f215c9 100644
  
          final WebView newWebView = new WebView(view.getContext());
  
+diff --git a/node_modules/react-native-webview/android/src/main/java/com/reactnativecommunity/webview/RNCWebViewClient.java b/node_modules/react-native-webview/android/src/main/java/com/reactnativecommunity/webview/RNCWebViewClient.java
+index 0287e1c..ea8e24e 100644
+--- a/node_modules/react-native-webview/android/src/main/java/com/reactnativecommunity/webview/RNCWebViewClient.java
++++ b/node_modules/react-native-webview/android/src/main/java/com/reactnativecommunity/webview/RNCWebViewClient.java
+@@ -321,6 +321,13 @@ public class RNCWebViewClient extends WebViewClient {
+         event.putString("title", webView.getTitle());
+         event.putBoolean("canGoBack", webView.canGoBack());
+         event.putBoolean("canGoForward", webView.canGoForward());
++        // Nomad: where the WebView is in its own history, so the app can tell a new page from an
++        // address the page rewrote (replaceState, location.replace) or a step the page took itself.
++        android.webkit.WebBackForwardList history = webView.copyBackForwardList();
++        android.webkit.WebHistoryItem item = history.getCurrentItem();
++        event.putInt("historyIndex", history.getCurrentIndex());
++        event.putInt("historySize", history.getSize());
++        if (item != null) event.putString("historyUrl", item.getUrl());
+         return event;
+     }
+ 
 diff --git a/node_modules/react-native-webview/android/src/main/java/com/reactnativecommunity/webview/RNCWebViewHooks.java b/node_modules/react-native-webview/android/src/main/java/com/reactnativecommunity/webview/RNCWebViewHooks.java
 new file mode 100644
 index 0000000..fd5ccb2

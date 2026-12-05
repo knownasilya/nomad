@@ -1090,6 +1090,14 @@ The phone's navigation is a stack (`mobile/lib/navStack.ts`, tests in `tests/uni
 - A tab's history holds every page, including links followed inside a WebView (`pageLoaded`), so
   back from a typed address lands on the page you left. A page opened from a screen carries
   `returnTo`, so back from it opens that screen again.
+- On Android the tab follows the WebView's own history: the react-native-webview patch adds
+  `historyIndex`/`historyUrl` to every navigation event, and each entry keeps its place (`wi`,
+  `followWebView`). A page that rewrites its address (replaceState, location.replace) changes its
+  entry instead of adding one, and back lands wherever the WebView went. A web tab's WebView
+  `source` is `tab.src`, the address the app loaded, never the page's current address: following
+  that reloads the page and adds entries back walks into.
+- Back from a tab's first page: a tab opened from a link in another tab (`openerId`) closes and
+  that tab shows again; one opened by another app closes and Android returns to the app.
 - Inside a screen, back steps back through its own trail first: folders in FileExplorer, linked
   notes in Notes.
 - On the browser screen, back closes the AI panel, then leaves the address bar, then steps the tab

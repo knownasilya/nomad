@@ -24,7 +24,8 @@ interface Props {
   // Native in-page navigation on the loopback origin (link clicks, back/forward): reports the
   // mapped hyper:// URL + history state so the address bar and back button stay truthful, plus
   // the document title (when the page has a real one) so the tab label follows the page.
-  onHyperNav?: (hyperUrl: string, canGoBack: boolean, canGoForward: boolean, title?: string) => void
+  // `index` is where the WebView is in its own history (Android; lib/navStack.ts followWebView).
+  onHyperNav?: (hyperUrl: string, canGoBack: boolean, canGoForward: boolean, title?: string, index?: number) => void
 }
 
 // Renders content the backend pulled out of a hyper:// drive, themed to match
@@ -97,11 +98,15 @@ export default function HyperView ({ render, onNavigate, onMessage, registerWebV
           if (/^(hyper|https?):/.test(req.url)) { onNavigate(req.url); return false }
           return false
         }}
-        onNavigationStateChange={(nav) => {
+        onNavigationStateChange={(raw) => {
+          // The history's own entry goes with its index; the event's URL can trail it.
+          const ext = raw as typeof raw & { historyIndex?: unknown; historyUrl?: unknown }
+          const nav = !raw.loading && typeof ext.historyUrl === 'string' && ext.historyUrl.startsWith(loopbackOrigin) ? { ...raw, url: ext.historyUrl } : raw
           if (!onHyperNav || nav.loading || !nav.url.startsWith(loopbackOrigin)) return
           // nav.title is the URL when the document has no <title> — only a real title is useful.
           const title = nav.title && !/^https?:\/\//.test(nav.title) ? nav.title : undefined
-          onHyperNav(`hyper://${render.keyHex}${nav.url.slice(loopbackOrigin.length) || '/'}`, nav.canGoBack, nav.canGoForward, title)
+          const index = typeof ext.historyIndex === 'number' ? ext.historyIndex : undefined
+          onHyperNav(`hyper://${render.keyHex}${nav.url.slice(loopbackOrigin.length) || '/'}`, nav.canGoBack, nav.canGoForward, title, index)
         }}
       />
     )
