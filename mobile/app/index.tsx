@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { View, Text, TextInput, Pressable, ScrollView, Image, StyleSheet, StatusBar, Alert, Keyboard, BackHandler, Platform, AppState, Linking } from 'react-native'
+import { View, Text, TextInput, Pressable, ScrollView, Image, StyleSheet, StatusBar, Alert, Keyboard, BackHandler, Platform, AppState, Linking, Share } from 'react-native'
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 import { WebView } from 'react-native-webview'
 import type { WebViewNavigation } from 'react-native-webview'
@@ -7,9 +7,11 @@ import type { ShouldStartLoadRequest } from 'react-native-webview/lib/WebViewTyp
 import { router, useFocusEffect } from 'expo-router'
 import { captureRef } from 'react-native-view-shot'
 import * as Clipboard from 'expo-clipboard'
+import AsyncStorage from '@react-native-async-storage/async-storage'
 import b4a from 'b4a'
 
 import AddressBar from '../components/AddressBar'
+import FindBar from '../components/FindBar'
 import HyperView from '../components/HyperView'
 import RecentsSheet from '../components/RecentsSheet'
 import Library, { type DrivePeer } from '../components/Library'
@@ -65,6 +67,11 @@ import { checkForUpdate } from '../lib/updater'
 import { parseColor, tintTheme, PAGE_CANVAS } from '../lib/siteTheme'
 import webViewInsets from '../modules/nomad-webview-insets'
 import webViewWindows from '../modules/nomad-webview-windows'
+import browserIntents, { type SharedText } from '../modules/nomad-browser-intents'
+import { SAVED_TABS_KEY, parseSavedTabs, saveSpaceTabs, saveTab, isBlank, type SavedTab, type SavedTabs } from '../lib/savedTabs'
+import { sharedAddress, isWebLink, isUnusedTab, desktopUserAgent, menuLink } from '../lib/browserIntents'
+import { findJs } from '../lib/findInPage'
+import { showLabel } from '../lib/tooltip'
 import { routeLink, FEED_JS } from '../lib/webLinks'
 import { isWidgetLink, parseWidgetLink, type WidgetLink } from '../lib/widgetLinks'
 import { useSearchWidget } from '../lib/useSearchWidget'
@@ -80,6 +87,8 @@ const THUMB_WIDTH = 360
 const BROWSER_UA = (() => {
   try { return webViewWindows?.browserUserAgent() || undefined } catch { return undefined }
 })()
+// "Desktop site" (the menu): the same Chrome, as a computer's.
+const DESKTOP_UA = desktopUserAgent(BROWSER_UA)
 
 type Kind = 'home' | 'web' | 'hyper'
 
@@ -116,6 +125,13 @@ interface Tab extends TabHistory<Screen> {
   webCanGoBack?: boolean // the WebView on screen has its own history to step back through
   webCanGoForward?: boolean
   themeColor?: string | null // the site's color for the top bar (THEME_COLOR_JS), until it leaves the site
+  // Restored after the app closed, or opened in the background from a link's menu: the entry on
+  // screen loads the first time the tab is shown (wakeTab), so forty restored tabs load one page.
+  deferred?: boolean
+  desktop?: boolean // "Desktop site": the page gets a computer's user agent
+  // Opened for another app (a link, a share, selected text): back from its first page closes the
+  // tab and returns to that app, as in Chrome.
+  fromApp?: boolean
 }
 
 let seq = 0
@@ -139,6 +155,27 @@ function blankTab (): Tab {
     session: 0,
     settled: true,
     pendingStep: false
+  }
+}
+
+// A tab as it was kept (lib/savedTabs.ts), or a page opened in the background: nothing loads until
+// the tab is first shown.
+function restoredTab (saved: SavedTab): Tab {
+  const base = blankTab()
+  const stack: NavEntry[] = saved.stack.map((e) => (e.kind === 'hyper'
+    ? { kind: 'hyper', url: e.url, driveType: e.driveType, detect: false }
+    : e.kind === 'web' ? { kind: 'web', url: e.url } : { kind: 'home' }))
+  const cur = saved.stack[saved.sp]
+  const out: Tab = { ...base, stack, sp: saved.sp, desktop: saved.desktop }
+  if (cur.kind === 'home') return out
+  return {
+    ...out,
+    kind: cur.kind,
+    url: cur.url,
+    input: cur.url,
+    title: saved.title || cur.url,
+    driveType: cur.kind === 'hyper' ? cur.driveType : 'hyperdrive',
+    deferred: true
   }
 }
 
@@ -339,6 +376,30 @@ export default function Browser () {
   }, [cancelFocusAddress])
   const [recentsOpen, setRecentsOpen] = useState(false)
   const [recentsQuery, setRecentsQuery] = useState('')
+  // Find in page (the menu): the bar takes the address bar's place; the page draws the matches and
+  // says how many (lib/findInPage.ts).
+  const [findOpen, setFindOpen] = useState(false)
+  const findOpenRef = useRef(findOpen)
+  findOpenRef.current = findOpen
+  const [findQuery, setFindQuery] = useState('')
+  const [findResult, setFindResult] = useState<{ count: number; index: number } | null>(null)
+  const runFind = useCallback((query: string, step: -1 | 0 | 1) => {
+    webviews.current[activeIdRef.current]?.injectJavaScript(findJs(query, step))
+  }, [])
+  const closeFind = useCallback(() => {
+    if (!findOpenRef.current) return
+    runFind('', 0)
+    setFindOpen(false)
+    setFindQuery('')
+    setFindResult(null)
+  }, [runFind])
+  // Each change to the words searches again, a beat after typing stops.
+  useEffect(() => {
+    if (!findOpen) return
+    if (!findQuery) { runFind('', 0); setFindResult(null); return }
+    const timer = setTimeout(() => runFind(findQuery, 0), 150)
+    return () => clearTimeout(timer)
+  }, [findOpen, findQuery, runFind])
   // Drives registered in the active space's Root Drive (/drives.json) — incl. drives added on other
   // devices. Merged with the locally-known drives for the Library.
   const [registryDrives, setRegistryDrives] = useState<{ key: string; type?: DriveType }[]>([])
@@ -412,7 +473,14 @@ export default function Browser () {
   }, [])
   // A tap on the home screen search widget (lib/widgetLinks.ts), run once the Spaces are loaded.
   const [widgetLink, setWidgetLink] = useState<{ link: WidgetLink } | null>(null)
-  // Invite links from other apps (app.json intentFilters; app/+native-intent.tsx keeps the router out),
+  // Pages other apps hand Nomad (a link, with Nomad as the default browser; text shared to it or
+  // selected in another app), in order. They open once the tabs from last time are back.
+  const [incoming, setIncoming] = useState<string[]>([])
+  const takeText = useCallback((shared: SharedText | null) => {
+    const address = shared ? sharedAddress(shared.text, shared.subject) : null
+    if (address) setIncoming((q) => [...q, address])
+  }, [])
+  // Links from other apps (app.json intentFilters; app/+native-intent.tsx keeps the router out),
   // and the search widget's links, which only it can send.
   useEffect(() => {
     const take = (url: string | null) => {
@@ -422,12 +490,22 @@ export default function Browser () {
         if (link) setWidgetLink({ link })
         return
       }
-      if (routeLink(url).to === 'invite') openInvite(url)
+      const route = routeLink(url)
+      if (route.to === 'invite') openInvite(url)
+      else if (route.to === 'page' && isWebLink(url)) setIncoming((q) => [...q, url])
     }
     Linking.getInitialURL().then(take).catch(() => {})
     const sub = Linking.addEventListener('url', ({ url }) => take(url))
     return () => sub.remove()
   }, [openInvite])
+  // Text shared to Nomad, or selected in another app (modules/nomad-browser-intents): the text it
+  // started with, and any that comes while it runs.
+  useEffect(() => {
+    if (!browserIntents) return
+    try { takeText(browserIntents.takeLaunchText()) } catch {}
+    const sub = browserIntents.addListener('onText', takeText)
+    return () => sub.remove()
+  }, [takeText])
   const readInvite = useCallback(async (link: string): Promise<InvitePreview> => {
     const res = await backend.apps<InvitePreview>('invites', 'read', { link })
     if (!res.ok || !res.value) throw new Error(res.message || 'This invite can’t be read')
@@ -465,6 +543,59 @@ export default function Browser () {
     }
     spacesApi.setActive(id)
   }, [spacesApi])
+
+  // The tabs from last time, in every Space (lib/savedTabs.ts). They come back once the Spaces are
+  // loaded, as tabs that load when first shown. Links from other apps wait for them.
+  const [tabsRestored, setTabsRestored] = useState(false)
+  useEffect(() => {
+    if (!spacesApi.ready || tabsRestored) return
+    let live = true
+    AsyncStorage.getItem(SAVED_TABS_KEY).then((raw) => {
+      if (!live) return
+      const saved = parseSavedTabs(raw)
+      const here = activeSpaceIdRef.current
+      for (const [spaceId, space] of Object.entries(saved)) {
+        const restored = space.tabs.map(restoredTab)
+        const activeTab = restored[space.active] ?? restored[0]
+        if (spaceId !== here) {
+          tabsBySpace.current[spaceId] = { tabs: restored, activeId: activeTab.id }
+          continue
+        }
+        // Over the new tab the app starts with; a tab already in use stays, after them.
+        const now = tabsRef.current.filter((tb) => !isUnusedTab(tb))
+        tabsRef.current = [...restored, ...now]
+        setTabs(tabsRef.current)
+        setActiveId(now.length ? now[now.length - 1].id : activeTab.id)
+      }
+    }).catch(() => {}).finally(() => { if (live) setTabsRestored(true) })
+    return () => { live = false }
+  }, [spacesApi.ready, tabsRestored])
+
+  // Keep every Space's tabs, a moment after they change and when the app goes to the background
+  // (Android may close it from there without a word).
+  const saveTabs = useCallback(() => {
+    const here = activeSpaceIdRef.current
+    const known = new Set(spacesRef.current.map((sp) => sp.id))
+    const out: SavedTabs = {}
+    for (const [spaceId, v] of Object.entries(tabsBySpace.current)) {
+      if (spaceId === here || !known.has(spaceId)) continue
+      const kept = saveSpaceTabs(v.tabs, v.activeId)
+      if (kept.tabs.length) out[spaceId] = kept
+    }
+    const cur = saveSpaceTabs(tabsRef.current, activeIdRef.current)
+    if (cur.tabs.length) out[here] = cur
+    AsyncStorage.setItem(SAVED_TABS_KEY, JSON.stringify(out)).catch(() => {})
+  }, [])
+  useEffect(() => {
+    if (!tabsRestored) return
+    const timer = setTimeout(saveTabs, 800)
+    return () => clearTimeout(timer)
+  }, [tabs, activeId, spacesApi.activeSpaceId, tabsRestored, saveTabs])
+  useEffect(() => {
+    if (!tabsRestored) return
+    const sub = AppState.addEventListener('change', (next) => { if (next === 'background') saveTabs() })
+    return () => sub.remove()
+  }, [tabsRestored, saveTabs])
 
   // Create a space and drop into it with a fresh tab (createSpace activates the new space).
   const onCreateSpace = useCallback(async (opts: { name: string; color: string }) => {
@@ -540,8 +671,10 @@ export default function Browser () {
       if (tab.driveKey && !sameDrive) backend.close(tab.driveType, tab.driveKey)
       setLogs([]) // page-scoped console resets on navigation
       setSource('')
-      // Any navigation (typed URL, a recent site, back/forward, home button) leaves the address bar.
+      // Any navigation (typed URL, a recent site, back/forward, home button) leaves the address bar,
+      // and the find bar.
       leaveAddress()
+      closeFind()
       const fields = fieldsFor(tab, entry, sameDrive)
       const session = newSession()
       setTabs((prev) =>
@@ -551,7 +684,7 @@ export default function Browser () {
       )
       if (entry.kind === 'hyper') backend.open(id, entry.url, entry.driveType, entry.ns, entry.detect ?? true)
     },
-    [backend, leaveAddress]
+    [backend, leaveAddress, closeFind]
   )
 
   // A name the user gave a drive or URL (ADR-0018) goes where it points: typed ("blog" or
@@ -590,8 +723,9 @@ export default function Browser () {
     Keyboard.dismiss()
     setRecentsOpen(true)
   }, [])
-  // A tab close or switch sends no blur, so it leaves the address bar here.
-  useEffect(() => { leaveAddress() }, [activeId, leaveAddress])
+  // A tab close or switch sends no blur, so it leaves the address bar here, and the find bar goes:
+  // its matches were in the page that was on screen.
+  useEffect(() => { leaveAddress(); closeFind() }, [activeId, leaveAddress, closeFind])
   // Going to the background leaves the bar, and drops a focus still waiting to happen.
   useEffect(() => {
     const sub = AppState.addEventListener('change', (next) => {
@@ -627,6 +761,23 @@ export default function Browser () {
   )
 
   const goHome = useCallback((id: string) => navTo(id, { kind: 'home' }, true), [navTo])
+
+  // A tab that hasn't loaded yet (restored, or opened in the background) loads its entry the first
+  // time it is shown. A drive's type and write access come from what this phone knows now.
+  const wakeTab = useCallback((id: string) => {
+    const tab = tabsRef.current.find((tb) => tb.id === id)
+    if (!tab?.deferred) return
+    patch(id, { deferred: false })
+    const entry = tab.stack[tab.sp]
+    if (!entry || entry.kind === 'home') return
+    if (entry.kind === 'hyper') {
+      const known = persist.driveTypeFor(entry.url)
+      navTo(id, { ...entry, driveType: known ?? entry.driveType, ns: persist.driveNsFor(entry.url), detect: !known }, false, tab.sp)
+    } else {
+      navTo(id, entry, false, tab.sp)
+    }
+  }, [patch, navTo, persist])
+  useEffect(() => { if (active.deferred) wakeTab(active.id) }, [active.id, active.deferred, wakeTab])
 
   const reload = useCallback(() => {
     if (active.kind === 'web' || (active.kind === 'hyper' && active.render?.type === 'http')) {
@@ -691,6 +842,10 @@ export default function Browser () {
       else if (msg.type === 'feed' && typeof msg.url === 'string' && /^https?:\/\//.test(msg.url)) {
         const tab = tabsRef.current.find((tb) => tb.id === activeIdRef.current)
         if (tab?.kind === 'web') openFeed(msg.url, true)
+      }
+      // Find in page's answer (lib/findInPage.ts), from the page on screen.
+      else if (msg.type === 'find' && findOpenRef.current) {
+        setFindResult({ count: Number(msg.count) || 0, index: Number(msg.index) || 0 })
       }
       else if (msg.type === 'console') setLogs((prev) => [...prev.slice(-199), { level: msg.level, text: msg.text, ts: Date.now() }])
       else if (msg.type === 'source') setSource(String(msg.html || ''))
@@ -883,8 +1038,35 @@ export default function Browser () {
     setActiveId(tb.id)
   }, [])
 
+  // Tabs just closed, newest last, so the tab grid's Undo can bring them back (as tabs that load
+  // when shown). Each entry is one close: a tab, or every tab Close all closed.
+  const closedTabs = useRef<{ tabs: { tab: SavedTab; at: number }[]; space: string }[]>([])
+  const rememberClosed = (list: { tab: Tab; at: number }[]) => {
+    const kept = list
+      .map(({ tab, at }) => ({ tab: saveTab(tab), at }))
+      .filter((x): x is { tab: SavedTab; at: number } => !!x.tab && !isBlank(x.tab))
+    if (!kept.length) return
+    closedTabs.current = [...closedTabs.current.slice(-9), { tabs: kept, space: activeSpaceIdRef.current }]
+  }
+  const reopenClosed = useCallback((): boolean => {
+    const last = closedTabs.current[closedTabs.current.length - 1]
+    if (!last || last.space !== activeSpaceIdRef.current) return false
+    closedTabs.current = closedTabs.current.slice(0, -1)
+    const back = last.tabs.map(({ tab, at }) => ({ tab: restoredTab(tab), at }))
+    setTabs((prev) => {
+      // Close all left one new tab behind; the closed tabs take its place.
+      let next = prev.length === 1 && isUnusedTab(prev[0]) ? [] : [...prev]
+      for (const { tab, at } of back) next = [...next.slice(0, at), tab, ...next.slice(at)]
+      return next
+    })
+    setActiveId(back[back.length - 1].tab.id)
+    return true
+  }, [])
+
   const closeTab = useCallback(
     (id: string) => {
+      const at = tabsRef.current.findIndex((tb) => tb.id === id)
+      if (at !== -1) rememberClosed([{ tab: tabsRef.current[at], at }])
       setTabs((prev) => {
         const closing = prev.find((tb) => tb.id === id)
         if (closing?.driveKey) backend.close(closing.driveType, closing.driveKey)
@@ -895,7 +1077,9 @@ export default function Browser () {
           setActiveId(fresh.id)
           return [fresh]
         }
-        if (id === activeIdRef.current) setActiveId(next[next.length - 1].id)
+        // Closing the tab on screen shows the one before it, as in Chrome.
+        const at = prev.findIndex((tb) => tb.id === id)
+        if (id === activeIdRef.current) setActiveId(next[Math.max(0, at - 1)].id)
         return next
       })
       dropThumbs([id])
@@ -906,6 +1090,7 @@ export default function Browser () {
   // Close every tab in the active space and start over with one new tab.
   const closeAllTabs = useCallback(() => {
     const closing = tabsRef.current
+    rememberClosed(closing.map((tab, at) => ({ tab, at })))
     for (const tb of closing) {
       if (tb.driveKey) backend.close(tb.driveType, tb.driveKey)
       delete webviews.current[tb.id]
@@ -965,6 +1150,75 @@ export default function Browser () {
     setActiveId(tb.id)
     navigate(tb.id, url)
   }, [navigate])
+
+  // "Open in new tab" from a link's menu: the tab goes next to this one and loads when first shown;
+  // this page stays on screen, as in Chrome.
+  const openInBackground = useCallback((url: string, title?: string) => {
+    const r = resolveAddress(url)
+    const tb = restoredTab({
+      title: title || url,
+      stack: [r.kind === 'hyper' ? { kind: 'hyper', url: r.url, driveType: persist.driveTypeFor(r.url) ?? 'hyperdrive' } : { kind: 'web', url: r.url }],
+      sp: 0
+    })
+    setTabs((prev) => {
+      const at = prev.findIndex((x) => x.id === activeIdRef.current)
+      return at === -1 ? [...prev, tb] : [...prev.slice(0, at + 1), tb, ...prev.slice(at + 1)]
+    })
+    showLabel('Opened in a new tab')
+  }, [persist])
+
+  // A page another app handed Nomad opens in a new tab in the active Space (or in a new tab nobody
+  // has used yet), over whatever was open, as in Chrome. Back from its first page returns to that app.
+  const openIncoming = useCallback((address: string) => {
+    setScreens([])
+    setMenuOpen(false)
+    setRecentsOpen(false)
+    setNameSheetOpen(false)
+    setSpacesOpen(false)
+    setAiOpen(false)
+    setLinkMenu(null)
+    closeFind()
+    const cur = tabsRef.current.find((tb) => tb.id === activeIdRef.current)
+    let id = cur && isUnusedTab(cur) && !cur.deferred ? cur.id : ''
+    if (!id) {
+      const tb = blankTab()
+      tabsRef.current = [...tabsRef.current, tb]
+      setTabs((prev) => [...prev, tb])
+      setActiveId(tb.id)
+      id = tb.id
+    }
+    patch(id, { fromApp: true })
+    navigate(id, address)
+  }, [navigate, patch, closeFind])
+  useEffect(() => {
+    if (!tabsRestored || !incoming.length) return
+    const [next, ...rest] = incoming
+    setIncoming(rest)
+    openIncoming(next)
+  }, [incoming, tabsRestored, openIncoming])
+
+  // Touch and hold on a link or an image in the tab (modules/nomad-webview-windows): Chrome's link
+  // menu. A drive page's links are shown as hyper:// addresses (lib/browserIntents.ts menuLink).
+  const [linkMenu, setLinkMenu] = useState<{ url: string | null; title: string; image: string | null } | null>(null)
+  useEffect(() => {
+    if (!webViewWindows) return
+    const sub = webViewWindows.addListener('onLinkMenu', (e) => {
+      const tab = tabsRef.current.find((tb) => tb.id === activeIdRef.current)
+      const drive = tab?.kind === 'hyper' && tab.render?.type === 'http' ? { port: tab.render.port, keyHex: tab.render.keyHex } : null
+      const url = menuLink(e.url, drive)
+      const image = e.image && e.image !== 'data:' ? menuLink(e.image, drive) : null
+      if (!url && !image) return
+      Keyboard.dismiss()
+      setLinkMenu({ url, title: (e.title || '').trim(), image })
+    })
+    return () => sub.remove()
+  }, [])
+  const shareUrl = useCallback((url: string, title?: string) => {
+    Share.share({ message: url, title: title || undefined }).catch(() => {})
+  }, [])
+  const copyText = useCallback((text: string, said: string) => {
+    Clipboard.setStringAsync(text).then(() => showLabel(said)).catch(() => {})
+  }, [])
 
   // A link in the AI's answer (lib/itemLinks.ts). A Note, a Job, Reader, Assets or My Library opens its
   // screen over the AI panel, so back comes to the chat again. A page opens in a new tab, and the
@@ -1084,6 +1338,7 @@ export default function Browser () {
       // A new tab from the grid comes back ready to type into, as in Chrome.
       open: () => { openTab(); focusAddressOnReturn.current = true },
       closeAll: closeAllTabs,
+      reopen: reopenClosed,
       openUrl: openInNewTab,
       deviceTabs: async () => {
         const res = await backend.apps<DeviceTabsList>('tabs', 'list', { space: spacesApi.activeSpace.rootDriveKey })
@@ -1091,7 +1346,7 @@ export default function Browser () {
       }
     })
     return () => setTabActions(null)
-  }, [closeTab, openTab, closeAllTabs, openInNewTab, backend, spacesApi.activeSpace.rootDriveKey])
+  }, [closeTab, openTab, closeAllTabs, reopenClosed, openInNewTab, backend, spacesApi.activeSpace.rootDriveKey])
 
   // Touch and hold on the tab count: a new tab, ready to type an address in.
   const openTabAndType = useCallback(() => {
@@ -1104,7 +1359,8 @@ export default function Browser () {
   // opens the Space switcher; its robot, the AI. Whatever was open over the browser closes first.
   const [widgetTyping, setWidgetTyping] = useState(0)
   useEffect(() => {
-    if (!widgetLink || !spacesApi.ready) return
+    // After the tabs from last time are back, so the new tab below isn't replaced by them.
+    if (!widgetLink || !spacesApi.ready || !tabsRestored) return
     const { link } = widgetLink
     setWidgetLink(null)
     setScreens([])
@@ -1128,12 +1384,12 @@ export default function Browser () {
     if (link.space && spacesApi.spaces.some((sp) => sp.id === link.space)) switchSpace(link.space)
     // After the switch renders, so the tab check below sees that Space's tabs.
     setWidgetTyping((n) => n + 1)
-  }, [widgetLink, spacesApi, switchSpace, leaveAddress])
+  }, [widgetLink, spacesApi, switchSpace, leaveAddress, tabsRestored])
   useEffect(() => {
     if (!widgetTyping) return
     // A new tab nobody has used yet is reused, so each tap on the widget doesn't add another.
     const cur = tabsRef.current.find((tb) => tb.id === activeIdRef.current)
-    if (!cur || cur.kind !== 'home' || cur.stack.length > 1) openTab()
+    if (!cur || !isUnusedTab(cur) || cur.deferred) openTab()
     // The link can arrive just before the app comes to the front; the keyboard opens only once it has.
     if (AppState.currentState === 'active') {
       focusAddressSoon(300)
@@ -1206,15 +1462,21 @@ export default function Browser () {
     useCallback(() => {
       if (Platform.OS !== 'android') return
       const sub = BackHandler.addEventListener('hardwareBackPress', () => {
-        switch (backAction({ aiOpen, aiChatsOpen, editingAddress: urlFocusedRef.current })) {
+        switch (backAction({ aiOpen, aiChatsOpen, finding: findOpenRef.current, editingAddress: urlFocusedRef.current })) {
           case 'closeAiChats': setAiChatsOpen(false); return true
           case 'closeAi': closeAi(); return true
+          case 'closeFind': closeFind(); return true
           case 'leaveAddress': leaveAddress(); return true
-          default: return goBackActive()
         }
+        if (goBackActive()) return true
+        // A tab another app opened, back at its first page: it closes, and Android goes back to
+        // that app (false lets the system take the press), as in Chrome.
+        const cur = tabsRef.current.find((tb) => tb.id === activeIdRef.current)
+        if (cur?.fromApp) closeTab(cur.id)
+        return false
       })
       return () => sub.remove()
-    }, [goBackActive, aiOpen, aiChatsOpen, leaveAddress, closeAi])
+    }, [goBackActive, aiOpen, aiChatsOpen, leaveAddress, closeAi, closeFind, closeTab])
   )
 
   // --- render ------------------------------------------------------------
@@ -1222,6 +1484,24 @@ export default function Browser () {
   const canForward = active.sp < active.stack.length - 1
   const bookmarked = persist.isBookmarked(active.url)
   const onHome = active.kind === 'home'
+  // Find in page needs the page's WebView: a web page, or a drive's page or HTML file.
+  const canFind = active.kind === 'web' || (active.kind === 'hyper' && (active.render?.type === 'http' || active.render?.type === 'html'))
+  // "Desktop site" reloads the page with a computer's user agent, from a fresh load of its entry.
+  const toggleDesktop = useCallback(() => {
+    const tab = tabsRef.current.find((tb) => tb.id === activeIdRef.current)
+    if (!tab || tab.kind !== 'web') return
+    patch(tab.id, { desktop: !tab.desktop })
+    navTo(tab.id, tab.stack[tab.sp], false, tab.sp)
+  }, [patch, navTo])
+  // A swipe along the address bar: the tab beside this one, in the grid's order.
+  const switchTabBy = useCallback((dir: 1 | -1): boolean => {
+    const list = tabsRef.current
+    const at = list.findIndex((tb) => tb.id === activeIdRef.current)
+    const next = list[at + dir]
+    if (at === -1 || !next) return false
+    setActiveId(next.id)
+    return true
+  }, [])
   // The site's color for the top bar (and the status bar behind it); the app's own on a new tab.
   const barTint = active.kind === 'home' ? undefined : active.themeColor ?? undefined
   const barTheme = useMemo(() => tintTheme(t, barTint), [t, barTint])
@@ -1324,6 +1604,17 @@ export default function Browser () {
         of the screen as in Chrome; the bottom edge keeps pages clear of the navigation bar. */}
     <SafeAreaView style={s.root} edges={['bottom']}>
       <StatusBar barStyle={barTheme.scheme === 'dark' ? 'light-content' : 'dark-content'} backgroundColor={barTheme.bg} />
+      {findOpen ? (
+        <FindBar
+          query={findQuery}
+          onChangeText={setFindQuery}
+          result={findResult}
+          onNext={() => runFind(findQuery, 1)}
+          onPrev={() => runFind(findQuery, -1)}
+          onClose={closeFind}
+          topInset={insets.top}
+        />
+      ) : (
       <AddressBar
         value={active.input}
         onChangeText={(text) => patch(active.id, { input: text })}
@@ -1351,7 +1642,9 @@ export default function Browser () {
         onTabs={openTabGrid}
         onNewTab={openTabAndType}
         onMenu={() => setMenuOpen(true)}
+        onSwipeTab={switchTabBy}
       />
+      )}
 
       {/* Only the active tab is mounted: keeping inactive panes in an absolute
           stack let Android WebViews (which ignore zIndex) paint over the active
@@ -1427,6 +1720,11 @@ export default function Browser () {
         ]}
         groups={[
           [
+            { label: 'Share…', icon: 'share-alt', hidden: onHome, disabled: !active.url, onPress: () => shareUrl(active.url, active.title) },
+            { label: 'Find in page', icon: 'search', hidden: !canFind, onPress: () => { leaveAddress(); setFindResult(null); setFindOpen(true) } },
+            { label: 'Desktop site', icon: 'desktop', hidden: active.kind !== 'web', active: !!active.desktop, onPress: toggleDesktop }
+          ],
+          [
             persist.isPinned(active.url)
               ? { label: 'Remove from home shortcuts', icon: 'thumbtack', active: true, hidden: onHome, onPress: () => persist.setPinned(active.url, '', false) }
               : { label: 'Add to home shortcuts', icon: 'thumbtack', hidden: onHome, disabled: !active.url, onPress: () => persist.setPinned(active.url, active.title, true) }
@@ -1453,6 +1751,27 @@ export default function Browser () {
             { label: 'Settings', icon: 'cog', onPress: () => openScreen({ name: 'settings' }) }
           ]
         ]}
+      />
+
+      {/* Touch and hold on a link or an image in the page, as in Chrome. */}
+      <ActionSheet
+        visible={!!linkMenu}
+        onClose={() => setLinkMenu(null)}
+        title={linkMenu ? (linkMenu.url ? linkMenu.title || linkMenu.url : 'Image') : undefined}
+        subtitle={linkMenu ? (linkMenu.url && linkMenu.title ? linkMenu.url : linkMenu.url ? undefined : linkMenu.image ?? undefined) : undefined}
+        groups={linkMenu ? [
+          [
+            { label: 'Open in new tab', icon: 'external-link-alt', hidden: !linkMenu.url, onPress: () => linkMenu.url && openInBackground(linkMenu.url, linkMenu.title) },
+            { label: 'Copy link address', icon: 'link', hidden: !linkMenu.url, onPress: () => linkMenu.url && copyText(linkMenu.url, 'Link copied') },
+            { label: 'Copy link text', icon: 'copy', regular: true, hidden: !linkMenu.url || !linkMenu.title, onPress: () => copyText(linkMenu.title, 'Text copied') },
+            { label: 'Share link…', icon: 'share-alt', hidden: !linkMenu.url, onPress: () => linkMenu.url && shareUrl(linkMenu.url, linkMenu.title) }
+          ],
+          [
+            { label: 'Open image in new tab', icon: 'image', regular: true, hidden: !linkMenu.image, onPress: () => linkMenu.image && openInBackground(linkMenu.image) },
+            { label: 'Copy image address', icon: 'link', hidden: !linkMenu.image, onPress: () => linkMenu.image && copyText(linkMenu.image, 'Image address copied') },
+            { label: 'Share image link…', icon: 'share-alt', hidden: !linkMenu.image, onPress: () => linkMenu.image && shareUrl(linkMenu.image) }
+          ]
+        ] : []}
       />
 
       <RecentsSheet
@@ -1761,6 +2080,8 @@ function TabPane ({
       />
     )
   }
+  // A restored tab about to load (wakeTab runs right after this render).
+  if (tab.deferred) return <View style={{ flex: 1, backgroundColor: PAGE_CANVAS }} />
   if (tab.kind === 'hyper') {
     const render = tab.render ?? { type: 'loading', status: 'Connecting…', peers: 0 }
     return <HyperView render={render} onNavigate={onNavigate} onMessage={onMessage} registerWebView={registerWebView} onHyperNav={onHyperNav} />
@@ -1776,7 +2097,7 @@ function TabPane ({
       // Every link and redirect is checked here (lib/webLinks.ts), so the whitelist lets all through.
       originWhitelist={['*']}
       onShouldStartLoadWithRequest={onWebRequest}
-      userAgent={BROWSER_UA}
+      userAgent={tab.desktop ? DESKTOP_UA : BROWSER_UA}
       onMessage={(e) => onMessage(e.nativeEvent.data)}
       injectedJavaScriptBeforeContentLoaded={CONSOLE_SHIM}
       injectedJavaScript={FEED_JS + FAVICON_JS + THEME_COLOR_JS}

@@ -32,6 +32,21 @@ export default function TabGrid () {
   const { tabs, activeId, spaceName, spaceColor } = useTabSnapshot()
   const scrollRef = useRef<ScrollView>(null)
   const scrolled = useRef(false)
+  // "Closed …  Undo" along the bottom for a few seconds after a close, as in Chrome.
+  const [undo, setUndo] = useState<string | null>(null)
+  const undoTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const offerUndo = (what: string) => {
+    if (undoTimer.current) clearTimeout(undoTimer.current)
+    setUndo(what)
+    undoTimer.current = setTimeout(() => setUndo(null), 5000)
+  }
+  useEffect(() => () => { if (undoTimer.current) clearTimeout(undoTimer.current) }, [])
+  const undoClose = () => {
+    if (undoTimer.current) clearTimeout(undoTimer.current)
+    setUndo(null)
+    LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut)
+    tabActions()?.reopen()
+  }
 
   if (!tabs.length || !tabActions()) return <Redirect href='/' />
 
@@ -41,13 +56,16 @@ export default function TabGrid () {
   const select = (id: string) => { tabActions()?.select(id); leave() }
   const openNew = () => { tabActions()?.open(); leave() }
   const close = (id: string) => {
+    const tab = tabs.find((tb) => tb.id === id)
     LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut)
     tabActions()?.close(id)
+    // A new tab nobody used isn't worth bringing back.
+    if (tab && tab.kind !== 'home') offerUndo(`Closed ${tab.title || 'tab'}`)
   }
   const closeAll = () => {
     Alert.alert('Close all tabs?', `This closes ${count} in ${spaceName || 'this space'}.`, [
       { text: 'Cancel', style: 'cancel' },
-      { text: 'Close all', style: 'destructive', onPress: () => { tabActions()?.closeAll(); leave() } }
+      { text: 'Close all', style: 'destructive', onPress: () => { tabActions()?.closeAll(); offerUndo(`Closed ${count}`) } }
     ])
   }
 
@@ -79,6 +97,15 @@ export default function TabGrid () {
         ))}
         <OtherDevices onOpen={(url) => { tabActions()?.openUrl(url); leave() }} />
       </ScrollView>
+
+      {undo ? (
+        <View style={s.snackbar} accessibilityLiveRegion='polite'>
+          <Text style={s.snackText} numberOfLines={1}>{undo}</Text>
+          <TouchableOpacity onPress={undoClose} hitSlop={8} accessibilityRole='button' accessibilityLabel='Undo: reopen what was closed'>
+            <Text style={s.snackAction}>Undo</Text>
+          </TouchableOpacity>
+        </View>
+      ) : null}
 
       <View style={s.bottomBar}>
         <TouchableOpacity style={s.barSide} onPress={closeAll} hitSlop={8}>
@@ -275,6 +302,22 @@ function makeStyles (t: Theme) {
       borderTopColor: t.border,
       backgroundColor: t.bg
     },
+    snackbar: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 12,
+      marginHorizontal: GAP,
+      marginBottom: GAP,
+      paddingLeft: 16,
+      paddingRight: 8,
+      minHeight: 48,
+      borderRadius: radius.md,
+      // Inverse colors, like Android's snackbars: dark on a light screen, light on a dark one.
+      backgroundColor: t.text,
+      elevation: 4
+    },
+    snackText: { flex: 1, color: t.bg, fontSize: 14 },
+    snackAction: { color: t.bg, fontSize: 14, fontWeight: '700', textTransform: 'uppercase', paddingHorizontal: 8, paddingVertical: 10 },
     barSide: { flex: 1 },
     barRight: { alignItems: 'flex-end' },
     barText: { color: t.accent, fontSize: 16, paddingVertical: 12 },

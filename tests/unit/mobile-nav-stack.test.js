@@ -161,6 +161,12 @@ describe("Android's back on the browser screen", () => {
     expect(backAction({ aiOpen: false, aiChatsOpen: true, editingAddress: false })).toBe('history')
   })
 
+  it('closes the find-in-page bar before the address bar or the tab, after the AI panel', () => {
+    expect(backAction({ aiOpen: false, finding: true, editingAddress: true })).toBe('closeFind')
+    expect(backAction({ aiOpen: false, finding: true, editingAddress: false })).toBe('closeFind')
+    expect(backAction({ aiOpen: true, finding: true, editingAddress: false })).toBe('closeAi')
+  })
+
   it('leaves an address bar left editing with no keyboard, instead of stepping the tab', () => {
     expect(backAction({ aiOpen: false, editingAddress: true })).toBe('leaveAddress')
   })

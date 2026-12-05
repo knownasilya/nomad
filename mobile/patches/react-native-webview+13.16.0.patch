@@ -15,10 +15,10 @@ index 07f73fd..2f215c9 100644
  
 diff --git a/node_modules/react-native-webview/android/src/main/java/com/reactnativecommunity/webview/RNCWebViewHooks.java b/node_modules/react-native-webview/android/src/main/java/com/reactnativecommunity/webview/RNCWebViewHooks.java
 new file mode 100644
-index 0000000..676595f
+index 0000000..fd5ccb2
 --- /dev/null
 +++ b/node_modules/react-native-webview/android/src/main/java/com/reactnativecommunity/webview/RNCWebViewHooks.java
-@@ -0,0 +1,23 @@
+@@ -0,0 +1,26 @@
 +package com.reactnativecommunity.webview;
 +
 +import android.os.Message;
@@ -36,6 +36,9 @@ index 0000000..676595f
 +
 +        /** Return true when the hook handled the download, so it isn't saved to Downloads. */
 +        boolean onDownloadStart(WebView view, String url, String userAgent, String contentDisposition, String mimetype, long contentLength);
++
++        /** Return true when the hook showed its own menu for a long press (on a link or an image). */
++        boolean onLongClick(WebView view);
 +    }
 +
 +    public static volatile Hooks hooks = null;
@@ -43,7 +46,7 @@ index 0000000..676595f
 +    private RNCWebViewHooks() {}
 +}
 diff --git a/node_modules/react-native-webview/android/src/main/java/com/reactnativecommunity/webview/RNCWebViewManagerImpl.kt b/node_modules/react-native-webview/android/src/main/java/com/reactnativecommunity/webview/RNCWebViewManagerImpl.kt
-index f83033b..3ba4b06 100644
+index f83033b..4f98096 100644
 --- a/node_modules/react-native-webview/android/src/main/java/com/reactnativecommunity/webview/RNCWebViewManagerImpl.kt
 +++ b/node_modules/react-native-webview/android/src/main/java/com/reactnativecommunity/webview/RNCWebViewManagerImpl.kt
 @@ -82,6 +82,11 @@ class RNCWebViewManagerImpl(private val newArch: Boolean = false) {
@@ -58,9 +61,13 @@ index f83033b..3ba4b06 100644
  
          // Fixes broken full-screen modals/galleries due to body height being 0.
          webView.layoutParams = ViewGroup.LayoutParams(
-@@ -92,6 +97,7 @@ class RNCWebViewManagerImpl(private val newArch: Boolean = false) {
+@@ -91,7 +96,11 @@ class RNCWebViewManagerImpl(private val newArch: Boolean = false) {
+         if (ReactBuildConfig.DEBUG) {
              WebView.setWebContentsDebuggingEnabled(true)
          }
++        // Nomad: touch and hold on a link or an image opens the app's own menu (Open in new tab, Copy
++        // link, Share). Anything else (text) keeps the WebView's own long press, which selects it.
++        webView.setOnLongClickListener { RNCWebViewHooks.hooks?.onLongClick(webView) == true }
          webView.setDownloadListener(DownloadListener { url, userAgent, contentDisposition, mimetype, contentLength ->
 +            if (RNCWebViewHooks.hooks?.onDownloadStart(webView, url, userAgent, contentDisposition, mimetype, contentLength) == true) return@DownloadListener
              val module = webView.reactApplicationContext.getNativeModule(RNCWebViewModule::class.java) ?: return@DownloadListener
