@@ -1095,8 +1095,12 @@ The phone's navigation is a stack (`mobile/lib/navStack.ts`, tests in `tests/uni
   `followWebView`). A page that rewrites its address (replaceState, location.replace) changes its
   entry instead of adding one, and back lands wherever the WebView went. A web tab's WebView
   `source` is `tab.src`, the address the app loaded, never the page's current address: following
-  that reloads the page and adds entries back walks into. Only the tab on screen has a WebView, so a
-  web tab you leave (another tab, another Space) turns `deferred` and loads its current entry when
+  that reloads the page and adds entries back walks into. The tab on screen and the ones shown just
+  before it keep their WebViews (`pagesToKeep` in `lib/keptPages.ts`, `KEEP_PAGES`), so switching
+  back doesn't reload: a pane not on screen sits clipped beside the content area, see-through and
+  untouchable (Android WebViews ignore zIndex, so it can't sit on top). Its page's messages go to its
+  own tab, and it can't open apps or sheets. A web tab whose WebView goes (pushed out of the kept
+  set, its Space left, or its renderer ended) turns `deferred` and loads its current entry when
   shown again (`wakeTab`). `pageLoaded` returns only history fields; `settlePage` spreads the page's
   own fields (address, title) after it.
 - Back from a tab's first page: a tab opened from a link in another tab (`openerId`) closes and
