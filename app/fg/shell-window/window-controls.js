@@ -2,7 +2,7 @@ import { LitElement, html, css } from 'lit';
 import * as bg from './bg-process-rpc';
 
 // Minimize / maximize / close buttons for platforms without native window chrome.
-// The shell window is created with titleBarStyle:'hidden' (bg/ui/windows.js): macOS keeps
+// The shell window is created with titleBarStyle:'hidden' (bg/ui/windows.ts): macOS keeps
 // its native traffic lights, but Windows and Linux end up with NO window buttons — modern
 // Electron honors the hidden title bar on Linux too, which is what removed the native
 // frame there. This element supplies the buttons, fixed over the top-right of the tab

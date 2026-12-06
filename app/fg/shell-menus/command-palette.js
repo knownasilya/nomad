@@ -1,4 +1,4 @@
-// The command palette (Cmd/Ctrl+K, window-menu.js `commandPalette`): type to open an address,
+// The command palette (Cmd/Ctrl+K, window-menu.ts `commandPalette`): type to open an address,
 // switch to an open tab, reopen a recent page or open one of Nomad's own pages, all from the
 // window's current Space. The rows are app/lib/command-palette.ts; the data comes from
 // bg/ui/subwindows/shell-menus.js (`getPalette`, `searchPaletteHistory`).

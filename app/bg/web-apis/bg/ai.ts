@@ -462,7 +462,7 @@ function initAwake() {
     logger: logLib.get().child({ category: 'ai', subcategory: 'awake' }),
   });
   awake.setup();
-  setCurrentAwake(awake); // lets bg/browser.js read status without an import cycle
+  setCurrentAwake(awake); // lets bg/browser.ts read status without an import cycle
   aiBridge.setAwake(awake);
   settingsDb.on('set:ai_share_provider', () => syncAwakeHold());
   settingsDb.on('set:ai_keep_awake', () => syncAwakeHold());
@@ -1351,7 +1351,7 @@ async function executeToolInner(name, args, sender, opts: any = {}) {
   // Names resolve in the Space of the user's tab, or the Space another Device sent.
   const nameSpace = isSpaceKey(space) ? space : await vaultApps.spaceKey(ctx).catch(() => null);
   // The drive a drive tool works on: `drive` (one of the user's names, hyper://<name>/, or a
-  // hyper:// URL; hyper/names.js), else the turn's own Drive, or the drive in the user's current
+  // hyper:// URL; hyper/names.ts), else the turn's own Drive, or the drive in the user's current
   // tab. `url` names the drive the write permission is asked for. Only a personal turn
   // (catalog.personal) may name another Drive; a page's own nomad.ai.chat() stays on its Drive.
   const driveFor = (drive, write = false) => {

@@ -1,4 +1,3 @@
-// @ts-nocheck
 import { app, BrowserWindow, ipcMain, webContents, dialog, nativeTheme } from 'electron';
 import { defaultBrowsingSessionState, defaultWindowState } from './default-state';
 import SessionWatcher, { getLastRecordedPositioning } from './session-watcher';
@@ -135,7 +134,7 @@ export async function setup() {
 
   app.on('web-contents-created', async (e, wc) => {
     // await setup
-    await new Promise((resolve) => wc.once('did-start-loading', resolve));
+    await new Promise<void>((resolve) => wc.once('did-start-loading', () => resolve()));
 
     // handle shell-window webcontents
     const window = BrowserWindow.fromWebContents(wc);
@@ -169,12 +168,16 @@ export async function setup() {
         wc.devToolsWebContents.executeJavaScript(
           'InspectorFrontendHost.openInNewTab = (url) => window.open(url); undefined'
         );
-        wc.devToolsWebContents.on('new-window', (e, url) => {
-          if (url.startsWith('chrome-devtools://')) return; // ignore
+        // Electron dropped the 'new-window' event; a link opened from devtools goes to a new tab.
+        wc.devToolsWebContents.setWindowOpenHandler(({ url }) => {
+          if (url.startsWith('chrome-devtools://') || url.startsWith('devtools://')) {
+            return { action: 'allow' };
+          }
           tabManager.create(parentWindow, url, {
             setActive: true,
             adjacentActive: true,
           });
+          return { action: 'deny' };
         });
       }
     });
@@ -207,7 +210,7 @@ export async function setup() {
     // restore old window(s)
     restoreBrowsingSession(previousSessionState);
   } else {
-    let opts = {};
+    let opts: ShellWindowState = {};
     const pos = prevWindows[0] || prevClosed[0];
     if (pos) {
       // use the last session's window position
@@ -226,7 +229,19 @@ export async function setup() {
   }
 }
 
-export function createShellWindow(windowState, createOpts = { dontInitPages: false }) {
+export interface ShellWindowState {
+  x?: number;
+  y?: number;
+  width?: number;
+  height?: number;
+  pages?: string[];
+  [key: string]: any;
+}
+
+export function createShellWindow(
+  windowState?: ShellWindowState,
+  createOpts: { dontInitPages?: boolean } = { dontInitPages: false }
+): BrowserWindow | undefined {
   if (!sessionWatcher) {
     logger.error('Attempted to create a shell window prior to setup', {
       stack: new Error().stack,
@@ -238,7 +253,7 @@ export function createShellWindow(windowState, createOpts = { dontInitPages: fal
     Object.assign({}, defaultWindowState(), lastWindowPositioning(), windowState)
   );
   var { x, y, width, height, minWidth, minHeight } = state;
-  var frameSettings = {
+  var frameSettings: Electron.BrowserWindowConstructorOptions = {
     titleBarStyle: 'hidden',
     trafficLightPosition: { x: 12, y: 11 },
     frame: IS_LINUX || IS_WIN,
@@ -267,7 +282,6 @@ export function createShellWindow(windowState, createOpts = { dontInitPages: fal
           webSecurity: false, // disable same-origin-policy in the shell window, webviews have it restored
           // enableRemoteModule: false, TODO would prefer this were true, but shell window needs this to get the webviews' webContents IDs -prf
           allowRunningInsecureContent: false,
-          nativeWindowOpen: true,
         },
         icon: ICON_PATH,
         show: false, // will show when ready
@@ -370,8 +384,6 @@ export function createShellWindow(windowState, createOpts = { dontInitPages: fal
   }
 
   // register event handlers
-  win.on('browser-backward', onGoBack);
-  win.on('browser-forward', onGoForward);
   // win.on('scroll-touch-begin', sendScrollTouchBegin) // TODO readd?
   // win.on('scroll-touch-end', sendToWebContents('scroll-touch-end')) // TODO readd?
   win.on('focus', (e) => {
@@ -390,7 +402,7 @@ export function createShellWindow(windowState, createOpts = { dontInitPages: fal
   win.on('app-command', (e, cmd) => {
     onAppCommand(win, e, cmd);
   });
-  win.on('enter-full-screen', (e) => {
+  win.on('enter-full-screen', () => {
     // update UI
     tabManager.emitReplaceState(win);
 
@@ -398,7 +410,7 @@ export function createShellWindow(windowState, createOpts = { dontInitPages: fal
     // registerGlobalKeybinding(win, 'Esc', onEscape(win))
     // sendToWebContents('enter-full-screen')(e)
   });
-  win.on('leave-full-screen', (e) => {
+  win.on('leave-full-screen', () => {
     // update UI
     tabManager.emitReplaceState(win);
 

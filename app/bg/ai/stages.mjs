@@ -41,7 +41,7 @@ export function tabSnapshot(tab) {
 }
 
 // The drive a drive tool works on. `drive` is the model's argument, and `resolve` turns a name or a
-// URL into a hyper:// URL (hyper/names.js). `own` is the drive a call uses without `drive`: a page's
+// URL into a hyper:// URL (hyper/names.ts). `own` is the drive a call uses without `drive`: a page's
 // own Drive, or the drive in the user's current tab. With a tab (the user's own assistant), a write
 // must name its drive, so a tab switch in the middle of a turn can't move the write. `current` says
 // whether the drive is `own`.

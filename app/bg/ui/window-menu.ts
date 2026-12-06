@@ -1,4 +1,3 @@
-// @ts-nocheck
 import { app, BrowserWindow, dialog, Menu } from 'electron';
 import {
   createShellWindow,
@@ -30,7 +29,26 @@ import { clipboard } from 'electron';
 // globals
 // =
 
-var currentMenuTemplate;
+// Electron's menu item, plus `reserved` (keybindings.js keeps the shortcut from the page) and the
+// role and selector names as this file spells them.
+type MenuItem = Omit<Electron.MenuItemConstructorOptions, 'role' | 'type' | 'submenu'> & {
+  role?: string;
+  type?: string;
+  reserved?: boolean;
+  selector?: string;
+  submenu?: MenuItem[];
+};
+interface TopMenu {
+  label: string;
+  role?: string;
+  submenu: MenuItem[];
+}
+interface BuildMenuOpts {
+  noWindows?: boolean;
+  win?: BrowserWindow;
+}
+
+var currentMenuTemplate: TopMenu[] | undefined;
 
 // exported APIs
 // =
@@ -67,7 +85,7 @@ export function setup() {
   });
 }
 
-export function onSetCurrentLocation(win) {
+export function onSetCurrentLocation(win: BrowserWindow | undefined) {
   // check if this is the currently focused window
   if (win !== BrowserWindow.getFocusedWindow()) {
     return;
@@ -75,9 +93,11 @@ export function onSetCurrentLocation(win) {
   setApplicationMenu();
 }
 
-export function setApplicationMenu(opts = {}) {
+export function setApplicationMenu(opts: BuildMenuOpts = {}) {
   currentMenuTemplate = buildWindowMenu(opts);
-  Menu.setApplicationMenu(Menu.buildFromTemplate(currentMenuTemplate));
+  Menu.setApplicationMenu(
+    Menu.buildFromTemplate(currentMenuTemplate as Electron.MenuItemConstructorOptions[])
+  );
 }
 
 // Window → Spaces: one item per Space, the first nine with Ctrl+1–9 on macOS (Arc's keys; Cmd+1–9
@@ -100,7 +120,7 @@ function spaceShortcuts(win) {
   }));
 }
 
-export function buildWindowMenu(opts = {}) {
+export function buildWindowMenu(opts: BuildMenuOpts = {}): TopMenu[] {
   var win = opts.noWindows ? undefined : opts.win ? opts.win : getActiveWindow();
   if (win && win.isDestroyed()) win = undefined;
   const noWindows = !win;
@@ -110,7 +130,7 @@ export function buildWindowMenu(opts = {}) {
   const driveInfo = isDriveSite ? tab.driveInfo : undefined;
   const isWritable = driveInfo && driveInfo.writable;
 
-  var darwinMenu = {
+  var darwinMenu: TopMenu = {
     label: 'Nomad',
     submenu: [
       {
@@ -147,7 +167,7 @@ export function buildWindowMenu(opts = {}) {
     ],
   };
 
-  var fileMenu = {
+  var fileMenu: TopMenu = {
     label: 'File',
     submenu: [
       {
@@ -289,7 +309,7 @@ export function buildWindowMenu(opts = {}) {
     ],
   };
 
-  var editMenu = {
+  var editMenu: TopMenu = {
     label: 'Edit',
     submenu: [
       {
@@ -383,7 +403,7 @@ export function buildWindowMenu(opts = {}) {
     ],
   };
 
-  var viewMenu = {
+  var viewMenu: TopMenu = {
     label: 'View',
     submenu: [
       {
@@ -561,7 +581,7 @@ export function buildWindowMenu(opts = {}) {
     ],
   };
 
-  var driveMenu = {
+  var driveMenu: TopMenu = {
     label: 'Drive',
     submenu: [
       {
@@ -706,7 +726,7 @@ export function buildWindowMenu(opts = {}) {
     showHistoryAccelerator = 'Cmd+Y';
   }
 
-  var historyMenu = {
+  var historyMenu: TopMenu = {
     label: 'History',
     role: 'history',
     submenu: [
@@ -750,7 +770,7 @@ export function buildWindowMenu(opts = {}) {
     ],
   };
 
-  var developerMenu = {
+  var developerMenu: TopMenu = {
     label: 'Developer',
     submenu: [
       {
@@ -834,7 +854,7 @@ export function buildWindowMenu(opts = {}) {
       }
     },
   });
-  var windowMenu = {
+  var windowMenu: TopMenu = {
     label: 'Window',
     role: 'window',
     submenu: [
@@ -974,7 +994,7 @@ export function buildWindowMenu(opts = {}) {
     });
   }
 
-  var helpMenu = {
+  var helpMenu: TopMenu = {
     label: 'Help',
     role: 'help',
     submenu: [
@@ -1024,7 +1044,7 @@ export function buildWindowMenu(opts = {}) {
   }
 
   // assemble final menu
-  var menus = [
+  var menus: TopMenu[] = [
     fileMenu,
     editMenu,
     viewMenu,
@@ -1038,12 +1058,13 @@ export function buildWindowMenu(opts = {}) {
   return menus;
 }
 
-export function triggerMenuItemById(menuLabel, id) {
+export function triggerMenuItemById(menuLabel: string, id: string) {
   if (!currentMenuTemplate) return;
-  var items = currentMenuTemplate.find((menu) => menu.label === menuLabel).submenu;
+  var items = currentMenuTemplate.find((menu) => menu.label === menuLabel)?.submenu;
   if (!items) return;
   var item = items.find((item) => item.id === id);
-  return item.click();
+  // A keybinding or the shell's own menus run it, with no menu item, window or event to pass.
+  return (item.click as () => unknown)();
 }
 
 // internal helpers

@@ -119,7 +119,7 @@ export async function queryAutocomplete(bg, ctx, onResults) {
   else if (isProbablyUrl) finalResults = [gotoResult, searchResult].concat(finalResults);
   else finalResults = [searchResult, gotoResult].concat(finalResults);
 
-  // The user's names (bg/hyper/names.js). The exact name goes first, so typing "blog" and pressing
+  // The user's names (bg/hyper/names.ts). The exact name goes first, so typing "blog" and pressing
   // Enter opens it; names that only start with or contain the input follow the search entry, so a
   // short query still searches.
   var nameResults = matchNames(ctx.inputValue, names).map((r) => ({

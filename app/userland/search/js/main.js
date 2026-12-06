@@ -39,7 +39,7 @@ const FALLBACK_ENDPOINT = 'http://localhost:8787';
 const FEED_TYPE = 'walled.garden/feed';
 
 // nomad://search/?q=…&topic=… opens with that search run: the URL bar's "Search Nomad" entry links
-// here (bg/dbs/settings.js search_engines, fg/location-bar).
+// here (bg/dbs/settings.ts search_engines, fg/location-bar).
 const params = new URLSearchParams(location.search);
 
 const state = {

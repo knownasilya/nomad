@@ -11,7 +11,7 @@
 import { pendingNotifications } from '../../../shared/jobs.mjs';
 import { pendingNotices } from '../../../shared/space-library.mjs';
 
-// The settings, each on by default (bg/dbs/settings.js). `inbox_notify` (Messages) is bg/hyper/inbox.js's.
+// The settings, each on by default (bg/dbs/settings.ts). `inbox_notify` (Messages) is bg/hyper/inbox.js's.
 export const SETTINGS = {
   jobs: 'notify_jobs',
   spaces: 'notify_space_notices',

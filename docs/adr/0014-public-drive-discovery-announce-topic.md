@@ -28,7 +28,7 @@ and pulls post bodies via sparse replication. The blocker is the *first* step. I
 
 - A Drive is addressed by a 32-byte public key; you cannot enumerate the keyspace.
 - A Drive announces on the swarm under its **discovery key** = `hash(publicKey)`
-  (`configureNetwork(discoveryKey, { announce, lookup })`, `app/bg/hyper/daemon.js`). The discovery
+  (`configureNetwork(discoveryKey, { announce, lookup })`, `app/bg/hyper/daemon.ts`). The discovery
   key is computable *only by someone who already holds the public key* — it is a "prove you know the
   key" gate, not a directory. Great for privacy; it means there is no rendezvous where an *unknown*
   Drive ever surfaces.

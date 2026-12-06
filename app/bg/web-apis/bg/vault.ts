@@ -735,7 +735,7 @@ export default {
     return liveNotes.pageSend(id, conn, data);
   },
 
-  // Names (hyper/names.js): short words for drives, apps in a private drive, and any URL. The
+  // Names (hyper/names.ts): short words for drives, apps in a private drive, and any URL. The
   // caller's Space's names come with the user's own; each record has `space` (a key, or null).
   async listNames() {
     return names.list(await callerSpace(this));

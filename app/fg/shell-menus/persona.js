@@ -6,7 +6,7 @@ import * as nomadPermissions from '../../lib/permissions';
 // Persona menu (ADR-0031 §11), opened from the Persona icon in the location bar and from the Persona
 // picture on the Spaces button. Only who you are: the Persona, and when the active tab's site holds a
 // Session, what it lets the site do and Log out. With no Session there, it shows the Persona the
-// Space uses. It acts on the ACTIVE tab through bg.views (bg/ui/tabs/manager.js); site info keeps its
+// Space uses. It acts on the ACTIVE tab through bg.views (bg/ui/tabs/manager.ts); site info keeps its
 // own Session tab.
 class PersonaMenu extends LitElement {
   static get properties() {

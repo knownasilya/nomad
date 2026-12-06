@@ -102,7 +102,7 @@ export function greeting(wallOrHour) {
 // What waits on the user, oldest first, at most `max`:
 // [{ kind, id, title, body, at, url?, ...what answering it needs }]. Kinds:
 // - 'prompt': a permission prompt open on a tab ({ id, title, body, ai, at, tabTitle } from desktop's
-//   bg/ui/permissions.js `waitingPrompts`). `promptId` brings it forward.
+//   bg/ui/permissions.ts `waitingPrompts`). `promptId` brings it forward.
 // - 'drive': someone asks to write to a drive this Device owns ({ drive, title, writerKey, profileUrl,
 //   name?, requestedAt }), answered with nomad.fs approveRequest/denyRequest.
 // - 'edit': a member asks to edit a drive in the shared Space (space-library status `requests`).

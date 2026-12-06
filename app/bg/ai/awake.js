@@ -222,7 +222,7 @@ export function createAwakeController({
 // Singleton holder.
 //
 // web-apis/bg/ai.ts constructs the controller (it owns the `electron` import) and registers it
-// here. A consumer that only needs to READ the status — bg/browser.js, for the AI page — then
+// here. A consumer that only needs to READ the status — bg/browser.ts, for the AI page — then
 // imports THIS module, which depends on nothing, instead of reaching into the AI layer. Importing
 // ai.ts from browser.js would close an import cycle: browser → ai → ui/tabs/manager → ui/tabs/pane
 // → browser.

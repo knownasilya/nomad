@@ -1,5 +1,5 @@
-// @ts-nocheck
-import { app, BrowserView, nativeTheme } from 'electron';
+import { app, BrowserView, nativeTheme, type WebPreferences } from 'electron';
+import type { Tab } from './manager';
 import errorPage from '../../lib/error-page';
 import path from 'path';
 import { promises as fs } from 'fs';
@@ -129,23 +129,79 @@ var _hasSeenCommentsTip = undefined;
 // classes
 // =
 
+/** One page in a tab: its BrowserView and what the shell shows about it. */
 export class Pane extends EventEmitter {
-  constructor(tab) {
+  declare tab: Tab;
+  declare browserView: BrowserView;
+
+  // webview state
+  /** URL being loaded, if any. */
+  declare loadingURL: string | null;
+  /** { url, title } a restored pane loads when first shown, if it hasn't yet. */
+  declare deferred: { url: string; title?: string } | null;
+  declare isLoading: boolean;
+  /** A load the user didn't start (session restore). */
+  declare isQuietLoading: boolean;
+  /** The webview has started receiving assets in the current load cycle. */
+  declare isReceivingAssets: boolean;
+  declare favicons: string[] | null;
+  declare zoom: number;
+  /** The page's error state, if any. */
+  declare loadError: any;
+  /** The frameRoutingId of the main frame. */
+  declare mainFrameId: number | undefined;
+  /** frameRoutingId -> url */
+  declare frameUrls: Record<number, string>;
+
+  // browser state
+  /** The active pane in its tab. */
+  declare isActive: boolean;
+  /** The status-bar value. */
+  declare currentStatus: string | false;
+  declare liveReloadEvents: any;
+  declare isInpageFindActive: boolean;
+  declare currentInpageFindString: string | undefined;
+  declare currentInpageFindResults: any;
+  /** Injected CSS id that fades out the page content. */
+  declare fadeoutCssId: string | undefined;
+  /** The pane this one is attached to. */
+  declare attachedPane: Pane | undefined;
+  /** The app asked for attached panes. */
+  declare wantsAttachedPane: boolean;
+  declare attachedPaneEvents: EventEmitter;
+  declare onAttachedPaneNavigated: (e: unknown, url: string) => void;
+
+  // helper state
+  declare folderSyncPath: string | undefined;
+  /** How many peers the site has. */
+  declare peers: number;
+  declare isBookmarked: boolean;
+  /** The shown Drive has a Draft on this Device (ADR-0012). */
+  declare hasDraft: boolean;
+  /** The URL is an invite link to edit a Drive this Device can't write. */
+  declare driveInvite: any;
+  /** Metadata about the site when it is a hyper:// drive. */
+  declare driveInfo: any;
+  /** The donate site's URL, from index.json. */
+  declare donateLinkHref: string | null;
+  /** The last navigation timed out on a hyper:// drive. */
+  declare wasDriveTimeout: boolean;
+  /** Kept by pane-layout. */
+  declare layoutHeight: number | undefined;
+
+  constructor(tab: Tab) {
     super();
     this.tab = tab;
-    const webPrefs = {
+    const webPrefs: WebPreferences = {
       preload: path.join(__dirname, 'fg', 'webview-preload', 'index.build.js'),
       nodeIntegrationInSubFrames: true,
       contextIsolation: true,
-      worldSafeExecuteJavaScript: false, // TODO- this causes promises to fail in executeJavaScript, need to file an issue with electron
       webviewTag: false,
       sandbox: true,
       defaultEncoding: 'utf-8',
-      nativeWindowOpen: true,
       nodeIntegration: false,
       scrollBounce: true,
       navigateOnDragDrop: true,
-      enableRemoteModule: false,
       safeDialogs: true,
     };
     // Only set partition for non-default sessions — leaving it unset keeps the
@@ -217,15 +273,6 @@ export class Pane extends EventEmitter {
     this.webContents.on('audio-state-changed', this.onAudioStateChanged.bind(this));
     this.webContents.on('found-in-page', this.onFoundInPage.bind(this));
     this.webContents.on('zoom-changed', this.onZoomChanged.bind(this));
-
-    // security - deny these events
-    const deny = (e) => e.preventDefault();
-    this.webContents.on('remote-require', deny);
-    this.webContents.on('remote-get-global', deny);
-    this.webContents.on('remote-get-builtin', deny);
-    this.webContents.on('remote-get-current-window', deny);
-    this.webContents.on('remote-get-current-web-contents', deny);
-    this.webContents.on('remote-get-guest-web-contents', deny);
   }
 
   get id() {
@@ -341,7 +388,7 @@ export class Pane extends EventEmitter {
     return names.spaceKeyForId(this.tab?.spaceId || 1);
   }
 
-  // The name the user gave this hyper:// drive or app folder (hyper/names.js), or '' when there is
+  // The name the user gave this hyper:// drive or app folder (hyper/names.ts), or '' when there is
   // none or the AI gave it and the user hasn't kept it.
   get siteName() {
     try {
@@ -456,11 +503,14 @@ export class Pane extends EventEmitter {
     const { quiet, ...loadOpts } = opts || {};
     this.deferred = null;
     this.isQuietLoading = Boolean(quiet);
-    // hyper://<name>/ is a shortcut to what the user named (hyper/names.js): the tab goes to the
+    // hyper://<name>/ is a shortcut to what the user named (hyper/names.ts): the tab goes to the
     // real address, so the drive keeps one origin and no page can resolve a name for itself.
     // An invite link (ADR-0040 §4) opens the page that reads it, not the page about it on nomad.pages.dev.
     const invite = acceptUrlFor(url);
-    this.webContents.loadURL(invite || names.resolveUrl(url, this.spaceKey) || url, opts ? loadOpts : undefined);
+    this.webContents.loadURL(
+      invite || names.resolveUrl(url, this.spaceKey) || url,
+      opts ? loadOpts : undefined
+    );
   }
 
   reload() {
@@ -514,12 +564,13 @@ export class Pane extends EventEmitter {
     }
     this.hide();
     this.stopLiveReloading();
-    this.browserView.webContents.destroy();
+    // destroy() is Electron's own but not in its typings (close() runs the page's unload).
+    (this.browserView.webContents as Electron.WebContents & { destroy(): void }).destroy();
     this.emit('destroyed');
   }
 
   awaitActive() {
-    return new Promise((resolve, reject) => {
+    return new Promise<void>((resolve, reject) => {
       const showed = () => {
         this.removeListener('showed', showed);
         this.removeListener('destroyed', destroyed);
@@ -544,11 +595,6 @@ export class Pane extends EventEmitter {
     if (!this.fadeoutCssId) return;
     await this.webContents.removeInsertedCSS(this.fadeoutCssId);
     this.fadeoutCssId = undefined;
-  }
-
-  transferWindow(targetWindow) {
-    this.hide();
-    this.browserWindow = targetWindow;
   }
 
   async updateHistory() {
@@ -650,13 +696,9 @@ export class Pane extends EventEmitter {
 
       let { version } = parseDriveUrl(this.url);
       let { checkoutFS } = await hyper.drives.getDriveCheckout(drive, version);
-      const reload = throttle(
-        () => {
-          this.browserView.webContents.reload();
-        },
-        TRIGGER_LIVE_RELOAD_DEBOUNCE,
-        { leading: false }
-      );
+      const reload = throttle(() => {
+        this.browserView.webContents.reload();
+      }, TRIGGER_LIVE_RELOAD_DEBOUNCE);
       // Drive watch in v11 returns an AsyncIterator
       const watcher = checkoutFS.drive.watch('/');
       this.liveReloadEvents = watcher;
@@ -771,7 +813,9 @@ export class Pane extends EventEmitter {
   async fetchIsBookmarked(noEmit = false) {
     var wasBookmarked = this.isBookmarked;
     // The bookmarks of this tab's Space (filesystem/bookmarks.js).
-    this.isBookmarked = !!(await bookmarks.getIn(this.tab?.spaceId || 1, this.url).catch(() => null));
+    this.isBookmarked = !!(await bookmarks
+      .getIn(this.tab?.spaceId || 1, this.url)
+      .catch(() => null));
     if (this.isBookmarked && !wasBookmarked) {
       this.captureScreenshot();
     }
@@ -972,7 +1016,7 @@ export class Pane extends EventEmitter {
 
     // emit
     if (this.tab && !this.tab.isHidden) {
-      windowMenu.onSetCurrentLocation(this.browserWindow, this.url);
+      windowMenu.onSetCurrentLocation(this.browserWindow);
     }
     this.emitUpdateState();
   }
@@ -1066,12 +1110,10 @@ export class Pane extends EventEmitter {
       `,
           },
         ])
-        .then((dataUrl, err) => {
-          if (err) console.log(err);
-          else if (dataUrl) {
-            sitedataDb.set(url, 'favicon', dataUrl);
-          }
-        });
+        .then((dataUrl) => {
+          if (dataUrl) sitedataDb.set(url, 'favicon', dataUrl);
+        })
+        .catch((err) => console.log(err));
     }
 
     this.emitUpdateState();

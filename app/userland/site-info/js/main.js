@@ -184,7 +184,7 @@ class SiteInfoApp extends LitElement {
       // The AI chats that made this drive or wrote this page of it (ADR-0047).
       this.aiOrigins = this.isDrive ? await nomad.aiChats.driveOrigins(this.url, this.pathname).catch(() => []) : [];
 
-      // The user's names for this page (bg/hyper/names.js). nomad:// pages can be named too.
+      // The user's names for this page (bg/hyper/names.ts). nomad:// pages can be named too.
       this.names = await nomad.vault.namesForUrl(this.url).catch(() => []);
 
       // Can one of the user's other Devices let this one edit the Drive (bg/hyper/drive-writers.js)?

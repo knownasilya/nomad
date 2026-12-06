@@ -418,6 +418,10 @@ export default function registerContextMenu() {
   });
 }
 
+/**
+ * @param {string} id
+ * @param {{ tab?: any, webContents?: any }} opts
+ */
 export function shouldShowMenuItem(id, { tab, webContents }) {
   switch (id) {
     case 'move-pane':
@@ -427,6 +431,10 @@ export function shouldShowMenuItem(id, { tab, webContents }) {
   }
 }
 
+/**
+ * @param {string} id
+ * @param {{ tab?: any, webContents?: any, x?: number, y?: number }} opts
+ */
 export function createMenuItem(id, { tab, webContents, x, y }) {
   switch (id) {
     case 'back':

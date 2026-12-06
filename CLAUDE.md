@@ -146,7 +146,7 @@ mobile shim + dispatcher, plus `nomad-dts.js` / `API_REFERENCE` in `app/bg/ai/ap
 `hyper://<token>.cap/…` (`nomad.capabilities`) stands in for a drive, or one file or folder in it,
 without naming its key. Rules (paths, scope, what a page sees, what is kept) are
 `app/bg/hyper/capability-rules.mjs` (tests `tests/unit/capability-rules.test.js`); the store is
-`app/bg/hyper/capabilities.js`. A page's own `create()` covers a whole drive and lives in memory. A
+`app/bg/hyper/capabilities.ts`. A page's own `create()` covers a whole drive and lives in memory. A
 **picked** one is the user's share: `nomad.shell.selectFileDialog` always returns them to a web page
 (only a trusted nomad:// page gets real URLs; `pickedCapability` in `bg/web-apis/bg/shell.ts`), and
 `selectDriveDialog` warns a web page's user that it keeps the drive's address and, unless
@@ -170,7 +170,7 @@ passed), and adds `beginDraft`/`endDraft`/`draftStatus`/`publishDraft`/`discardD
 `setDraftPreview`. Reads stay on the published view unless `{ draft:true }`; the serve path
 (`bg/protocols/hyper.js`) previews the merge **only** for the author's own tab (never for peers — the
 Draft never replicates). The rendered-preview toggle is a **pen-nib icon in the location bar** (`fg/shell-window/navbar/location.js`,
-left of the peers/share button → `bg.views.toggleDraftPreview` → `bg/ui/tabs/manager.js`), shown when
+left of the peers/share button → `bg.views.toggleDraftPreview` → `bg/ui/tabs/manager.ts`), shown when
 the tab's Drive has a Draft (`pane.hasDraft`). It flips a **per-Drive** preview flag
 (`drafts.setPreview`/`isPreview`, keyed by hex Drive key — NOT webContentsId, which the stream-protocol
 request doesn't reliably carry) and reloads. Two things then merge while a Drive is previewed: the serve
@@ -295,8 +295,8 @@ is built with Vite `resolve.dedupe` on Yjs, so y-codemirror.next and the rest sh
 ### Names (ADR-0018)
 
 The user's short names for Drives, app folders and URLs live in the Vault (`/.vault/names/`, rules in
-`shared/names.mjs`, kept in memory by `app/bg/hyper/names.js`). `hyper://<name>/` is resolved **only**
-where the user navigates (`ui/tabs/pane.js` `loadURL` and `onWillNavigate`) and in the AI's drive tools
+`shared/names.mjs`, kept in memory by `app/bg/hyper/names.ts`). `hyper://<name>/` is resolved **only**
+where the user navigates (`ui/tabs/pane.ts` `loadURL` and `onWillNavigate`) and in the AI's drive tools
 (`drive` argument in `bg/web-apis/bg/ai.ts`). Don't resolve names in the hyper:// protocol handler or
 in `nomad.fs` for pages: that gives a Drive a second origin and lets any page probe the user's names.
 Only the user's own AI gets names and `drive`: the AI Sidebar (`ai-shell.ts`), the phone's AI panel over
@@ -309,7 +309,7 @@ that way for any new chat entry point.
 ### The assistant is not tied to a tab (ADR-0021)
 
 The AI Sidebar and the phone's AI panel each keep one conversation, not one per site. The sidebar's
-open state and width belong to the window (`toggleAiSidebarOpen` in `bg/ui/windows.js`), so it stays
+open state and width belong to the window (`toggleAiSidebarOpen` in `bg/ui/windows.ts`), so it stays
 open across tabs. Their turns have
 no Drive of their own: `runChat` passes a `currentTab` lookup, and `executeTool` calls it on every call
 (live in the sidebar's window; on the phone, the `tab` snapshot the phone sends). That tab is the call's
@@ -346,7 +346,7 @@ reads the message before its next call.
 
 Ctrl+` (Developer → Toggle Terminal) opens nomad://webterm under the page, and so does ~ on a hyper://
 page of a drive the user can edit (`fg/webview-preload/terminal-key.js`, not while typing in a field; bg
-checks the pane is `writable` in `tabs/manager.js` `nomad-terminal:toggle`). `ai` / `?` in nomad://webterm (`app/userland/webterm/`, unbundled) is a sidebar-stage turn through
+checks the pane is `writable` in `tabs/manager.ts` `nomad-terminal:toggle`). `ai` / `?` in nomad://webterm (`app/userland/webterm/`, unbundled) is a sidebar-stage turn through
 internal `nomad.aiTerminal` (`aiShell.chat` with `terminal: { cwd }`; `terminalPane` and
 `describeTerminal` in `ai-shell.ts`, no genUi). That turn alone gets `runTerminalCommand`
 (`gates: { personal, terminal }`, local path only, never Jobs): `makeTerminalRun` emits a `terminal`
@@ -563,7 +563,7 @@ The AI makes them too: `highlightText({ text, note? })` finds text the AI quoted
 preload, candidates from `quoteFragments`) and saves it like the menu items do (`highlightForAi`). It
 asks `notesWrite`, and only after `assertCanHighlight` passes. It needs the page's renderer
 (`gates: { personal, renderer }`), so the phone's AI panel doesn't get it. View > Hide Highlights
-(`window-menu.js`) sets the global `highlights_hidden` setting; while it is on, `nomad-highlights:list`
+(`window-menu.ts`) sets the global `highlights_hidden` setting; while it is on, `nomad-highlights:list`
 gives every page an empty list. A Note is an ordinary Note; `?write` on
 `nomad://notes/<id>` puts the cursor at its end.
 
@@ -618,7 +618,7 @@ A Space's pinned pages are `/nomad/pins.json` in its Root Drive (its Space Libra
 file the phone's home shortcuts and the new tab page already use. Desktop draws them as icon tiles at
 the top of the sidebar (`fg/shell-window/sidebar.js`; closed pins also show in the top bar,
 `tabs.js`). `app/bg/ui/space-pins.js` keeps them per Space and watches the drive; a pinned tab is
-bound to its pin by `pinUrl`, and `reconcileSpacePins` in `bg/ui/tabs/manager.js` unpins, binds and
+bound to its pin by `pinUrl`, and `reconcileSpacePins` in `bg/ui/tabs/manager.ts` unpins, binds and
 adopts tabs when the pins change. Rules: `shared/pins.mjs` (tests `tests/unit/pins.test.js`). Pin
 through `togglePinned` / `spacePins`, never by setting `tab.isPinned` alone, or the pin won't sync.
 
@@ -673,7 +673,7 @@ switcher (`mobile/components/SpaceSwitcher.tsx`) rename, recolor and delete Spac
 with other people. Rules are `shared/space-records.mjs` (tests `tests/unit/space-records.test.js`; the
 phone's copy of the name rules is `mobile/lib/spaceRules.ts`). Deleting or leaving leaves a
 **tombstone** in the Vault (`{ rootDriveKey, deleted: true }`), never a plain delete, so the user's
-other Devices drop their copy (`syncSpacesFromVault` → `tabs/manager.js` `dropSpace`; the phone's
+other Devices drop their copy (`syncSpacesFromVault` → `tabs/manager.ts` `dropSpace`; the phone's
 `mergeVaultSpaces`) and none publishes the Space again. `vault.listSpaces()` leaves tombstones out;
 phone and Peer code that reads `/.vault/spaces/` itself must skip `deleted` records. Take a Space off
 a desktop with `dropSpace` (it closes the tabs and forgets the Space's Sessions). Personal is never
@@ -738,7 +738,7 @@ The desktop shows OS notifications for three things, each with a switch in Setti
 - Another member's notice in a shared Space (`spaceLibrary.notices(space)` on each Library sync,
   marks per Library in `space_notice_since`).
 - A permission prompt that opens while Nomad isn't in front or on a tab that isn't showing (the AI
-  asking on a page, a watched Job's tab): `bg/ui/permissions.js` calls the hook
+  asking on a page, a watched Job's tab): `bg/ui/permissions.ts` calls the hook
   (`setPromptHook`) with the prompt's text (`renderPermDesc` with `textTag`), and the dock bounces
   (macOS) or the taskbar flashes until it's answered. A click brings the window and tab forward.
 
@@ -757,7 +757,7 @@ phone's calendar reminders are scheduled with the OS ahead of time, so they alwa
 
 The toolbar's Home button and the new tab page (`nomad://desktop`, `app/userland/desktop/`) and the
 phone's home tab (`mobile/components/HomeDashboard.tsx`, under the shortcuts) show the same dashboard:
-**Needs you** (what waits on the user's answer: a prompt open on a tab, from `bg/ui/permissions.js`
+**Needs you** (what waits on the user's answer: a prompt open on a tab, from `bg/ui/permissions.ts`
 `waitingPrompts`, which **Answer** brings forward with `nomad.vault.showWaitingPrompt`; someone asking to
 write to a drive, from `autobases.allPendingRequests`; a shared Space's edit asks and joins; a new Device;
 a stranger's first Message; a Job whose newest run recorded `needs`), notifications (Job results and failures, other members' notices in a shared Space, unread Messages),
@@ -824,7 +824,7 @@ Library → Jobs. Chats are the sidebar's sessions in `hyper://private/.ai-chat/
 search helpers in `chat-search.mjs`); a user's name for a chat lives in `/.ai-chat/names.json` because
 the sidebar rewrites `title` on every save. The page uses the internal `nomad.aiChats`
 (`bg/web-apis/bg/ai-chats.ts`): list/search, load, rename, remove, and open in the window's sidebar
-(`openAiSidebarChat` in `tabs/manager.js` → the shell's `ai-open-chat` event → `ai-sidebar.js`
+(`openAiSidebarChat` in `tabs/manager.ts` → the shell's `ai-open-chat` event → `ai-sidebar.js`
 `openChat`). Memories are Vault records `/.vault/ai-memory/<id>.json` (rules in `shared/ai-memory.mjs`,
 cache in `app/bg/ai/memory.js`, page API `nomad.vault.listMemories`/`saveMemory`/`deleteMemory`/
 `clearMemories`). Every personal turn gets `memoryPrompt()` in its system prompt; the model changes
@@ -931,7 +931,7 @@ cache and writes `app/bg/ui/personas.js`. Two APIs: public `nomad.session` (`req
 trusted-sender shortcut, no silent path, and a "no" isn't remembered past the page load. A Persona can
 have an `email` on its Vault record (never in the Profile Drive, which is public); a site gets it only
 with the `email` permission, which stands apart from `profile` (ADR-0031 amendment). The
-permission engine (`bg/ui/permissions.js`) counts a live Session's tokens (`profile`, and
+permission engine (`bg/ui/permissions.ts`) counts a live Session's tokens (`profile`, and
 `modifyDrive:<the Persona's own drive>`) as granted; nothing else reads Sessions. A Persona logs in
 only while its Profile Drive's writers are the user's own Devices (`profileState`), and
 `fs.approveRequest`/`createInvite` on that drive warn first. UI: My Library → Personas, site-info's

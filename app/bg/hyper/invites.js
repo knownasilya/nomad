@@ -6,7 +6,7 @@
 // blind-pairing invite, the Vault record, joins) is bg/hyper/space-library.js.
 //
 // Who calls in: nomad.vault (web-apis/bg/vault.ts) for My Library → Sharing; main.js for links
-// from the OS; ui/tabs/pane.js for a tab that goes to an invite link. No page API makes, reads or
+// from the OS; ui/tabs/pane.ts for a tab that goes to an invite link. No page API makes, reads or
 // accepts invites, and the AI has no capability for them (§7).
 
 import b4a from 'b4a';

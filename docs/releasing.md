@@ -62,7 +62,7 @@ newer than the beta it runs.
 How each app finds a beta:
 
 - **Desktop:** `auto_update_prerelease` (a global setting) sets electron-updater's
-  `allowPrerelease` on every check (`checkForUpdates` in `app/bg/browser.js`). electron-updater then
+  `allowPrerelease` on every check (`checkForUpdates` in `app/bg/browser.ts`). electron-updater then
   takes the newest published release from the repo's releases feed, prerelease or not, and reads
   its `latest-mac.yml`. electron-builder writes `latest-*.yml` for betas too, because it doesn't
   split update channels for the GitHub provider.
@@ -169,7 +169,7 @@ trusts it for code signing, and `scripts/afterPackHook.js` signs with it
 "Restart to update Nomad" (and an update asked for from the phone) calls `quitAndInstall()`. On
 macOS that only works once Squirrel.Mac has fetched, checked and unpacked the zip that
 electron-updater downloaded, so Nomad shows the restart item only after Squirrel's own
-`update-downloaded` (`onSquirrelReady` in `app/bg/browser.js`). Squirrel's ShipIt then waits for the
+`update-downloaded` (`onSquirrelReady` in `app/bg/browser.ts`). Squirrel's ShipIt then waits for the
 old process to end before it installs and relaunches, so the quit teardown in `main.js` always ends
 the process, even when closing the daemon fails or hangs (`app/bg/quit-teardown.mjs`).
 
