@@ -2,6 +2,20 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+## [1.55.0](https://github.com/knownasilya/nomad/compare/v1.54.0...v1.55.0) (2026-12-06)
+
+
+### Features
+
+* **mobile:** make the Android app an everyday browser ([eb9bd4d](https://github.com/knownasilya/nomad/commit/eb9bd4d6bedff504ab58ef5de4c00c8fad411056))
+
+
+### Bug Fixes
+
+* **mobile:** color the strip under Android's navigation bar like the page ([b99e027](https://github.com/knownasilya/nomad/commit/b99e0274c55cdd6f792fd4ecc912dc36daa325e1))
+* **mobile:** make Android back follow the WebView like Chrome ([63798bf](https://github.com/knownasilya/nomad/commit/63798bffb74de8090f678db3812a754abd1d6605))
+* **mobile:** show the page's address after a link, and keep a tab's page when you come back ([8643ced](https://github.com/knownasilya/nomad/commit/8643cedf5965e89e5a2a2ff7a31cda20a9a1495d))
+
 ## [1.54.0](https://github.com/knownasilya/nomad/compare/v1.53.3...v1.54.0) (2026-12-05)
 
 
