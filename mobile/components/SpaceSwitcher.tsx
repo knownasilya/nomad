@@ -68,7 +68,7 @@ function checkText (p: InvitePreview) {
 
 interface Editing { id: string; name: string; color: string; personal: boolean; shared: boolean; rootDriveKey?: string }
 
-// Space switcher — a bottom sheet listing spaces (color dot + name + active check) with a create
+// Space switcher — a bottom sheet listing spaces (color dot + name; the active one highlighted) with a create
 // form, mirroring nomad desktop's spaces menu (app/fg/shell-menus/spaces.js).
 export default function SpaceSwitcher ({ visible, onClose, spaces, activeSpaceId, vaultKeys, peopleKeys = [], onSwitch, onCreate, onJoin, onEdit, onRemove, onReadInvite, initialInvite, onInvite }: Props) {
   const t = useTheme()
@@ -302,7 +302,6 @@ export default function SpaceSwitcher ({ visible, onClose, spaces, activeSpaceId
               : sp.rootDriveKey && shared.has(sp.rootDriveKey)
                 ? <Icon name='sync-alt' size={13} color={t.secure} style={s.shared} />
                 : null}
-            {sp.id === activeSpaceId ? <Icon name='check' size={15} color={t.accent} /> : null}
             {onEdit ? <IconButton icon='pen' label={`Edit ${sp.name}`} size={14} onPress={() => startEdit(sp)} style={s.editBtn} /> : null}
           </Pressable>
         ))}
