@@ -194,6 +194,12 @@ function restoredTab (saved: SavedTab): Tab {
   }
 }
 
+// A Space's tabs as you leave it. The tab on screen loses its WebView, so a web tab waits like a
+// restored one and loads the page it was on when the Space is shown again.
+function leaveSpaceTabs (tabs: Tab[], activeId: string): { tabs: Tab[]; activeId: string } {
+  return { tabs: tabs.map((tb) => (tb.id === activeId && tb.kind === 'web' ? { ...tb, deferred: true } : tb)), activeId }
+}
+
 // Same scheme and host (a hyper:// drive is its key): a site keeps its color across its own pages.
 function sameSite (a: string, b: string): boolean {
   const site = (u: string) => (/^[a-z][a-z0-9+.-]*:\/\/[^/?#]*/i.exec(u || '')?.[0] || '').toLowerCase()
@@ -546,7 +552,7 @@ export default function Browser () {
   const switchSpace = useCallback((id: string) => {
     const cur = activeSpaceIdRef.current
     if (id === cur) return
-    tabsBySpace.current[cur] = { tabs: tabsRef.current, activeId: activeIdRef.current }
+    tabsBySpace.current[cur] = leaveSpaceTabs(tabsRef.current, activeIdRef.current)
     const saved = tabsBySpace.current[id]
     if (saved && saved.tabs.length) {
       setTabs(saved.tabs)
@@ -615,7 +621,7 @@ export default function Browser () {
   // Create a space and drop into it with a fresh tab (createSpace activates the new space).
   const onCreateSpace = useCallback(async (opts: { name: string; color: string }) => {
     const cur = activeSpaceIdRef.current
-    tabsBySpace.current[cur] = { tabs: tabsRef.current, activeId: activeIdRef.current }
+    tabsBySpace.current[cur] = leaveSpaceTabs(tabsRef.current, activeIdRef.current)
     const sp = await spacesApi.createSpace(opts)
     const fresh = blankTab()
     if (sp) tabsBySpace.current[sp.id] = { tabs: [fresh], activeId: fresh.id }
@@ -793,6 +799,17 @@ export default function Browser () {
     }
   }, [patch, navTo, persist])
   useEffect(() => { if (active.deferred) wakeTab(active.id) }, [active.id, active.deferred, wakeTab])
+  // Only the tab on screen has a WebView, so a web tab you leave loses its page. It waits like a
+  // restored tab and loads the page it was on (its history entry) when you come back, in a new
+  // WebView session; its WebView's source alone is the address it first loaded.
+  const shownTab = useRef(activeId)
+  useEffect(() => {
+    const left = shownTab.current
+    shownTab.current = activeId
+    if (left === activeId) return
+    const tab = tabsRef.current.find((tb) => tb.id === left)
+    if (tab && tab.kind === 'web' && !tab.deferred) patch(left, { deferred: true })
+  }, [activeId, patch])
 
   const reload = useCallback(() => {
     if (active.kind === 'web' || (active.kind === 'hyper' && active.render?.type === 'http')) {
@@ -1450,7 +1467,10 @@ export default function Browser () {
   // history entry, so back always returns to the page you were on (lib/navStack.ts pageLoaded).
   const settlePage = useCallback((id: string, url: string, fields: Partial<Tab>, index?: number) => {
     const web = { canGoBack: !!fields.webCanGoBack, canGoForward: !!fields.webCanGoForward, index }
-    setTabs((prev) => prev.map((tb) => (tb.id === id ? { ...tb, ...fields, ...pageLoaded(tb, url, web) } : tb)))
+    // The history comes first and the page's fields last: pageLoaded hands back the whole tab as it
+    // was, so spread after them it put the old address back (a link in a page that changes its address
+    // without loading, as most sites now do, never showed in the address bar).
+    setTabs((prev) => prev.map((tb) => (tb.id === id ? { ...tb, ...pageLoaded(tb, url, web), ...fields } : tb)))
   }, [])
 
   const onWebNav = useCallback(
