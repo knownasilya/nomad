@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { View, Text, TextInput, Pressable, ScrollView, Keyboard, Platform, StyleSheet, useWindowDimensions } from 'react-native'
 import BottomSheet from './BottomSheet'
 import Icon from './Icon'
@@ -11,58 +11,101 @@ import { useNameMatches, type Names } from '../lib/useNames'
 interface Props {
   visible: boolean
   onClose: () => void
-  // What the address bar holds when the card opens: the filter starts with it.
+  // The tab's address when the card opens. The field starts with it, all selected, so typing
+  // replaces it; until it is changed the list isn't filtered by it.
   initialQuery: string
   names: Names
   suggest: (query: string, limit?: number, opts?: { keepExact?: boolean }) => SavedSite[]
   iconFor: (url: string) => string | undefined
   onOpen: (url: string) => void
+  // Go (the button or the keyboard's key): open what was typed, an address, a name or a search.
+  onGo: (text: string) => void
 }
 
-// The address bar's recent sites, in a card instead of a dropdown under the field. The bar's clock
-// button opens it, with the filter already holding what was typed there. The user's names that
+// Where an address is typed: a tap on the address bar opens this card with its field focused and the
+// keyboard up. Typing filters the recent sites under it; Go (the button at the field's end, or the
+// keyboard's key) opens what was typed, and a tap on a row opens that site. The user's names that
 // match come first, as on desktop, then the sites and drives visited in this Space, newest first.
-export default function RecentsSheet ({ visible, onClose, initialQuery, names, suggest, iconFor, onOpen }: Props) {
+export default function RecentsSheet ({ visible, onClose, initialQuery, names, suggest, iconFor, onOpen, onGo }: Props) {
   const t = useTheme()
   const s = useMemo(() => makeStyles(t), [t])
   const { height: screenH } = useWindowDimensions()
   const [query, setQuery] = useState(initialQuery)
-  // Each opening starts from what the address bar holds now.
-  useEffect(() => { if (visible) setQuery(initialQuery) }, [visible, initialQuery])
+  // The field still holds the tab's address as it came: the list shows every recent site.
+  const [edited, setEdited] = useState(false)
+  // Each opening starts from the tab's address.
+  useEffect(() => { if (visible) { setQuery(initialQuery); setEdited(false) } }, [visible, initialQuery])
+  const change = (text: string) => { setQuery(text); setEdited(true) }
+  const filter = edited ? query : ''
 
-  const nameMatches = useNameMatches(names, query)
+  // Focus the field once the card's window is up, so the keyboard opens with it. Android drops a
+  // focus asked for before that window has focus, hence onShow and a short wait.
+  const inputRef = useRef<TextInput>(null)
+  const focusTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const focusField = () => {
+    if (focusTimer.current) clearTimeout(focusTimer.current)
+    focusTimer.current = setTimeout(() => { focusTimer.current = null; inputRef.current?.focus() }, 60)
+  }
+  useEffect(() => () => { if (focusTimer.current) clearTimeout(focusTimer.current) }, [])
+
+  const nameMatches = useNameMatches(names, filter)
   const items = useMemo((): Array<SavedSite & { name?: string }> => {
     const named = nameMatches.map((r) => ({ url: `hyper://${r.name}/`, title: r.title || r.url, ts: 0, name: r.name }))
     const seen = new Set(named.map((n) => n.url.toLowerCase()))
-    const recent = suggest(query, 50, { keepExact: true }).filter((r) => !seen.has(r.url.toLowerCase()))
+    const recent = suggest(filter, 50, { keepExact: true }).filter((r) => !seen.has(r.url.toLowerCase()))
     return [...named, ...recent]
-  }, [suggest, query, nameMatches])
+  }, [suggest, filter, nameMatches])
 
   const open = (url: string) => { Keyboard.dismiss(); onClose(); onOpen(url) }
-  const q = query.trim()
+  const q = filter.trim()
+  const go = () => {
+    const text = query.trim()
+    if (!text) return
+    Keyboard.dismiss()
+    onClose()
+    onGo(text)
+  }
 
   return (
-    <BottomSheet visible={visible} onClose={onClose} style={[s.sheet, { maxHeight: screenH * 0.85 }]}>
+    <BottomSheet visible={visible} onClose={onClose} onShow={focusField} style={[s.sheet, { maxHeight: screenH * 0.85 }]}>
       <View style={s.head}>
         <Text style={s.title} accessibilityRole='header'>Recent sites</Text>
       </View>
       <View style={s.searchWrap}>
         <Icon name='search' size={14} color={t.textMuted} />
         <TextInput
+          ref={inputRef}
           style={s.search}
           value={query}
-          onChangeText={setQuery}
-          placeholder='Filter recent sites'
+          onChangeText={change}
+          onSubmitEditing={go}
+          placeholder='Search or enter address'
           placeholderTextColor={t.textMuted}
+          // The address is all selected on focus, so the highlight must stay see-through: a solid
+          // highlight in the text's own color hid the words. The cursor and handles stay solid.
+          selectionColor={t.selection}
+          cursorColor={t.text}
+          selectionHandleColor={t.accent}
           autoCapitalize='none'
           autoCorrect={false}
           keyboardType='url'
-          returnKeyType='search'
-          accessibilityLabel='Filter recent sites'
+          returnKeyType='go'
+          selectTextOnFocus
+          accessibilityLabel='Search or enter address'
         />
         {query ? (
-          <IconButton icon='times-circle' label='Clear the filter' onPress={() => setQuery('')} size={16} color={t.textMuted} ripple={t.ripple} style={s.clear} />
+          <IconButton icon='times-circle' label='Clear' onPress={() => change('')} size={16} color={t.textMuted} ripple={t.ripple} style={s.clear} />
         ) : null}
+        <IconButton
+          icon='arrow-right'
+          label='Go'
+          onPress={go}
+          disabled={!query.trim()}
+          size={15}
+          color={query.trim() ? t.onAccent : t.textMuted}
+          ripple={t.ripple}
+          style={[s.goBtn, query.trim() ? { backgroundColor: t.accent } : null]}
+        />
       </View>
       <ScrollView style={s.list} keyboardShouldPersistTaps='handled' bounces={false}>
         {items.length === 0 ? (
@@ -110,13 +153,15 @@ function makeStyles (t: Theme) {
       marginHorizontal: space.lg,
       marginBottom: space.sm,
       paddingLeft: 14,
+      paddingRight: 4,
       borderRadius: radius.pill,
       backgroundColor: t.inputBg,
       borderWidth: 1,
       borderColor: t.border
     },
     search: { flex: 1, color: t.text, fontSize: 15, padding: 0 },
-    clear: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center' },
+    clear: { width: 36, height: 36, alignItems: 'center', justifyContent: 'center' },
+    goBtn: { width: 36, height: 36, borderRadius: radius.pill, alignItems: 'center', justifyContent: 'center' },
     list: { flexGrow: 0, flexShrink: 1 },
     row: { flexDirection: 'row', alignItems: 'center', gap: space.md, minHeight: 56, paddingHorizontal: space.xl - 4 },
     divider: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: t.border },

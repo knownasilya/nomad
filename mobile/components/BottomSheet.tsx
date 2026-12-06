@@ -12,6 +12,8 @@ interface Props {
   style?: StyleProp<ViewStyle>
   // The grab handle at the top. Drag it (or the strip around it) down to close the sheet.
   handle?: boolean
+  // Called once the sheet's window is up: the moment a field in it can take the keyboard on Android.
+  onShow?: () => void
   children: ReactNode
 }
 
@@ -33,7 +35,7 @@ const CLOSE_MS = 180
 // The Modal stays up until the slide-out finishes, so `visible` going false animates the sheet away
 // rather than cutting it. Every animation runs on the JS driver: the drag feeds the same value from
 // JS, and one value can't be shared between the two drivers.
-export default function BottomSheet ({ visible, onClose, style, handle = true, children }: Props) {
+export default function BottomSheet ({ visible, onClose, style, handle = true, onShow, children }: Props) {
   const t = useTheme()
   const insets = useSafeAreaInsets()
   const { height: screenH } = useWindowDimensions()
@@ -79,7 +81,7 @@ export default function BottomSheet ({ visible, onClose, style, handle = true, c
   const slide = progress.interpolate({ inputRange: [0, 1], outputRange: [screenH, 0] })
 
   return (
-    <Modal visible={mounted} transparent animationType='none' onRequestClose={onClose}>
+    <Modal visible={mounted} transparent animationType='none' onRequestClose={onClose} onShow={onShow}>
       <View style={s.root}>
         <KeyboardInset onChange={setKeyboard} />
         <Animated.View style={[StyleSheet.absoluteFill, { backgroundColor: t.backdrop, opacity: progress }]}>

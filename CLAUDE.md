@@ -1103,9 +1103,11 @@ The phone's navigation is a stack (`mobile/lib/navStack.ts`, tests in `tests/uni
   that tab shows again; one opened by another app closes and Android returns to the app.
 - Inside a screen, back steps back through its own trail first: folders in FileExplorer, linked
   notes in Notes.
-- On the browser screen, back closes the AI panel, then leaves the address bar, then steps the tab
-  (`backAction`). The bar's editing layout is the browser's `urlFocused` (AddressBar's `editing`
-  prop), not the field's own focus, and leaving it always blurs the field (`leaveAddress`).
+- On the browser screen, back closes the AI panel, then the find bar, then steps the tab
+  (`backAction`). The address bar has no text field: a tap opens the recent-sites card
+  (`RecentsSheet`, a `BottomSheet`) with its field focused (on the Modal's `onShow`), and an address
+  or search is typed there; its Go button and the keyboard's Go open it. A new tab from the tab
+  count or the widget opens the same card (`focusAddressSoon`). The card is a Modal, so back closes it.
 - An `IconButton`'s `onLongPress` runs when the finger lifts (`lib/hold.ts`): a back swipe from the
   edge starts as a touch on the button there, and the system cancels it once it takes the gesture.
 
