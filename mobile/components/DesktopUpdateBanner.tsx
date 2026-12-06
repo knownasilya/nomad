@@ -1,5 +1,5 @@
-import { useMemo, useState } from 'react'
-import { ActivityIndicator, StyleSheet, Text, TouchableOpacity, View } from 'react-native'
+import { useMemo } from 'react'
+import { Platform, StyleSheet, Text, ToastAndroid, TouchableOpacity, View } from 'react-native'
 import { useTheme, type Theme } from '../lib/theme'
 import IconButton from './IconButton'
 import type { Backend } from '../lib/useBackend'
@@ -7,44 +7,28 @@ import { dismissJustUpdated, useDesktopUpdates, useJustUpdated } from '../lib/de
 
 // Right after the phone updated itself: a strip at the bottom of the browser offering to update the user's
 // computers that still run an older Nomad. Tapping Update asks each of them to install the newest
-// release and restart (lib/deviceUpdates.ts); the strip then follows how it goes until it is done.
+// release and restart (lib/deviceUpdates.ts) and closes the strip; Settings → Your computers shows
+// how it goes.
 export default function DesktopUpdateBanner ({ apps }: { apps: Backend['apps'] }) {
   const t = useTheme()
   const s = useMemo(() => makeStyles(t), [t])
   const updatedTo = useJustUpdated()
-  const { desktops, request, error } = useDesktopUpdates(apps, !!updatedTo)
-  const [asked, setAsked] = useState<string[]>([])
+  const { desktops, request } = useDesktopUpdates(apps, !!updatedTo)
 
   if (!updatedTo) return null
-  const behind = desktops.filter((d) => d.behind && !asked.includes(d.key))
-  const following = desktops.filter((d) => asked.includes(d.key))
-  if (!behind.length && !following.length) return null
+  const behind = desktops.filter((d) => d.behind)
+  if (!behind.length) return null
 
   const names = (list: typeof desktops) => list.map((d) => d.name).join(' and ')
+  // The strip goes as soon as the computers are asked: how each update goes shows in Settings →
+  // Your computers, not at the bottom of the browser.
   const updateAll = async () => {
-    const keys = behind.map((d) => d.key)
-    setAsked((a) => [...a, ...keys])
-    for (const key of keys) await request(key)
-  }
-
-  if (following.length && !behind.length) {
-    const busy = following.some((d) => d.busy)
-    return (
-      <View style={s.banner}>
-        <View style={s.row}>
-          {busy ? <ActivityIndicator size='small' color={t.accent} /> : null}
-          <View style={s.text}>
-            {following.map((d) => (
-              <Text key={d.key} style={s.title} numberOfLines={2}>
-                {`${d.name}: ${d.message || (d.behind ? 'Asked to update' : `Updated to ${d.version}`)}`}
-              </Text>
-            ))}
-            {error ? <Text style={s.error}>{error}</Text> : null}
-          </View>
-          {!busy ? <IconButton icon='times' label='Dismiss' onPress={dismissJustUpdated} size={15} color={t.textMuted} style={s.close} /> : null}
-        </View>
-      </View>
-    )
+    const list = behind.slice()
+    dismissJustUpdated()
+    say(`Asked ${names(list)} to update. Follow it in Settings → Your computers.`)
+    const failed: string[] = []
+    for (const d of list) if (!(await request(d.key))) failed.push(d.name)
+    if (failed.length) say(`Couldn’t ask ${failed.join(' and ')} to update. Try again in Settings → Your computers.`)
   }
 
   return (
@@ -65,6 +49,10 @@ export default function DesktopUpdateBanner ({ apps }: { apps: Backend['apps'] }
   )
 }
 
+function say (text: string) {
+  if (Platform.OS === 'android') ToastAndroid.show(text, ToastAndroid.LONG)
+}
+
 function makeStyles (t: Theme) {
   return StyleSheet.create({
     banner: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: t.border, backgroundColor: t.surface, paddingHorizontal: 16, paddingVertical: 10 },
@@ -72,7 +60,6 @@ function makeStyles (t: Theme) {
     text: { flex: 1 },
     title: { color: t.text, fontSize: 13, fontWeight: '600' },
     sub: { color: t.textDim, fontSize: 12, marginTop: 2, lineHeight: 17 },
-    error: { color: t.danger, fontSize: 12, marginTop: 2, lineHeight: 17 },
     action: { color: t.accent, fontSize: 15, fontWeight: '600' },
     close: { width: 40, height: 40, marginVertical: -8, marginRight: -10 }
   })
