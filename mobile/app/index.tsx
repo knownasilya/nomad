@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { View, Text, TextInput, Pressable, ScrollView, Image, StyleSheet, StatusBar, Alert, Keyboard, BackHandler, Platform, AppState, Linking, Share } from 'react-native'
+import { View, Text, Pressable, ScrollView, Image, StyleSheet, StatusBar, Alert, Keyboard, BackHandler, Platform, AppState, Linking, Share } from 'react-native'
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 import { WebView } from 'react-native-webview'
 import type { WebViewNavigation } from 'react-native-webview'
@@ -63,7 +63,7 @@ import { useTheme, radius, type Theme } from '../lib/theme'
 import { CONSOLE_SHIM, FAVICON_JS, THEME_COLOR_JS, PAGE_BG_JS, VIEW_SOURCE_JS, type ContentMsg, type StatusMsg, type ErrorMsg, type LogEntry } from '../lib/types'
 import { publishTabs, setTabActions, type TabThumb } from '../lib/tabSwitcher'
 import { useShareOpenTabs, type DeviceTabsList, type SyncedSpace } from '../lib/openTabs'
-import { checkForUpdate } from '../lib/updater'
+import { checkForUpdate, onUpdateState } from '../lib/updater'
 import { parseColor, tintTheme, PAGE_CANVAS } from '../lib/siteTheme'
 import webViewInsets from '../modules/nomad-webview-insets'
 import webViewWindows from '../modules/nomad-webview-windows'
@@ -368,21 +368,20 @@ export default function Browser () {
   }, [])
   const [logs, setLogs] = useState<LogEntry[]>([])
   const [source, setSource] = useState('')
-  // The address bar has focus (it hides the name tag then). recentsOpen: the recent-sites card that
-  // the bar's clock button opens, and recentsQuery what the bar held when it opened.
-  const [urlFocused, setUrlFocused] = useState(false)
-  const urlFocusedRef = useRef(urlFocused)
-  urlFocusedRef.current = urlFocused
-  const addressRef = useRef<TextInput>(null)
-  // Leave the address bar: its buttons come back. Blur the field too, so a later tap on it focuses
-  // it again (and sends onFocus) instead of finding it still focused under the plain layout.
-  const leaveAddress = useCallback(() => {
-    addressRef.current?.blur()
-    setUrlFocused(false)
+  // The recent-sites card (components/RecentsSheet.tsx) is where an address is typed: a tap on the
+  // address bar opens it with its field focused. recentsQuery is the tab's address when it opened.
+  const [recentsOpen, setRecentsOpen] = useState(false)
+  const [recentsQuery, setRecentsQuery] = useState('')
+  const openRecents = useCallback(() => {
+    const tab = tabsRef.current.find((tb) => tb.id === activeIdRef.current)
+    setRecentsQuery(tab && tab.kind !== 'home' ? tab.url : '')
+    setRecentsOpen(true)
   }, [])
-  // Focus the address bar after `ms` (a new tab, ready to type in). Only while the app is in front:
-  // a field focused in the background comes back focused with no keyboard, stuck in its editing
-  // layout. Going to the background cancels one still waiting.
+  // Leave typing an address: the card closes (a tab switch, the tab grid, the widget's other links).
+  const leaveAddress = useCallback(() => setRecentsOpen(false), [])
+  // Open the card after `ms` (a new tab, ready to type in). Only while the app is in front: a field
+  // focused in the background comes back with no keyboard. Going to the background cancels one
+  // still waiting.
   const focusTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const cancelFocusAddress = useCallback(() => {
     if (focusTimer.current) clearTimeout(focusTimer.current)
@@ -392,11 +391,9 @@ export default function Browser () {
     cancelFocusAddress()
     focusTimer.current = setTimeout(() => {
       focusTimer.current = null
-      if (AppState.currentState === 'active') addressRef.current?.focus()
+      if (AppState.currentState === 'active') openRecents()
     }, ms)
-  }, [cancelFocusAddress])
-  const [recentsOpen, setRecentsOpen] = useState(false)
-  const [recentsQuery, setRecentsQuery] = useState('')
+  }, [cancelFocusAddress, openRecents])
   // Find in page (the menu): the bar takes the address bar's place; the page draws the matches and
   // says how many (lib/findInPage.ts).
   const [findOpen, setFindOpen] = useState(false)
@@ -568,10 +565,15 @@ export default function Browser () {
   // The tabs from last time, in every Space (lib/savedTabs.ts). They come back once the Spaces are
   // loaded, as tabs that load when first shown. Links from other apps wait for them.
   const [tabsRestored, setTabsRestored] = useState(false)
+  // The kept tabs couldn't be read: nothing is saved this run, so they aren't written over.
+  const tabsUnreadable = useRef(false)
   useEffect(() => {
     if (!spacesApi.ready || tabsRestored) return
     let live = true
-    AsyncStorage.getItem(SAVED_TABS_KEY).then((raw) => {
+    // One more try after a moment before giving up on them.
+    const read = () => AsyncStorage.getItem(SAVED_TABS_KEY)
+      .catch(() => new Promise<string | null>((resolve) => setTimeout(resolve, 1000)).then(() => AsyncStorage.getItem(SAVED_TABS_KEY)))
+    read().then((raw) => {
       if (!live) return
       const saved = parseSavedTabs(raw)
       const here = activeSpaceIdRef.current
@@ -588,13 +590,17 @@ export default function Browser () {
         setTabs(tabsRef.current)
         setActiveId(now.length ? now[now.length - 1].id : activeTab.id)
       }
-    }).catch(() => {}).finally(() => { if (live) setTabsRestored(true) })
+    }).catch((err) => {
+      console.warn('could not read the saved tabs', err)
+      tabsUnreadable.current = true
+    }).finally(() => { if (live) setTabsRestored(true) })
     return () => { live = false }
   }, [spacesApi.ready, tabsRestored])
 
   // Keep every Space's tabs, a moment after they change and when the app goes to the background
   // (Android may close it from there without a word).
   const saveTabs = useCallback(() => {
+    if (tabsUnreadable.current) return
     const here = activeSpaceIdRef.current
     const known = new Set(spacesRef.current.map((sp) => sp.id))
     const out: SavedTabs = {}
@@ -616,6 +622,19 @@ export default function Browser () {
     if (!tabsRestored) return
     const sub = AppState.addEventListener('change', (next) => { if (next === 'background') saveTabs() })
     return () => sub.remove()
+  }, [tabsRestored, saveTabs])
+  // An update installed from inside the app (lib/updater.ts) replaces it while it may still be in
+  // front, and Android ends the app with no 'background' first. Keep the tabs as the download
+  // starts and as it nears its end, so the update opens on the same tabs.
+  useEffect(() => {
+    if (!tabsRestored) return
+    let saved = ''
+    return onUpdateState((st) => {
+      const mark = st.kind === 'installing' ? 'installing' : st.kind === 'downloading' ? (st.progress >= 0.9 ? 'ending' : 'starting') : ''
+      if (!mark || mark === saved) return
+      saved = mark
+      saveTabs()
+    })
   }, [tabsRestored, saveTabs])
 
   // Create a space and drop into it with a fresh tab (createSpace activates the new space).
@@ -734,28 +753,16 @@ export default function Browser () {
     [navTo, persist, names.resolve, openScreen, openInvite]
   )
 
-  // The recent-sites card (no dropdown under the bar, which covered the page as you typed). The
-  // address bar selects-all on focus, so the committed URL counts as no filter; anything typed over
-  // it fills the card's filter.
-  const openRecents = useCallback(() => {
-    const tab = tabsRef.current.find((tb) => tb.id === activeIdRef.current)
-    const input = tab?.input ?? ''
-    setRecentsQuery(tab && input.trim() !== tab.url.trim() ? input : '')
-    Keyboard.dismiss()
-    setRecentsOpen(true)
-  }, [])
-  // A tab close or switch sends no blur, so it leaves the address bar here, and the find bar goes:
-  // its matches were in the page that was on screen.
+  // A tab close or switch closes the recent-sites card, and the find bar goes: its matches were in
+  // the page that was on screen.
   useEffect(() => { leaveAddress(); closeFind() }, [activeId, leaveAddress, closeFind])
-  // Going to the background leaves the bar, and drops a focus still waiting to happen.
+  // Going to the background drops a card still waiting to open.
   useEffect(() => {
     const sub = AppState.addEventListener('change', (next) => {
-      if (next !== 'background') return
-      cancelFocusAddress()
-      if (urlFocusedRef.current) leaveAddress()
+      if (next === 'background') cancelFocusAddress()
     })
     return () => sub.remove()
-  }, [cancelFocusAddress, leaveAddress])
+  }, [cancelFocusAddress])
 
   // Back (-1) or forward (+1) in a tab's history (lib/navStack.ts): inside the WebView on screen
   // when both entries are its own pages, else by loading the entry. Back from a page opened from a
@@ -1172,13 +1179,6 @@ export default function Browser () {
     gridOpening.current = false
   }, [captureActive, leaveAddress])
 
-  // Closing the keyboard (Android back, or a tap on the page) leaves the address bar, as in Chrome,
-  // so the bar gets its buttons back instead of staying in its editing layout.
-  useEffect(() => {
-    if (!urlFocused) return
-    const sub = Keyboard.addListener('keyboardDidHide', leaveAddress)
-    return () => sub.remove()
-  }, [urlFocused, leaveAddress])
   const focusAddressOnReturn = useRef(false)
 
   // A URL from another Device's tabs (the tab grid) opens in a new tab here, and so does a link a page
@@ -1506,8 +1506,8 @@ export default function Browser () {
   const goBackActive = useCallback((): boolean => step(activeIdRef.current, -1), [step])
 
   // Android hardware back navigates back instead of exiting the app (lib/navStack.ts backAction).
-  // The address bar left in its editing layout with no keyboard up comes first: back leaves it, as
-  // in Chrome, rather than stepping the tab behind it. Returning false when there's
+  // The recent-sites card, where an address is typed, is a Modal and closes on back by itself.
+  // Returning false when there's
   // nowhere to go lets Android background the app as usual. A visible full-screen Modal (Library/…)
   // handles its own back via onRequestClose, so this handler won't fire while one is open — but the
   // AI panel is a plain in-tree overlay (see AiPanel), so closing it is this handler's job. Keeping
@@ -1518,11 +1518,10 @@ export default function Browser () {
     useCallback(() => {
       if (Platform.OS !== 'android') return
       const sub = BackHandler.addEventListener('hardwareBackPress', () => {
-        switch (backAction({ aiOpen, aiChatsOpen, finding: findOpenRef.current, editingAddress: urlFocusedRef.current })) {
+        switch (backAction({ aiOpen, aiChatsOpen, finding: findOpenRef.current })) {
           case 'closeAiChats': setAiChatsOpen(false); return true
           case 'closeAi': closeAi(); return true
           case 'closeFind': closeFind(); return true
-          case 'leaveAddress': leaveAddress(); return true
         }
         if (goBackActive()) return true
         const cur = tabsRef.current.find((tb) => tb.id === activeIdRef.current)
@@ -1538,7 +1537,7 @@ export default function Browser () {
         return false
       })
       return () => sub.remove()
-    }, [goBackActive, aiOpen, aiChatsOpen, leaveAddress, closeAi, closeFind, closeTab])
+    }, [goBackActive, aiOpen, aiChatsOpen, closeAi, closeFind, closeTab])
   )
 
   // --- render ------------------------------------------------------------
@@ -1698,21 +1697,15 @@ export default function Browser () {
       ) : (
       <AddressBar
         value={active.input}
-        onChangeText={(text) => patch(active.id, { input: text })}
-        onSubmit={() => { leaveAddress(); navigate(active.id, active.input) }}
+        onPressAddress={openRecents}
         onReload={reload}
         loading={active.kind === 'hyper' && active.render?.type === 'loading'}
         isHyper={isHyperUrl(active.input)}
         driveType={active.driveType}
-        editing={urlFocused}
-        onFocus={() => setUrlFocused(true)}
-        onBlur={() => setUrlFocused(false)}
-        onRecents={openRecents}
         hasDraft={!!active.hasDraft}
         draftPreviewing={!!active.draftPreviewing}
         onToggleDraft={onToggleDraftPreview}
-        siteName={!urlFocused && activeNames?.approved ? activeNames.approved.name : ''}
-        inputRef={addressRef}
+        siteName={activeNames?.approved ? activeNames.approved.name : ''}
         canReload={active.kind !== 'home'}
         tint={barTint}
         topInset={insets.top}
@@ -1863,6 +1856,7 @@ export default function Browser () {
         suggest={persist.suggest}
         iconFor={favicons.iconFor}
         onOpen={(url) => navigate(activeIdRef.current, url)}
+        onGo={(text) => navigate(activeIdRef.current, text)}
       />
 
       <NameSheet

@@ -1103,9 +1103,11 @@ The phone's navigation is a stack (`mobile/lib/navStack.ts`, tests in `tests/uni
   that tab shows again; one opened by another app closes and Android returns to the app.
 - Inside a screen, back steps back through its own trail first: folders in FileExplorer, linked
   notes in Notes.
-- On the browser screen, back closes the AI panel, then leaves the address bar, then steps the tab
-  (`backAction`). The bar's editing layout is the browser's `urlFocused` (AddressBar's `editing`
-  prop), not the field's own focus, and leaving it always blurs the field (`leaveAddress`).
+- On the browser screen, back closes the AI panel, then the find bar, then steps the tab
+  (`backAction`). The address bar has no text field: a tap opens the recent-sites card
+  (`RecentsSheet`, a `BottomSheet`) with its field focused (on the Modal's `onShow`), and an address
+  or search is typed there; its Go button and the keyboard's Go open it. A new tab from the tab
+  count or the widget opens the same card (`focusAddressSoon`). The card is a Modal, so back closes it.
 - An `IconButton`'s `onLongPress` runs when the finger lifts (`lib/hold.ts`): a back swipe from the
   edge starts as a touch on the button there, and the system cancels it once it takes the gesture.
 
@@ -1131,6 +1133,9 @@ A web tab never hands a web page to another browser.
   (`hb:tabs`, rules in `mobile/lib/savedTabs.ts`, tests `tests/unit/mobile-saved-tabs.test.js`). A
   restored tab is `deferred`: it loads the first time it is shown (`wakeTab` in `app/index.tsx`), so
   only the tab on screen loads at launch. Links from other apps and the widget wait for the restore.
+  An install from the in-app updater ends the app with no 'background' event, so the tabs are kept
+  again as its download starts and nears its end (`onUpdateState` in `lib/updater.ts`). If the kept
+  tabs can't be read at launch, nothing is saved that run, so they are never written over.
 - **Default browser.** `app.json` gives the activity a VIEW filter for http and https, so Android
   offers Nomad as the browser; a link from another app opens in a new tab (`fromApp`: back from its
   first page closes it and Android returns to the app). `app/+native-intent.tsx` keeps such links
