@@ -944,8 +944,15 @@ Devices writes every Profile Drive: a Device that can't asks through the Vault
 (`syncWriters` in `bg/ui/personas.js`, `syncPersonaWriters` on the phone). Onboarding offers the first Persona, which becomes the default and so
 the first Space's (skippable): desktop's setup window (`app/userland/setup/persona.js`, the last profile
 stage, marks `profileSetup`) and, once the phone is linked and the Vault has none, the phone
-(`mobile/lib/usePersonaOnboarding.ts` + `NewPersona`'s `onboarding` mode). `nomad.session` in the
-phone's WebView is not built yet. It is a public API, so the sync triad applies.
+(`mobile/lib/usePersonaOnboarding.ts` + `NewPersona`'s `onboarding` mode). It is a public API, so the
+sync triad applies.
+
+On the phone, `nomad.session` is `SESSION_SHIM` (`mobile/lib/types.ts`) in drive pages and, as the only
+`window.nomad` there, in web pages (`WEB_NOMAD_SHIM`). `mobile/lib/usePersonaLogin.ts` answers it with
+the site taken from the tab's own address (never from the page), shows the login sheet
+(`components/PersonaLogin.tsx`, desktop's prompt rules), and fires `change` on a Vault change;
+`mobile/backend/lib/sessions.mjs` (RPC_APPS `personas` `session`/`loginStart`/`login`/`logout`) reads
+and writes the same Session records as desktop, at the same paths, with the same writer check.
 
 ### The Persona Inbox (ADR-0036)
 

@@ -130,6 +130,25 @@ export function createPhoneVouches (deps) {
       soon()
     },
     vaultUpdated: soon,
+    // For the login sheet (lib/sessions.mjs): each Persona's accepted Vouches the user lets sites
+    // see, with their hosts' names, like desktop's bg/ui/vouches.js loginChoices.
+    async loginChoices (personaIds) {
+      if (!vault) return {}
+      await engine.refresh().catch(() => {})
+      const out = {}
+      const hosts = []
+      for (const id of personaIds) {
+        out[id] = engine.loginChoices(id)
+        hosts.push(...out[id].map((v) => v.host))
+      }
+      const titles = await engine.hostTitles(hosts).catch(() => ({}))
+      for (const id of personaIds) out[id] = out[id].map((v) => ({ ...v, hostTitle: titles[v.host] || '' }))
+      return out
+    },
+    // What a Session shows its site.
+    sessionVouches (personaId, ids) {
+      return vault ? engine.sessionVouches(personaId, ids) : []
+    },
     close () {
       clearTimeout(timer)
     },

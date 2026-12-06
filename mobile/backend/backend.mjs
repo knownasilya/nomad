@@ -29,6 +29,7 @@ import { createAiBridge } from './lib/ai-bridge.mjs'
 import { createPhoneInbox } from './lib/inbox.mjs'
 import { createPhoneVouches } from './lib/vouches.mjs'
 import { createInvites } from './lib/invites.mjs'
+import { createPhoneSessions } from './lib/sessions.mjs'
 import Protomux from 'protomux'
 import c from 'compact-encoding'
 import { createDevicePresence } from '../../shared/device-presence.mjs'
@@ -210,6 +211,25 @@ const vouches = createPhoneVouches({
   onChange: () => vaultChanged()
 })
 goodbye(() => vouches.close())
+
+// nomad.session in a tab (ADR-0031, lib/sessions.mjs): the login sheet's choices and the Sessions
+// sites hold, in the Vault records desktop uses.
+const sessions = createPhoneSessions({
+  vault: () => vault,
+  openProfile: (url, ms) => openProfile(url, ms),
+  profileWriters: (base) => profileWriters(base),
+  driveTitle: (key) => driveTitle(key),
+  createPersona: (args) => createPersona(args),
+  vouches
+})
+
+// Who is asking, for a drive page's login sheet: its /index.json title, or '' when it can't be read
+// in a few seconds (the sheet then shows the drive's key alone).
+async function driveTitle (key) {
+  const entry = await withTimeout(manager.open(DRIVE_AUTOBASE, keyBuf(key), () => {}, drivesNs[key] || null).catch(() => null), 3000)
+  const buf = entry ? await entry.reader.read('/index.json').catch(() => null) : null
+  try { return buf ? String(JSON.parse(b4a.toString(buf)).title || '') : '' } catch { return '' }
+}
 
 // Invite links (ADR-0040, lib/invites.mjs): make them for a shared Space this phone owns, answer the
 // joins they bring, and read one a friend sent. The UI notifies from `pending` (useInviteJoins).
@@ -958,6 +978,12 @@ async function handleApps ({ reqId, app, action, ...args }) {
     else if (app === 'personas' && action === 'endSession') value = await vaultApps.endPersonaSession(vault, args.path)
     else if (app === 'personas' && action === 'setDefault') value = await vaultApps.setDefaultPersona(vault, args.id || null)
     else if (app === 'personas' && action === 'setSpace') value = await vaultApps.setSpacePersona(vault, space, args.id || null)
+    // A page in a tab logging in with a Persona (nomad.session, lib/sessions.mjs). `url` is the tab's
+    // own address, from the UI, never one the page sent.
+    else if (app === 'personas' && action === 'session') value = await sessions.session({ space, url: args.url })
+    else if (app === 'personas' && action === 'loginStart') value = await sessions.loginStart({ space, url: args.url, perms: args.perms, maxAge: args.maxAge })
+    else if (app === 'personas' && action === 'login') value = await sessions.login({ space, url: args.url, perms: args.perms, maxAge: args.maxAge, answer: args.answer })
+    else if (app === 'personas' && action === 'logout') value = await sessions.logout({ space, url: args.url })
     else if (app === 'personas' && action === 'create') value = await createPersona(args)
     else if (app === 'personas' && action === 'get') value = await getPersona(args)
     else if (app === 'personas' && action === 'update') value = await updatePersona(args)

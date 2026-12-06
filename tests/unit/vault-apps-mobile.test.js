@@ -20,6 +20,8 @@ import * as names from '../../shared/names.mjs'
 import * as jl from '../../shared/jobs.mjs'
 import * as du from '../../shared/device-updates.mjs'
 import * as phone from '../../mobile/backend/lib/vault-apps.mjs'
+import { createPhoneSessions } from '../../mobile/backend/lib/sessions.mjs'
+import * as pe from '../../shared/personas.mjs'
 
 let Autobase, Hyperbee, Corestore, b4a
 let open, apply
@@ -972,6 +974,123 @@ describe('phone Assets', () => {
       } finally {
         await close()
       }
+    })
+  }, 30000)
+})
+
+// nomad.session on the phone (ADR-0031, mobile/backend/lib/sessions.mjs): the same Session records
+// desktop's bg/ui/personas.js reads and writes, at the same paths (sha256 of the origin).
+describe('phone logs a page in with a Persona (nomad.session)', () => {
+  const PID = 'abcd1234abcd1234'
+  const ORIGIN = 'https://example.com'
+  const URL_ = 'https://example.com/forum/thread/1'
+  const sessionPathFor = (space, pid, origin) => pe.sessionPath(space, pid, crypto.createHash('sha256').update(origin).digest('hex'))
+
+  // A Persona the computer made: its Profile Drive's only writer is its own key (creator).
+  async function withPersona (computer, extra = {}) {
+    await computer.append(putJson(pe.personaPath(PID), { type: 'nomad/persona', id: PID, label: 'Me', profileUrl: `hyper://${KEY}/`, creator: KEY, createdAt: 'x', updatedAt: 'x', ...extra }))
+    await computer.append(putJson(pe.DEFAULT_PATH, { type: 'nomad/persona-default', personaId: PID }))
+    await computer.update()
+  }
+
+  function sessionsFor (base, { manifest = { type: 'walled.garden/person', title: 'Ada' }, writers = [] } = {}) {
+    let n = 0
+    return createPhoneSessions({
+      vault: () => base,
+      openProfile: async () => ({
+        drive: {},
+        reader: { read: async (p) => (p === '/index.json' && manifest ? Buffer.from(JSON.stringify(manifest)) : null) }
+      }),
+      profileWriters: async () => writers,
+      driveTitle: async () => 'A forum',
+      createPersona: async () => { throw new Error('not here') },
+      randomBytes: (len) => Buffer.alloc(len, ++n)
+    })
+  }
+
+  it('sees the Session the computer granted, by the Space and the page’s origin', async () => {
+    await withDevices(async ({ computer, phone: base }) => {
+      await withPersona(computer)
+      const rec = pe.makeSession({ id: 'k3vsessionid', origin: ORIGIN, personaId: PID, space: SPACE, perms: ['profile'] })
+      await computer.append(putJson(sessionPathFor(SPACE, PID, ORIGIN), rec))
+      await computer.update()
+      await until(async () => !!(await readJson(base, sessionPathFor(SPACE, PID, ORIGIN))))
+
+      const s = sessionsFor(base)
+      expect(await s.session({ space: SPACE, url: URL_ })).toEqual({
+        id: 'k3vsessionid', perms: ['profile'], createdAt: rec.createdAt,
+        profile: { url: `hyper://${KEY}/`, title: 'Ada' }
+      })
+      // Another Space, or another site, has none.
+      expect(await s.session({ space: 'd'.repeat(64), url: URL_ })).toBeNull()
+      expect(await s.session({ space: SPACE, url: 'https://other.example/' })).toBeNull()
+      // Already logged in with all it asks: no sheet.
+      expect(await s.loginStart({ space: SPACE, url: URL_, perms: ['profile'] })).toMatchObject({ session: { id: 'k3vsessionid' } })
+      // Asking for more shows the sheet, with the Persona picked.
+      const { choices } = await s.loginStart({ space: SPACE, url: URL_, perms: ['profile', 'email'] })
+      expect(choices).toMatchObject({
+        site: { kind: 'web', host: 'example.com', secure: true },
+        pickedId: PID,
+        perms: ['profile', 'email'],
+        vaultReady: true
+      })
+      expect(choices.personas).toEqual([expect.objectContaining({ id: PID, label: 'Me', title: 'Ada', state: 'usable' })])
+    })
+  }, 30000)
+
+  it('logs in where the computer reads it, keeps the id when widened, and logs out everywhere', async () => {
+    await withDevices(async ({ computer, phone: base }) => {
+      await withPersona(computer)
+      await until(async () => !!(await readJson(base, pe.personaPath(PID))))
+      const s = sessionsFor(base)
+
+      const first = await s.login({ space: SPACE, url: URL_, perms: ['profile'], answer: { personaId: PID, perms: ['profile'] } })
+      expect(first).toMatchObject({ perms: ['profile'], profile: { title: 'Ada' } })
+      const path = sessionPathFor(SPACE, PID, ORIGIN)
+      await until(async () => !!(await readJson(computer, path)))
+      expect(await readJson(computer, path)).toMatchObject({ type: 'nomad/session', id: first.id, origin: ORIGIN, personaId: PID, space: SPACE, perms: ['profile'] })
+
+      // Widen it with an email typed in the sheet: same id, and the email is saved on the Persona.
+      const second = await s.login({ space: SPACE, url: URL_, perms: ['profile', 'email'], answer: { personaId: PID, perms: ['profile', 'email'], email: 'ada@example.org' } })
+      expect(second.id).toBe(first.id)
+      expect(second).toMatchObject({ perms: ['profile', 'email'], email: 'ada@example.org' })
+      await until(async () => (await readJson(computer, pe.personaPath(PID)))?.email === 'ada@example.org')
+
+      // A partial grant is normal: unticking the profile leaves the random id only.
+      const other = 'https://two.example'
+      const bare = await s.login({ space: SPACE, url: other + '/', perms: ['profile'], answer: { personaId: PID, perms: [] } })
+      expect(bare).toEqual({ id: expect.any(String), perms: [], createdAt: expect.any(String) })
+      expect(bare.id).not.toBe(first.id)
+
+      await s.logout({ space: SPACE, url: URL_ })
+      expect(await s.session({ space: SPACE, url: URL_ })).toBeNull()
+      await until(async () => !(await readJson(computer, path)))
+    })
+  }, 30000)
+
+  it('won’t log in as a Persona whose drive has a writer that isn’t one of your devices', async () => {
+    await withDevices(async ({ computer, phone: base }) => {
+      await withPersona(computer)
+      await until(async () => !!(await readJson(base, pe.personaPath(PID))))
+      const s = sessionsFor(base, { writers: ['9'.repeat(64)] })
+      const { choices } = await s.loginStart({ space: SPACE, url: URL_, perms: [] })
+      expect(choices.pickedId).toBeNull()
+      expect(choices.personas[0]).toMatchObject({ state: 'foreign-writers' })
+      await expect(s.login({ space: SPACE, url: URL_, perms: [], answer: { personaId: PID, perms: [] } })).rejects.toThrow(/can’t log in/)
+    })
+  }, 30000)
+
+  it('answers a bad argument like desktop, and names a drive site by its key', async () => {
+    await withDevices(async ({ computer, phone: base }) => {
+      await withPersona(computer)
+      await until(async () => !!(await readJson(base, pe.personaPath(PID))))
+      const s = sessionsFor(base)
+      expect(await s.loginStart({ space: SPACE, url: URL_, perms: ['contacts'] })).toEqual({ invalid: { name: 'TypeError', message: expect.stringMatching(/can’t grant/) } })
+      expect(await s.loginStart({ space: SPACE, url: URL_, perms: 'profile' })).toMatchObject({ invalid: { name: 'TypeError' } })
+      const drive = 'e'.repeat(64)
+      const { choices } = await s.loginStart({ space: SPACE, url: `hyper://${drive}/posts/x/`, perms: [] })
+      expect(choices.site).toEqual({ kind: 'drive', key: drive, title: 'A forum', origin: `hyper://${drive}` })
+      await expect(s.loginStart({ space: SPACE, url: 'about:blank', perms: [] })).rejects.toThrow(/can ask you to log in/)
     })
   }, 30000)
 })
