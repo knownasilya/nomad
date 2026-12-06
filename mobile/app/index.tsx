@@ -68,6 +68,7 @@ import { parseColor, tintTheme, PAGE_CANVAS } from '../lib/siteTheme'
 import webViewInsets from '../modules/nomad-webview-insets'
 import webViewWindows from '../modules/nomad-webview-windows'
 import browserIntents, { type SharedText } from '../modules/nomad-browser-intents'
+import { pagesToKeep } from '../lib/keptPages'
 import { SAVED_TABS_KEY, parseSavedTabs, saveSpaceTabs, saveTab, isBlank, type SavedTab, type SavedTabs } from '../lib/savedTabs'
 import { sharedAddress, isWebLink, isUnusedTab, desktopUserAgent, menuLink } from '../lib/browserIntents'
 import { findJs } from '../lib/findInPage'
@@ -194,10 +195,11 @@ function restoredTab (saved: SavedTab): Tab {
   }
 }
 
-// A Space's tabs as you leave it. The tab on screen loses its WebView, so a web tab waits like a
-// restored one and loads the page it was on when the Space is shown again.
-function leaveSpaceTabs (tabs: Tab[], activeId: string): { tabs: Tab[]; activeId: string } {
-  return { tabs: tabs.map((tb) => (tb.id === activeId && tb.kind === 'web' ? { ...tb, deferred: true } : tb)), activeId }
+// A Space's tabs as you leave it. Its tabs lose their WebViews (the one on screen and those kept
+// loaded behind it), so a web tab waits like a restored one and loads the page it was on when the
+// Space is shown again.
+function leaveSpaceTabs (tabs: Tab[], activeId: string, mounted: Set<string>): { tabs: Tab[]; activeId: string } {
+  return { tabs: tabs.map((tb) => ((tb.id === activeId || mounted.has(tb.id)) && tb.kind === 'web' ? { ...tb, deferred: true } : tb)), activeId }
 }
 
 // Same scheme and host (a hyper:// drive is its key): a site keeps its color across its own pages.
@@ -549,7 +551,7 @@ export default function Browser () {
   const switchSpace = useCallback((id: string) => {
     const cur = activeSpaceIdRef.current
     if (id === cur) return
-    tabsBySpace.current[cur] = leaveSpaceTabs(tabsRef.current, activeIdRef.current)
+    tabsBySpace.current[cur] = leaveSpaceTabs(tabsRef.current, activeIdRef.current, mountedRef.current)
     const saved = tabsBySpace.current[id]
     if (saved && saved.tabs.length) {
       setTabs(saved.tabs)
@@ -640,7 +642,7 @@ export default function Browser () {
   // Create a space and drop into it with a fresh tab (createSpace activates the new space).
   const onCreateSpace = useCallback(async (opts: { name: string; color: string }) => {
     const cur = activeSpaceIdRef.current
-    tabsBySpace.current[cur] = leaveSpaceTabs(tabsRef.current, activeIdRef.current)
+    tabsBySpace.current[cur] = leaveSpaceTabs(tabsRef.current, activeIdRef.current, mountedRef.current)
     const sp = await spacesApi.createSpace(opts)
     const fresh = blankTab()
     if (sp) tabsBySpace.current[sp.id] = { tabs: [fresh], activeId: fresh.id }
@@ -709,12 +711,15 @@ export default function Browser () {
       // Same drive, different file? Keep it open — don't close/rejoin.
       const sameDrive = entry.kind === 'hyper' && !!tab.driveKey && hyperKeyOf(entry.url) === tab.driveKey.toLowerCase()
       if (tab.driveKey && !sameDrive) backend.close(tab.driveType, tab.driveKey)
-      setLogs([]) // page-scoped console resets on navigation
-      setSource('')
-      // Any navigation (typed URL, a recent site, back/forward, home button) leaves the address bar,
-      // and the find bar.
-      leaveAddress()
-      closeFind()
+      // Any navigation on screen (typed URL, a recent site, back/forward, home button) resets the
+      // page's console and leaves the address card and the find bar. A tab kept loaded behind it
+      // (a link its page followed) leaves them be.
+      if (id === activeIdRef.current) {
+        setLogs([])
+        setSource('')
+        leaveAddress()
+        closeFind()
+      }
       const fields = fieldsFor(tab, entry, sameDrive)
       const session = newSession()
       setTabs((prev) =>
@@ -806,17 +811,31 @@ export default function Browser () {
     }
   }, [patch, navTo, persist])
   useEffect(() => { if (active.deferred) wakeTab(active.id) }, [active.id, active.deferred, wakeTab])
-  // Only the tab on screen has a WebView, so a web tab you leave loses its page. It waits like a
+  // The tabs shown most recently, newest first (pagesToKeep keeps their pages loaded).
+  const [recentTabs, setRecentTabs] = useState<string[]>([])
+  useEffect(() => {
+    setRecentTabs((prev) => (prev[0] === activeId ? prev : [activeId, ...prev.filter((x) => x !== activeId)].slice(0, 32)))
+  }, [activeId])
+  const mountedIds = useMemo(() => pagesToKeep(tabs, active.id, recentTabs), [tabs, active.id, recentTabs])
+  const mountedKey = mountedIds.join(' ')
+  const mountedRef = useRef(new Set<string>())
+  // A web tab whose WebView goes (one more tab pushed it out) loses its page. It waits like a
   // restored tab and loads the page it was on (its history entry) when you come back, in a new
   // WebView session; its WebView's source alone is the address it first loaded.
-  const shownTab = useRef(activeId)
   useEffect(() => {
-    const left = shownTab.current
-    shownTab.current = activeId
-    if (left === activeId) return
-    const tab = tabsRef.current.find((tb) => tb.id === left)
-    if (tab && tab.kind === 'web' && !tab.deferred) patch(left, { deferred: true })
-  }, [activeId, patch])
+    const now = new Set(mountedKey ? mountedKey.split(' ') : [])
+    for (const id of mountedRef.current) {
+      if (now.has(id)) continue
+      const tab = tabsRef.current.find((tb) => tb.id === id)
+      if (tab && tab.kind === 'web' && !tab.deferred) patch(id, { deferred: true })
+    }
+    mountedRef.current = now
+  }, [mountedKey, patch])
+  // A tab's WebView keeps its ref here while it is mounted.
+  const registerWebView = useCallback((id: string, ref: WebView | null) => {
+    if (ref) webviews.current[id] = ref
+    else delete webviews.current[id]
+  }, [])
 
   const reload = useCallback(() => {
     if (active.kind === 'web' || (active.kind === 'hyper' && active.render?.type === 'http')) {
@@ -870,28 +889,29 @@ export default function Browser () {
   const backendRef = useRef(backend)
   backendRef.current = backend
 
-  // Messages posted by a page WebView: in-page link navigation, captured console
-  // output, in-page nomad.* calls (the NOMAD_SHIM bridge), and view-source.
+  // Messages posted by a tab's page WebView (the one on screen or one kept loaded behind it): in-page
+  // link navigation, captured console output, in-page nomad.* calls (the NOMAD_SHIM bridge), and
+  // view-source. Each goes to the tab it came from.
   const handleWebMessage = useCallback(
-    (data: string) => {
+    (tabId: string, data: string) => {
       let msg: any
       try { msg = JSON.parse(data) } catch { return }
-      if (msg.type === 'navigate' && typeof msg.url === 'string') navigate(activeIdRef.current, msg.url)
+      if (msg.type === 'navigate' && typeof msg.url === 'string') navigate(tabId, msg.url)
       // A web tab showing an RSS or Atom feed as XML (FEED_JS).
       else if (msg.type === 'feed' && typeof msg.url === 'string' && /^https?:\/\//.test(msg.url)) {
-        const tab = tabsRef.current.find((tb) => tb.id === activeIdRef.current)
+        const tab = tabsRef.current.find((tb) => tb.id === tabId)
         if (tab?.kind === 'web') openFeed(msg.url, true)
       }
       // Find in page's answer (lib/findInPage.ts), from the page on screen.
-      else if (msg.type === 'find' && findOpenRef.current) {
+      else if (msg.type === 'find' && findOpenRef.current && tabId === activeIdRef.current) {
         setFindResult({ count: Number(msg.count) || 0, index: Number(msg.index) || 0 })
       }
-      else if (msg.type === 'console') setLogs((prev) => [...prev.slice(-199), { level: msg.level, text: msg.text, ts: Date.now() }])
-      else if (msg.type === 'source') setSource(String(msg.html || ''))
+      else if (msg.type === 'console' && tabId === activeIdRef.current) setLogs((prev) => [...prev.slice(-199), { level: msg.level, text: msg.text, ts: Date.now() }])
+      else if (msg.type === 'source' && tabId === activeIdRef.current) setSource(String(msg.html || ''))
       // A page's icon (FAVICON_JS). Kept per site. A drive page is served from the loopback gateway,
       // so it counts toward the tab's hyper:// drive, and only a data URL outlives the gateway port.
       else if (msg.type === 'favicon') {
-        const tab = tabsRef.current.find((tb) => tb.id === activeIdRef.current)
+        const tab = tabsRef.current.find((tb) => tb.id === tabId)
         if (!tab) return
         const dataUrl = typeof msg.dataUrl === 'string' && msg.dataUrl.startsWith('data:image/') ? msg.dataUrl : null
         if (tab.kind === 'hyper' && tab.url && dataUrl) favicons.remember(tab.url, dataUrl)
@@ -900,20 +920,20 @@ export default function Browser () {
           if (dataUrl || href) favicons.remember(msg.page, (dataUrl || href)!)
         }
       }
-      // The site's color for the top bar (THEME_COLOR_JS). Only the active tab's page is mounted.
+      // The site's color for the top bar (THEME_COLOR_JS), kept on the tab whose page sent it.
       else if (msg.type === 'theme-color') {
         const color = parseColor(msg.color) ? String(msg.color) : null
-        const tab = tabsRef.current.find((tb) => tb.id === activeIdRef.current)
+        const tab = tabsRef.current.find((tb) => tb.id === tabId)
         if (tab && tab.kind !== 'home' && (tab.themeColor ?? null) !== color) patch(tab.id, { themeColor: color })
       }
       // The color at the bottom of the page, for the navigation bar under it (PAGE_BG_JS).
       else if (msg.type === 'page-bg') {
         const color = parseColor(msg.color) ? String(msg.color) : null
-        const tab = tabsRef.current.find((tb) => tb.id === activeIdRef.current)
+        const tab = tabsRef.current.find((tb) => tb.id === tabId)
         if (tab && tab.kind !== 'home' && (tab.pageBg ?? null) !== color) patch(tab.id, { pageBg: color })
       }
       else if (msg.type === 'nomad-rpc' && msg.payload && msg.payload.id) {
-        const wv = webviews.current[activeIdRef.current]
+        const wv = webviews.current[tabId]
         backendRef.current.nomad(msg.payload).then((result) => {
           wv?.injectJavaScript(`window.__nomadResolve(${JSON.stringify(msg.payload.id)}, ${JSON.stringify(result)}); true;`)
         })
@@ -923,7 +943,7 @@ export default function Browser () {
       // consent is shown as a NATIVE dialog here — the page never sees it.
       else if (msg.type === 'nomad-ai-chat' && msg.payload && msg.payload.id) {
         const id = msg.payload.id
-        const wv = webviews.current[activeIdRef.current]
+        const wv = webviews.current[tabId]
         const inject = (ev: unknown) =>
           wv?.injectJavaScript(`window.__nomadAiEvent(${JSON.stringify(id)}, ${JSON.stringify(ev)}); true;`)
         // A page's turn is never personal, whatever it posts: no names, other Drives, Notes or
@@ -1324,6 +1344,9 @@ export default function Browser () {
     // A frame inside the page doesn't send the user anywhere. (Android doesn't say; iOS does.)
     if (req.isTopFrame === false) return false
     if (route.to === 'tab') navigate(id, route.url)
+    // A page kept loaded behind the one on screen can't open an app, a sheet or a screen over the
+    // tab you're in (Chrome doesn't let a background tab do that either).
+    else if (id !== activeIdRef.current) return false
     else if (route.to === 'reader') openFeed(route.url)
     else if (route.to === 'messages') openScreen({ name: 'messages', link: route.url })
     else if (route.to === 'invite') openInvite(route.url)
@@ -1541,6 +1564,31 @@ export default function Browser () {
   )
 
   // --- render ------------------------------------------------------------
+  // What a new tab's page shows (the Home component in TabPane).
+  const homeData: HomeData = {
+    pins: persist.pins,
+    history: persist.history,
+    iconFor: favicons.iconFor,
+    suggest: persist.suggest,
+    onAddPin: (url, title) => persist.setPinned(url, title, true),
+    onRemovePin: (url) => persist.setPinned(url, '', false),
+    onRefresh: persist.refreshSynced,
+    dashboard: {
+      apps: backend.apps,
+      onVaultChange: backend.onVaultChange,
+      space: spacesApi.activeSpace.rootDriveKey || undefined,
+      onOpenJob: (jobId) => openScreen({ name: 'jobs', jobId }),
+      onOpenMessages: (personaId, other) => openScreen({ name: 'messages', personaId, with: other }),
+      onOpenCalendar: (day) => openScreen({ name: 'calendar', day }),
+      onOpenNote: (noteId) => openScreen({ name: 'notes', noteId }),
+      onOpenAsset: (assetId) => openScreen({ name: 'assets', assetId }),
+      // Someone asks to join a shared Space: its invite sheet, where they're let in.
+      onOpenJoin: (key) => {
+        const sp = spacesApi.spaces.find((x) => x.rootDriveKey === key)
+        setInviteSpace({ rootDriveKey: key, name: sp?.name || 'Space' })
+      }
+    }
+  }
   const canBack = active.sp > 0
   const canForward = active.sp < active.stack.length - 1
   const bookmarked = persist.isBookmarked(active.url)
@@ -1720,9 +1768,10 @@ export default function Browser () {
       />
       )}
 
-      {/* Only the active tab is mounted: keeping inactive panes in an absolute
-          stack let Android WebViews (which ignore zIndex) paint over the active
-          one. Per-tab navigation state lives in `tabs`, so nothing is lost.
+      {/* The tab on screen and the tabs used just before it (pagesToKeep) each keep a mounted pane,
+          so switching back shows the page as it was. A pane not on screen sits beside the content
+          area, which clips it, and is see-through and untouchable: Android WebViews ignore zIndex,
+          so a pane stacked on top of the active one would paint over it.
           contentRef is what the tab grid's thumbnail captures; collapsable={false} keeps the
           View in the native tree on Android so there is something to capture. */}
       <View
@@ -1731,42 +1780,36 @@ export default function Browser () {
         style={s.content}
         onLayout={(e) => { contentSize.current = { width: e.nativeEvent.layout.width, height: e.nativeEvent.layout.height } }}
       >
-        <TabPane
-          key={active.id}
-          tab={active}
-          home={{
-            pins: persist.pins,
-            history: persist.history,
-            iconFor: favicons.iconFor,
-            suggest: persist.suggest,
-            onAddPin: (url, title) => persist.setPinned(url, title, true),
-            onRemovePin: (url) => persist.setPinned(url, '', false),
-            onRefresh: persist.refreshSynced,
-            dashboard: {
-              apps: backend.apps,
-              onVaultChange: backend.onVaultChange,
-              space: spacesApi.activeSpace.rootDriveKey || undefined,
-              onOpenJob: (jobId) => openScreen({ name: 'jobs', jobId }),
-              onOpenMessages: (personaId, other) => openScreen({ name: 'messages', personaId, with: other }),
-              onOpenCalendar: (day) => openScreen({ name: 'calendar', day }),
-              onOpenNote: (noteId) => openScreen({ name: 'notes', noteId }),
-              onOpenAsset: (assetId) => openScreen({ name: 'assets', assetId }),
-              // Someone asks to join a shared Space: its invite sheet, where they're let in.
-              onOpenJoin: (key) => {
-                const sp = spacesApi.spaces.find((x) => x.rootDriveKey === key)
-                setInviteSpace({ rootDriveKey: key, name: sp?.name || 'Space' })
-              }
-            }
-          }}
-          onNavigate={(url) => navigate(active.id, url)}
-          onWebNav={(nav) => onWebNav(active.id, nav)}
-          onWebRequest={(req) => onWebRequest(active.id, req)}
-          onHyperNav={(hyperUrl, canGoBack, canGoForward, title, index) => onHyperNav(active.id, hyperUrl, canGoBack, canGoForward, title, index)}
-          onMessage={handleWebMessage}
-          onClearHistory={persist.clearHistory}
-          onOpenLibrary={() => openScreen({ name: 'library' })}
-          registerWebView={(ref) => { webviews.current[active.id] = ref }}
-        />
+        {mountedIds.map((id) => {
+          const tb = id === active.id ? active : tabs.find((x) => x.id === id)
+          if (!tb) return null
+          const shown = tb.id === active.id
+          return (
+            <View
+              key={tb.id}
+              style={shown ? s.pane : s.paneHidden}
+              pointerEvents={shown ? 'auto' : 'none'}
+              importantForAccessibility={shown ? 'auto' : 'no-hide-descendants'}
+              accessibilityElementsHidden={!shown}
+            >
+              <TabPane
+                tab={tb}
+                home={homeData}
+                onNavigate={(url) => navigate(tb.id, url)}
+                onWebNav={(nav) => onWebNav(tb.id, nav)}
+                onWebRequest={(req) => onWebRequest(tb.id, req)}
+                onHyperNav={(hyperUrl, canGoBack, canGoForward, title, index) => onHyperNav(tb.id, hyperUrl, canGoBack, canGoForward, title, index)}
+                onMessage={(data) => handleWebMessage(tb.id, data)}
+                onClearHistory={persist.clearHistory}
+                onOpenLibrary={() => openScreen({ name: 'library' })}
+                registerWebView={(ref) => registerWebView(tb.id, ref)}
+                // Android ended the page's renderer (memory, most often while the tab was behind):
+                // the tab loads its page again, now if it's on screen, or when it's next shown.
+                onRendererGone={() => patch(tb.id, { deferred: true, loading: false })}
+              />
+            </View>
+          )
+        })}
       </View>
 
       <UpdateBanner />
@@ -2132,7 +2175,8 @@ function TabPane ({
   onClearHistory,
   onOpenLibrary,
   registerWebView,
-  onHyperNav
+  onHyperNav,
+  onRendererGone
 }: {
   tab: Tab
   home: HomeData
@@ -2144,6 +2188,7 @@ function TabPane ({
   onOpenLibrary: () => void
   registerWebView: (ref: WebView | null) => void
   onHyperNav: (hyperUrl: string, canGoBack: boolean, canGoForward: boolean, title?: string, index?: number) => void
+  onRendererGone: () => void
 }) {
   if (tab.kind === 'home') {
     return (
@@ -2176,6 +2221,7 @@ function TabPane ({
       onMessage={(e) => onMessage(e.nativeEvent.data)}
       injectedJavaScriptBeforeContentLoaded={CONSOLE_SHIM}
       injectedJavaScript={FEED_JS + FAVICON_JS + THEME_COLOR_JS + PAGE_BG_JS}
+      onRenderProcessGone={onRendererGone}
       webviewDebuggingEnabled
       allowsBackForwardNavigationGestures
     />
@@ -2253,11 +2299,11 @@ function Home ({
 function makeStyles (t: Theme) {
   return StyleSheet.create({
     root: { flex: 1, backgroundColor: t.bg },
-    content: { flex: 1, position: 'relative', backgroundColor: t.bg },
-    // display:'none' (not opacity:0) so inactive panes are removed from native
-    // layout — Android WebViews ignore zIndex and otherwise paint over the
-    // active tab. Components stay mounted, so tab state is preserved.
-    hidden: { display: 'none' },
+    content: { flex: 1, position: 'relative', overflow: 'hidden', backgroundColor: t.bg },
+    pane: { ...StyleSheet.absoluteFillObject },
+    // A page kept loaded behind the one on screen: its full size (so the page never relays out to
+    // nothing and loses its place), just past the content area's right edge, which clips it.
+    paneHidden: { position: 'absolute', top: 0, bottom: 0, width: '100%', left: '100%', opacity: 0 },
     home: { flex: 1, backgroundColor: t.bg },
     homeContent: { padding: 20, paddingBottom: 40 },
     brandRow: { flexDirection: 'row', alignItems: 'center', gap: 12, marginTop: 8 },
