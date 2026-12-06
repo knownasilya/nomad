@@ -159,6 +159,12 @@ function subscribe (listener: () => void) {
   return () => { listeners.delete(listener) }
 }
 
+// Hear every change to the update's state without rendering (the browser keeps its tabs before an
+// install replaces the app).
+export function onUpdateState (listener: (state: UpdateState) => void): () => void {
+  return subscribe(() => listener(state))
+}
+
 export function useUpdateState (): UpdateState {
   return useSyncExternalStore(subscribe, () => state)
 }

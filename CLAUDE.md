@@ -1133,6 +1133,9 @@ A web tab never hands a web page to another browser.
   (`hb:tabs`, rules in `mobile/lib/savedTabs.ts`, tests `tests/unit/mobile-saved-tabs.test.js`). A
   restored tab is `deferred`: it loads the first time it is shown (`wakeTab` in `app/index.tsx`), so
   only the tab on screen loads at launch. Links from other apps and the widget wait for the restore.
+  An install from the in-app updater ends the app with no 'background' event, so the tabs are kept
+  again as its download starts and nears its end (`onUpdateState` in `lib/updater.ts`). If the kept
+  tabs can't be read at launch, nothing is saved that run, so they are never written over.
 - **Default browser.** `app.json` gives the activity a VIEW filter for http and https, so Android
   offers Nomad as the browser; a link from another app opens in a new tab (`fromApp`: back from its
   first page closes it and Android returns to the app). `app/+native-intent.tsx` keeps such links

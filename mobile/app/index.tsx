@@ -63,7 +63,7 @@ import { useTheme, radius, type Theme } from '../lib/theme'
 import { CONSOLE_SHIM, FAVICON_JS, THEME_COLOR_JS, PAGE_BG_JS, VIEW_SOURCE_JS, type ContentMsg, type StatusMsg, type ErrorMsg, type LogEntry } from '../lib/types'
 import { publishTabs, setTabActions, type TabThumb } from '../lib/tabSwitcher'
 import { useShareOpenTabs, type DeviceTabsList, type SyncedSpace } from '../lib/openTabs'
-import { checkForUpdate } from '../lib/updater'
+import { checkForUpdate, onUpdateState } from '../lib/updater'
 import { parseColor, tintTheme, PAGE_CANVAS } from '../lib/siteTheme'
 import webViewInsets from '../modules/nomad-webview-insets'
 import webViewWindows from '../modules/nomad-webview-windows'
@@ -565,10 +565,15 @@ export default function Browser () {
   // The tabs from last time, in every Space (lib/savedTabs.ts). They come back once the Spaces are
   // loaded, as tabs that load when first shown. Links from other apps wait for them.
   const [tabsRestored, setTabsRestored] = useState(false)
+  // The kept tabs couldn't be read: nothing is saved this run, so they aren't written over.
+  const tabsUnreadable = useRef(false)
   useEffect(() => {
     if (!spacesApi.ready || tabsRestored) return
     let live = true
-    AsyncStorage.getItem(SAVED_TABS_KEY).then((raw) => {
+    // One more try after a moment before giving up on them.
+    const read = () => AsyncStorage.getItem(SAVED_TABS_KEY)
+      .catch(() => new Promise<string | null>((resolve) => setTimeout(resolve, 1000)).then(() => AsyncStorage.getItem(SAVED_TABS_KEY)))
+    read().then((raw) => {
       if (!live) return
       const saved = parseSavedTabs(raw)
       const here = activeSpaceIdRef.current
@@ -585,13 +590,17 @@ export default function Browser () {
         setTabs(tabsRef.current)
         setActiveId(now.length ? now[now.length - 1].id : activeTab.id)
       }
-    }).catch(() => {}).finally(() => { if (live) setTabsRestored(true) })
+    }).catch((err) => {
+      console.warn('could not read the saved tabs', err)
+      tabsUnreadable.current = true
+    }).finally(() => { if (live) setTabsRestored(true) })
     return () => { live = false }
   }, [spacesApi.ready, tabsRestored])
 
   // Keep every Space's tabs, a moment after they change and when the app goes to the background
   // (Android may close it from there without a word).
   const saveTabs = useCallback(() => {
+    if (tabsUnreadable.current) return
     const here = activeSpaceIdRef.current
     const known = new Set(spacesRef.current.map((sp) => sp.id))
     const out: SavedTabs = {}
@@ -613,6 +622,19 @@ export default function Browser () {
     if (!tabsRestored) return
     const sub = AppState.addEventListener('change', (next) => { if (next === 'background') saveTabs() })
     return () => sub.remove()
+  }, [tabsRestored, saveTabs])
+  // An update installed from inside the app (lib/updater.ts) replaces it while it may still be in
+  // front, and Android ends the app with no 'background' first. Keep the tabs as the download
+  // starts and as it nears its end, so the update opens on the same tabs.
+  useEffect(() => {
+    if (!tabsRestored) return
+    let saved = ''
+    return onUpdateState((st) => {
+      const mark = st.kind === 'installing' ? 'installing' : st.kind === 'downloading' ? (st.progress >= 0.9 ? 'ending' : 'starting') : ''
+      if (!mark || mark === saved) return
+      saved = mark
+      saveTabs()
+    })
   }, [tabsRestored, saveTabs])
 
   // Create a space and drop into it with a fresh tab (createSpace activates the new space).
