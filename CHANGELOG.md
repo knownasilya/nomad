@@ -2,6 +2,20 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+## [1.56.0](https://github.com/knownasilya/nomad/compare/v1.55.0...v1.56.0) (2026-12-06)
+
+
+### Features
+
+* **mobile:** tapping the address bar opens the recent sites card, focused ([d9473f2](https://github.com/knownasilya/nomad/commit/d9473f242a0d2c2dd9b2748bc55a4ed85dec5386))
+
+
+### Bug Fixes
+
+* **mobile:** drop the check on the active Space in the Spaces card ([648022c](https://github.com/knownasilya/nomad/commit/648022ca43c65122a1b4e954249c82dceb5602fd))
+* **mobile:** keep open tabs across an in-app update ([bff59da](https://github.com/knownasilya/nomad/commit/bff59da096af6ead0958906bdc43177c3532e7d9))
+* **mobile:** keep recent tabs' pages loaded, so switching back doesn't reload ([254dd1c](https://github.com/knownasilya/nomad/commit/254dd1ca41b15306744dcbf2913aa3a20641fa76))
+
 ## [1.55.0](https://github.com/knownasilya/nomad/compare/v1.54.0...v1.55.0) (2026-12-06)
 
 
