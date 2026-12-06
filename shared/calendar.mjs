@@ -190,7 +190,7 @@ export function normalizeRepeat(r) {
 // (a member's name in a shared Space), kept from the first save.
 /**
  * @param {{ id: string, title?: string, start?: string, end?: string, allDay?: boolean, location?: string,
- *   notes?: string, repeat?: any, by?: string }} f
+ *   notes?: string, repeat?: any, by?: string, remind?: any }} f
  */
 export function makeEvent(f, prev = null, now = new Date().toISOString()) {
   if (!isCalendarId(f.id)) throw new Error('Not a calendar id: ' + f.id);

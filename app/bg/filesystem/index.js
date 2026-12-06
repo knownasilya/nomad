@@ -411,6 +411,7 @@ export async function shareSpacePreview(spaceId) {
 }
 
 // Share a Space (ADR-0029 §2). Not the Personal Space, which holds the user's own things.
+/** @param {number} spaceId @param {{ name?: string }} [opts] */
 export async function shareSpace(spaceId, { name } = {}) {
   const space = await spacesDb.get(spaceId);
   if (!space || spaceId === 1) throw new Error('Your Personal Space can’t be shared. Share another Space');
@@ -425,6 +426,7 @@ export async function shareSpace(spaceId, { name } = {}) {
 
 // Join a shared Space with a code: ask, wait for an owner to approve, then make the Space here with
 // its own new Root Drive, pointed at the Space Library. Returns the new local Space.
+/** @param {string} code @param {{ name?: string }} [opts] */
 export async function joinSpace(code, { name } = {}) {
   await vault.ensureVault();
   const { library, memberId, index } = await spaceLibrary.join(code, { name });
@@ -513,6 +515,7 @@ export function listDrives({ includeSystem } = { includeSystem: false }) {
   return d;
 }
 
+/** @param {number} spaceId @param {{ includeSystem?: boolean }} [opts] */
 export async function listDrivesForSpace(spaceId, { includeSystem } = {}) {
   if (!spaceId || spaceId === 1) return listDrives({ includeSystem });
 
@@ -552,6 +555,7 @@ export function getDriveConfig(key) {
   return listDrives().find((d) => d.key === key);
 }
 
+/** @param {string} url @param {{ forkOf?: string, tags?: string[] }} [opts] */
 export async function configDrive(url, { forkOf, tags } = {}) {
   // An Autobase drive must be registered with its type marker — opening it as a Hyperdrive
   // hangs, and a typeless registry entry makes fs routing + hosting treat it as a Hyperdrive
@@ -645,6 +649,7 @@ export async function noteAutobaseDrive(key) {
   }
 }
 
+/** @param {string} url @param {{ tags?: string[] }} [opts] */
 export async function configAutobaseDrive(url, { tags } = {}) {
   var release = await lock('filesystem:drives');
   try {

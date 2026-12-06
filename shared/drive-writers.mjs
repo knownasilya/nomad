@@ -58,6 +58,10 @@ export function markGranted(rec, by, now = new Date().toISOString()) {
 // The requests a Device should grant now: not granted yet, from a Device still in the Vault, for a
 // Drive `canWrite(drive)` says this Device writes. A Device never grants its own request: it can't
 // write the Drive, or it wouldn't have asked.
+/**
+ * @param {any} records
+ * @param {{ devices?: string[], self?: string | null, canWrite?: (drive: string) => boolean }} [opts]
+ */
 export function grantsToMake(records, { devices = [], self = null, canWrite = () => false } = {}) {
   const listed = new Set(devices);
   return (records || []).filter(
@@ -68,6 +72,10 @@ export function grantsToMake(records, { devices = [], self = null, canWrite = ()
 // The records of Devices no longer in the Vault, for a Drive `canWrite(drive)` says this Device
 // writes: take the writer off (if it was added) and drop the record. Nothing when `devices` doesn't
 // list `self`, as a list that misses this Device can't be trusted to say who was removed.
+/**
+ * @param {any} records
+ * @param {{ devices?: string[], self?: string | null, canWrite?: (drive: string) => boolean }} [opts]
+ */
 export function grantsToRevoke(records, { devices = [], self = null, canWrite = () => false } = {}) {
   const listed = new Set(devices);
   if (!self || !listed.has(self)) return [];

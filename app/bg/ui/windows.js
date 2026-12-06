@@ -249,7 +249,6 @@ export function createShellWindow(windowState, createOpts = { dontInitPages: fal
       {
         autoHideMenuBar: false,
         fullscreenable: true,
-        fullscreenWindowTitle: true,
         alwaysOnTop: state.isAlwaysOnTop,
         x,
         y,

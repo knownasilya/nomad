@@ -47,7 +47,9 @@ export async function listRuntimeCatalog() {
       !servers.some((server) => sameBaseUrl(server.baseUrl, entry.baseUrl))
   );
   const active = pickActive(servers, detected, activeId);
-  const runtimes = [...visibleDetected, ...servers].map((runtime) => ({
+  /** @type {any[]} */
+  const all = [...visibleDetected, ...servers];
+  const runtimes = all.map((runtime) => ({
     id: runtime.id,
     name: runtime.name,
     kind: runtime.kind,

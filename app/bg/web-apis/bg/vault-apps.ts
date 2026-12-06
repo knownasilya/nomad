@@ -381,7 +381,9 @@ export async function locateNote(id) {
 // `members` how many people see them, and `ownName` this person's name among them.
 export async function listNotes(ctx = null) {
   const space = await spaceOrNull(ctx);
-  const share = space ? await spaceLibrary.info(space).catch(() => ({ shared: false })) : { shared: false };
+  const share: { shared: boolean; memberId?: string } = space
+    ? await spaceLibrary.info(space).catch(() => ({ shared: false }))
+    : { shared: false };
   const store = share.shared ? await spaceLibrary.records(space, 'notes') : null;
   const list = share.shared ? await spaceLibrary.members(space).catch(() => []) : [];
   // This person's name in the Space: the cursor the other members see in a live Note.

@@ -319,6 +319,12 @@ export function createLiveNotes({
   // with its own cursor. Returns { note } once saved, null when the Note isn't open anywhere (the
   // caller saves it as before), or { conflict: true } when the change touches text someone changed
   // since the AI read it.
+  /**
+   * @param {string} id
+   * @param {string} base
+   * @param {string} body
+   * @param {{ ctx?: any, pace?: any }} [opts]
+   */
   async function aiWrite(id, base, body, { ctx = null, pace } = {}) {
     if (!isOpen(id)) return null;
     const hub = await getHub(id, ctx);

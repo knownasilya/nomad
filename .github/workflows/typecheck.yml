@@ -1,0 +1,36 @@
+# Type-checks the desktop app on every pull request: `npm run typecheck` (tsconfig.json) covers
+# app/main.js, all of app/bg, app/lib and shared/, the .ts files and the JS ones (checkJs). It was
+# brought to zero errors in Dec 2026; this keeps it there, so a converted module's types stay true.
+name: Typecheck
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: typecheck-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  tsc:
+    runs-on: ubuntu-latest
+    name: tsc
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: volta-cli/action@v5
+
+      # Types only: no native builds, no Electron download. app/ has its own node_modules, which
+      # the main process imports from.
+      - name: Install dependencies
+        run: |
+          npm ci --ignore-scripts
+          npm ci --ignore-scripts --prefix app
+
+      - name: Type-check
+        run: npm run typecheck

@@ -1,8 +1,7 @@
-// @ts-nocheck
 import path from 'path';
-import { BrowserWindow } from 'electron';
+import { BrowserWindow, type WebContents } from 'electron';
 
-export function findWebContentsParentWindow(wc) {
+export function findWebContentsParentWindow(wc: WebContents): BrowserWindow | null {
   for (let win of BrowserWindow.getAllWindows()) {
     for (let view of win.getBrowserViews()) {
       if (view.webContents === wc) {
@@ -20,35 +19,33 @@ export function findWebContentsParentWindow(wc) {
   return win;
 }
 
-export async function spawnAndExecuteJs(url, js) {
+export async function spawnAndExecuteJs(url: string, js: string): Promise<any> {
   var win = new BrowserWindow({
     show: false,
     webPreferences: {
       preload: path.join(__dirname, 'fg', 'webview-preload', 'index.build.js'),
       nodeIntegrationInSubFrames: true,
       contextIsolation: true,
-      worldSafeExecuteJavaScript: false, // TODO- this causes promises to fail in executeJavaScript, need to file an issue with electron
       webviewTag: false,
       sandbox: true,
       defaultEncoding: 'utf-8',
-      nativeWindowOpen: true,
       nodeIntegration: false,
       scrollBounce: true,
       navigateOnDragDrop: true,
-      enableRemoteModule: false,
       safeDialogs: true,
     },
   });
   win.loadURL(url);
   var wc = win.webContents;
 
-  wc.on('new-window', (e) => e.preventDefault());
+  // No popups (Electron dropped the 'new-window' event this used to cancel), and no navigating away.
+  wc.setWindowOpenHandler(() => ({ action: 'deny' }));
   wc.on('will-navigate', (e) => e.preventDefault());
   wc.on('will-redirect', (e) => e.preventDefault());
 
   try {
     await new Promise((resolve, reject) => {
-      wc.once('dom-ready', resolve);
+      wc.once('dom-ready', () => resolve(undefined));
       wc.once('did-fail-load', reject);
     });
 

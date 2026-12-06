@@ -3,17 +3,22 @@ const logger = logLib.child({ category: 'sqlite' });
 import FnQueue from 'function-queue';
 import { cbPromise } from '../../lib/functions';
 
+/** A node-style callback. */
+export type NodeCallback<T = any> = (err?: any, res?: T) => void;
+
+/** One step of a schema upgrade: runs its SQL, then calls `cb`. */
+export type Migration = (cb: NodeCallback) => void;
+
 /**
  * Create a transaction lock
  * - returns a function which enforces FIFO execution on async behaviors, via a queue
  * - call sig: txLock(cb => { ...; cb() })
  * - MUST call given cb to release the lock
- * @returns {function(Function): void}
  */
-const makeTxLock = (exports.makeTxLock = function () {
+export function makeTxLock(): (fn: (release: () => void) => void) => void {
   var fnQueue = FnQueue();
   return (cb) => fnQueue.push(cb);
-});
+}
 
 /**
  * SQLite transactor, handles common needs for sqlite queries:
@@ -29,10 +34,10 @@ const makeTxLock = (exports.makeTxLock = function () {
  *   If the DB doesn't do async transactions, you don't need the transactor. At time of
  *   writing this, only the history DB needed it.
  *   -prf
- * @param {Promise<any>} setupPromise
- * @returns {function(Function): Promise<any>}
  */
-export const makeSqliteTransactor = function (setupPromise) {
+export const makeSqliteTransactor = function (
+  setupPromise: Promise<any>
+): <T = any>(fn: (cb: NodeCallback<T>) => void) => Promise<T> {
   var txLock = makeTxLock();
   return function (fn) {
     // 1. wait for the setup promise
@@ -42,7 +47,7 @@ export const makeSqliteTransactor = function (setupPromise) {
         // 3. create a tx lock
         txLock((endTx) => {
           // 3b. wrap the cb with the lock release
-          var cbWrapped = (err, res) => {
+          var cbWrapped = (err?: any, res?: any) => {
             endTx();
             cb(err, res);
           };
@@ -56,13 +61,15 @@ export const makeSqliteTransactor = function (setupPromise) {
 
 /**
  * Configures SQLite db and runs needed migrations.
- * @param {any} db
- * @param {Object} opts
- * @param {Function} [opts.setup]
- * @param {Function[]} [opts.migrations]
+ * `setup` builds a fresh database in one step; otherwise each migration after the stored
+ * user_version runs in order.
  */
-export const setupSqliteDB = function (db, { setup, migrations }, logTag) {
-  return new Promise((resolve, reject) => {
+export const setupSqliteDB = function (
+  db: any,
+  { setup, migrations }: { setup?: Migration; migrations?: Migration[] },
+  logTag: string
+): Promise<void> {
+  return new Promise<void>((resolve, reject) => {
     // configure connection
     db.run('PRAGMA foreign_keys = ON;', (err) => {
       if (err) {
@@ -85,7 +92,7 @@ export const setupSqliteDB = function (db, { setup, migrations }, logTag) {
       );
       db.run('PRAGMA SYNCHRONOUS = OFF;'); // turn off fsync to speed up migrations
       runNeededMigrations();
-      function runNeededMigrations(err) {
+      function runNeededMigrations(err?: any) {
         if (err) {
           logger.error(`${logTag} Failed migration`);
           console.log(err);
@@ -107,7 +114,7 @@ export const setupSqliteDB = function (db, { setup, migrations }, logTag) {
   });
 };
 
-export const handleQueryBuilder = function (args) {
+export const handleQueryBuilder = function (args: any[]): any[] {
   // detect query builders and replace the args
   if (args[0] && args[0]?.constructor?.name === 'Builder') {
     var query = args[0].toSQL();
@@ -116,10 +123,10 @@ export const handleQueryBuilder = function (args) {
   return args;
 };
 
-export function attachOnConflictDoUpdate(knex) {
+export function attachOnConflictDoUpdate(knex: any) {
   knex.QueryBuilder.extend(
     'onConflictDoUpdate',
-    function onConflictDoUpdate(uniqueColumn, columns) {
+    function onConflictDoUpdate(this: any, uniqueColumn: string, columns: Record<string, unknown>) {
       if (this._method !== 'insert') {
         throw new Error('onConflictDoUpdate error: should be used only with insert query.');
       }
@@ -134,7 +141,7 @@ export function attachOnConflictDoUpdate(knex) {
           result.bindings.push(key, value);
           return result;
         },
-        { placeholders: [], bindings: [] }
+        { placeholders: [] as string[], bindings: [] as unknown[] }
       );
 
       const { sql: originalSQL, bindings: originalBindings } = this.toSQL();

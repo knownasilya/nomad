@@ -25,6 +25,7 @@ const DEBOUNCE_MS = 5000;
 const RETRY_MS = 60_000; // a Vault made, joined or made writable later
 
 let timer = null;
+/** @type {Promise<unknown>} */
 let writing = Promise.resolve();
 
 export function setup() {

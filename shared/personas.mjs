@@ -360,6 +360,10 @@ const listed = (deviceKeys) => new Set((deviceKeys || []).map((k) => String(k).t
 
 // The asks for `driveKey` that a Device writing it should grant: not granted yet, from a listed
 // Device, and not already a writer.
+/**
+ * @param {any} records
+ * @param {{ driveKey?: string, deviceKeys?: string[], writers?: string[] }} [opts]
+ */
 export function writerAsksToGrant(records, { driveKey, deviceKeys = [], writers = [] } = {}) {
   const devices = listed(deviceKeys);
   const have = listed(writers);
@@ -373,6 +377,10 @@ export function writerAsksToGrant(records, { driveKey, deviceKeys = [], writers 
 }
 
 // The asks for `driveKey` whose Device left the Vault: take the writer off and drop the ask.
+/**
+ * @param {any} records
+ * @param {{ driveKey?: string, deviceKeys?: string[] }} [opts]
+ */
 export function writerAsksToRevoke(records, { driveKey, deviceKeys = [] } = {}) {
   const devices = listed(deviceKeys);
   return (records || []).filter(
@@ -381,6 +389,10 @@ export function writerAsksToRevoke(records, { driveKey, deviceKeys = [] } = {}) 
 }
 
 // The writer keys of `driveKey` that belong to the user's Devices: granted asks from listed Devices.
+/**
+ * @param {any} records
+ * @param {{ driveKey?: string, deviceKeys?: string[] }} [opts]
+ */
 export function ownWriterKeys(records, { driveKey, deviceKeys = [] } = {}) {
   const devices = listed(deviceKeys);
   return (records || [])
