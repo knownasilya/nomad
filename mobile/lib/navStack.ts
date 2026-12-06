@@ -85,6 +85,13 @@ export interface WebHistory { canGoBack: boolean; canGoForward: boolean; index?:
 // - the first load of an entry the app loaded: a redirect, so the entry takes the final address
 // - anything else is a link followed in the page, which gets its own entry
 export function pageLoaded<S> (h: TabHistory<S>, url: string, web?: WebHistory): TabHistory<S> | null {
+  // Only the history: h is often the whole tab, and its other fields (the address, the title) are
+  // the page's to change, so handing them back would undo the page's new address.
+  const next = landPage(h, url, web)
+  return next && { stack: next.stack, sp: next.sp, session: next.session, settled: next.settled, pendingStep: next.pendingStep }
+}
+
+function landPage<S> (h: TabHistory<S>, url: string, web?: WebHistory): TabHistory<S> | null {
   const cur = h.stack[h.sp]
   if (!cur || cur.kind === 'home') return null
   if (typeof web?.index === 'number' && web.index >= 0 && cur.session === h.session) return followWebView(h, url, web.index)

@@ -225,6 +225,14 @@ describe('a tab history that follows the WebView', () => {
     expect(urls(h)).toEqual(['home', 'https://a.com/', 'https://a.com/b', 'https://c.com/'])
   })
 
+  it('hands back only the history, never the tab\'s other fields', () => {
+    // The tab spreads this over itself: an old address in it would undo the page's new one.
+    const tab = { ...opened(), url: 'https://a.com/b', title: 'B' }
+    const h = pageLoaded(tab, 'https://a.com/c', at(2))
+    expect(Object.keys(h).sort()).toEqual(['pendingStep', 'session', 'settled', 'sp', 'stack'])
+    expect(urls(h)).toEqual(['home', 'https://a.com/', 'https://a.com/b', 'https://a.com/c'])
+  })
+
   it('keeps a drive page in its drive', () => {
     let h = loadEntry(blank(), { kind: 'hyper', url: 'hyper://abc/', driveType: 'autobase', ns: 'n' }, true, 1)
     h = pageLoaded(h, 'hyper://abc/', at(0))
