@@ -362,8 +362,8 @@ and, for each Persona, Edit and Delete, as on the computer.
   and unread). Not in this version: a page's `nomad.ai.chat()` must not learn it, and the user's own
   AI doesn't need it yet.
 - **The phone.** It sees Personas and Sessions as soon as the Vault syncs (`mobile/backend/lib/
-  vault-apps.mjs`), can list and end them, and can make, edit and delete Personas (amendment above). `nomad.session` in the phone's WebView, with its own
-  prompt, comes after desktop.
+  vault-apps.mjs`), can list and end them, and can make, edit and delete Personas (amendment above). `nomad.session` in
+  the phone's tabs, with its own login sheet, landed 2026-12-06 (Rollout 4).
 - **Concurrent Sessions as two Personas on one origin in one Space.** Ruled out by the singular API.
   If a real need appears, it's a new ADR, not a quiet change.
 
@@ -387,8 +387,12 @@ Planned before *Accepted*, and replaced by the built UI:
    gone.
 3. **Switching.** The Spaces menu entry, the Persona thumb on the Spaces button, the location-bar icon.
    *Landed.*
-4. **Phone.** List and end Sessions; then `nomad.session` in the WebView. *Listing, ending, and
-   making and editing Personas landed* (amendment above); `nomad.session` in the WebView is not built.
+4. **Phone.** List and end Sessions; then `nomad.session` in the WebView. *Landed.* Listing, ending,
+   and making and editing Personas came first (amendment above). `nomad.session` followed on
+   2026-12-06: drive pages and web pages in the phone's tabs log in through a login sheet
+   (`mobile/components/PersonaLogin.tsx`) with the prompt's rules in 7, and read and write the same
+   Session records as desktop (`mobile/backend/lib/sessions.mjs`), so a login made on one Device holds
+   on the others in the same Space.
 
 Onboarding also offers a first Persona, which becomes the default (desktop's setup window,
 `app/userland/setup/persona.js`, and the phone once it is linked, `mobile/lib/usePersonaOnboarding.ts`).

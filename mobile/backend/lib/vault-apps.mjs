@@ -800,7 +800,8 @@ export async function requestDeviceUpdate (base, { device, version, prerelease =
 // =
 // The phone makes, edits and deletes Personas like a computer does, picks the default and the Space's
 // own, and lists and ends the Sessions sites hold. Every Device writes every Profile Drive (writer
-// asks below). Logging in from the phone's WebView (nomad.session) comes later.
+// asks below). Logging in from a page in a tab (nomad.session) is lib/sessions.mjs, over the records
+// below.
 
 async function readPrefixEntries (base, prefix) {
   const out = []
@@ -942,6 +943,46 @@ export async function markPersonaWriterGranted (base, ask) {
 
 export async function dropPersonaWriterAsk (base, ask) {
   await delRecord(base, pe.writerAskPath(ask.drive, ask.writerKey))
+}
+
+// What the phone's login sheet needs (lib/sessions.mjs): the Personas, the default and this Space's
+// own, the Persona the Space resolves to (without the writer check: whose Session a page sees), and
+// what the writer check reads.
+export async function personaLoginState (base, space) {
+  await boundedUpdate(base)
+  const [recs, def, spaceRec, asks, devices] = await Promise.all([
+    readPrefix(base, pe.PERSONAS_PREFIX),
+    readRecord(base, pe.DEFAULT_PATH),
+    readRecord(base, pe.spacePath(space)),
+    readPrefix(base, pe.WRITERS_PREFIX),
+    readPrefix(base, '/.vault/devices/')
+  ])
+  const personas = pe.sortPersonas(recs.filter(pe.isPersona))
+  const has = (id) => !!id && personas.some((p) => p.id === id)
+  const defaultId = has(def?.personaId) ? def.personaId : null
+  const override = spaceRec && !spaceRec.movedTo && has(spaceRec.persona) ? spaceRec.persona : null
+  return {
+    personas,
+    defaultId,
+    override,
+    resolved: pe.resolvePersona({ spaceOverride: override, defaultId, personas }),
+    asks: asks.filter(pe.isWriterAsk),
+    deviceKeys: devices.map((d) => d && d.key).filter(Boolean),
+    writable: !!base.writable
+  }
+}
+
+// A site's Session record at `path` (shared/personas.mjs sessionPath), or null.
+export async function readPersonaSession (base, path) {
+  if (!pe.parseSessionPath(path)) return null
+  const rec = await readRecord(base, path)
+  return pe.isSession(rec) ? rec : null
+}
+
+export async function putPersonaSession (base, path, rec) {
+  if (!pe.parseSessionPath(path) || !pe.isSession(rec)) throw new Error('That isn’t a site login')
+  await putRecord(base, path, rec)
+  return rec
 }
 
 // Log a site out, on every device.
