@@ -102,7 +102,7 @@ class NavbarSiteInfo extends LitElement {
 
   // A drive or app the user named (ADR-0018) shows a green tag with a check, and its name, in place
   // of its key. Focusing the location bar hides it, and the input shows the real URL.
-  // A name the AI gave isn't shown until the user keeps it (bg/ui/tabs/pane.js siteName).
+  // A name the AI gave isn't shown until the user keeps it (bg/ui/tabs/pane.ts siteName).
   renderLabel() {
     if (this.siteName && this.isHyperdrive) {
       return html`

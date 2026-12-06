@@ -88,7 +88,7 @@ export const setup = async function (opts: { userDataPath: string; homePath?: st
 
   defaultSettings = {
     auto_update_enabled: 1,
-    // Settings → Auto Updater → Beta releases: update to GitHub prereleases too (bg/browser.js).
+    // Settings → Auto Updater → Beta releases: update to GitHub prereleases too (bg/browser.ts).
     auto_update_prerelease: 0,
     // Settings → Auto Updater: the user's other Devices (their phone) may update and restart Nomad
     // here (bg/remote-update.js).
@@ -158,7 +158,7 @@ export const setup = async function (opts: { userDataPath: string; homePath?: st
     // View > Hide Highlights: no page draws the user's Highlights (bg/ui/highlights.js).
     highlights_hidden: 0,
     // Air Traffic Control: ordered list of { id, pattern, spaceId, enabled } rules that send a
-    // new tab's URL to a specific Space instead of the window's active one (bg/ui/tabs/manager.js).
+    // new tab's URL to a specific Space instead of the window's active one (bg/ui/tabs/manager.ts).
     url_routing_rules: [],
     // Share this Device's open tabs with the user's other Devices through the Vault
     // (bg/ui/open-tabs.js). Settings → Devices turns it off; off also removes them from the Vault.

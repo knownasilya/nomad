@@ -1,10 +1,35 @@
-// @ts-nocheck
 import { EventEmitter } from 'events';
+import type { Pane } from './pane';
+
+export interface PaneBounds {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  isEdge?: { top: boolean; bottom: boolean; left: boolean; right: boolean };
+  pane: Pane;
+}
+
+interface AddPaneOpts {
+  after?: PaneLayoutStack;
+  layoutWidth?: number;
+  layoutHeight?: number;
+  noRebalance?: boolean;
+}
+
+interface AddToStackOpts {
+  after?: Pane;
+  layoutHeight?: number;
+  noRebalance?: boolean;
+}
 
 const MIN_DIM_PCT = 5; // stacks and panes can't be smaller than this %
 const PANE_BORDER_WIDTH = 2;
 
 export class PaneLayout extends EventEmitter {
+  declare stacks: PaneLayoutStack[];
+  declare bounds: Record<string, PaneBounds>;
+
   constructor() {
     super();
     this.stacks = [];
@@ -34,8 +59,8 @@ export class PaneLayout extends EventEmitter {
   // =
 
   addPane(
-    pane,
-    { after, layoutWidth, layoutHeight, noRebalance } = {
+    pane: Pane,
+    { after, layoutWidth, layoutHeight, noRebalance }: AddPaneOpts = {
       after: undefined,
       layoutWidth: undefined,
       layoutHeight: undefined,
@@ -54,9 +79,9 @@ export class PaneLayout extends EventEmitter {
   }
 
   addPaneToStack(
-    stack,
-    pane,
-    { after, layoutHeight, noRebalance } = {
+    stack: PaneLayoutStack,
+    pane: Pane,
+    { after, layoutHeight, noRebalance }: AddToStackOpts = {
       after: undefined,
       layoutHeight: undefined,
       noRebalance: false,
@@ -68,8 +93,12 @@ export class PaneLayout extends EventEmitter {
 
   // Put `pane` beside `anchor` on one of its edges: 'left' or 'right' make a new column next to the
   // anchor's column, 'top' or 'bottom' put it in the anchor's column above or below it. A tab
-  // dropped onto a page or a tab joins the split this way (tabs/manager.js moveTabIntoSplit).
-  insertPane(pane, anchor, edge = 'right') {
+  // dropped onto a page or a tab joins the split this way (tabs/manager.ts moveTabIntoSplit).
+  insertPane(
+    pane: Pane,
+    anchor: Pane | undefined,
+    edge: 'left' | 'right' | 'top' | 'bottom' = 'right'
+  ) {
     var stack = anchor && this.findStack(anchor);
     if (!stack) {
       this.addPane(pane, { after: this.stacks[this.stacks.length - 1] });
@@ -84,7 +113,7 @@ export class PaneLayout extends EventEmitter {
     this.addPane(pane, { after: edge === 'left' ? this.stacks[i - 1] : stack });
   }
 
-  removePane(pane) {
+  removePane(pane: Pane) {
     var stack = this.findStack(pane);
     if (stack) {
       stack.removePane(pane);
@@ -94,13 +123,13 @@ export class PaneLayout extends EventEmitter {
     this.emit('changed');
   }
 
-  findStack(pane) {
+  findStack(pane: Pane) {
     for (let stack of this.stacks) {
       if (stack.contains(pane)) return stack;
     }
   }
 
-  getAdjacentPane(pane, dir) {
+  getAdjacentPane(pane: Pane, dir: string) {
     var stack = this.findStack(pane);
     if (dir === 'up') {
       return stack.panes[stack.panes.indexOf(pane) - 1];
@@ -122,7 +151,7 @@ export class PaneLayout extends EventEmitter {
     }
   }
 
-  movePane(pane, dir) {
+  movePane(pane: Pane, dir: string) {
     var stack = this.findStack(pane);
     var i = stack.panes.indexOf(pane);
     if (dir === 'up' || dir === 'down') {
@@ -164,7 +193,17 @@ export class PaneLayout extends EventEmitter {
   // bounds
   // =
 
-  computePanesBounds({ x, y, width, height }) {
+  computePanesBounds({
+    x,
+    y,
+    width,
+    height,
+  }: {
+    x: number;
+    y: number;
+    width: number;
+    height: number;
+  }) {
     this.bounds = {};
     let stackX = x;
     let stackWidths = this.computeStackWidths(width);
@@ -210,7 +249,7 @@ export class PaneLayout extends EventEmitter {
     }
   }
 
-  changePaneWidth(pane, pct) {
+  changePaneWidth(pane: Pane, pct: number) {
     var stack = this.findStack(pane);
     if (!stack) return;
     var nextStack = this.stacks[this.stacks.indexOf(stack) + 1];
@@ -221,7 +260,7 @@ export class PaneLayout extends EventEmitter {
     nextStack.layoutWidth -= pct;
   }
 
-  changePaneHeight(pane, pct) {
+  changePaneHeight(pane: Pane, pct: number) {
     var stack = this.findStack(pane);
     if (!stack) return;
     var nextPane = stack.panes[stack.panes.indexOf(pane) + 1];
@@ -261,17 +300,21 @@ export class PaneLayout extends EventEmitter {
     }
   }
 
-  computeStackWidths(width) {
+  computeStackWidths(width: number) {
     return this.stacks.map((stack) => Math.round((stack.layoutWidth / 100) * width));
   }
 
-  getBoundsForPane(pane) {
+  getBoundsForPane(pane: Pane) {
     return this.bounds[pane.id];
   }
 }
 
-class PaneLayoutStack {
-  constructor(layout) {
+export class PaneLayoutStack {
+  declare layout: PaneLayout;
+  declare panes: Pane[];
+  declare layoutWidth: number | undefined;
+
+  constructor(layout: PaneLayout) {
     this.layout = layout;
     this.panes = [];
     this.layoutWidth = undefined;
@@ -281,7 +324,7 @@ class PaneLayoutStack {
     return this.panes.length === 0;
   }
 
-  contains(pane) {
+  contains(pane: Pane) {
     return this.panes.includes(pane);
   }
 
@@ -289,8 +332,8 @@ class PaneLayoutStack {
   // =
 
   addPane(
-    pane,
-    { after, layoutHeight, noRebalance } = {
+    pane: Pane,
+    { after, layoutHeight, noRebalance }: AddToStackOpts = {
       after: undefined,
       layoutHeight: undefined,
       noRebalance: false,
@@ -304,7 +347,7 @@ class PaneLayoutStack {
     if (!noRebalance) this.rebalanceHeights();
   }
 
-  removePane(pane) {
+  removePane(pane: Pane) {
     remove(this.panes, pane);
     this.rebalanceHeights();
   }
@@ -334,12 +377,12 @@ class PaneLayoutStack {
     }
   }
 
-  computePaneHeights(height) {
+  computePaneHeights(height: number) {
     return this.panes.map((pane) => Math.round((pane.layoutHeight / 100) * height));
   }
 }
 
-function insert(arr, item, after = undefined) {
+function insert<T>(arr: T[], item: T, after: T | undefined = undefined) {
   if (after) {
     let i = arr.indexOf(after);
     if (i !== -1) arr.splice(i + 1, 0, item);
@@ -349,7 +392,7 @@ function insert(arr, item, after = undefined) {
   }
 }
 
-function remove(arr, item) {
+function remove<T>(arr: T[], item: T) {
   let i = arr.indexOf(item);
   if (i === -1) return;
   arr.splice(i, 1);

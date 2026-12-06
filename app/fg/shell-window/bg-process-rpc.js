@@ -21,5 +21,5 @@ export const overlay = rpc.importAPI('background-process-overlay', overlayManife
 export const spaces = rpc.importAPI('background-process-spaces', spacesManifest);
 export const views = rpc.importAPI('background-process-views', viewsManifest);
 export const watchlist = rpc.importAPI('watchlist', watchlistManifest);
-// The user's names, for the URL bar (bg/hyper/names.js).
+// The user's names, for the URL bar (bg/hyper/names.ts).
 export const vault = rpc.importAPI('vault', vaultManifest);

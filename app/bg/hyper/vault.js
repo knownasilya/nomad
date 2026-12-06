@@ -734,7 +734,7 @@ export async function syncSpacesFromVault() {
     await spacesDb.update(space.id, { rootDriveUrl: `hyper://${vs.rootDriveKey}/` });
     created++;
   }
-  // Spaces deleted (or left) on another Device. The caller (tabs/manager.js) closes their tabs and
+  // Spaces deleted (or left) on another Device. The caller (tabs/manager.ts) closes their tabs and
   // removes them here. Never the Personal Space.
   const gone = new Set(records.filter(isDeletedSpace).map((s) => s.rootDriveKey));
   const deleted = [];

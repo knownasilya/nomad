@@ -455,7 +455,7 @@ export async function leaveSpace(spaceId) {
 }
 
 // Delete a Space that isn't shared: the Vault keeps a tombstone so the user's other Devices drop it
-// too. The caller closes its tabs and removes it here (tabs/manager.js dropSpace). Its drives and
+// too. The caller closes its tabs and removes it here (tabs/manager.ts dropSpace). Its drives and
 // their files stay on disk; only the Space and its list of them go.
 export async function deleteSpace(spaceId) {
   const space = await spacesDb.get(spaceId);
@@ -605,7 +605,7 @@ export async function configDrive(url, { forkOf, tags } = {}) {
       drives.push(driveCfg);
 
       // Hosting a drive we can't write = seeding someone else's content: mirror it in
-      // full so peers can sync the whole drive from this node (see hyper/drives.js).
+      // full so peers can sync the whole drive from this node (see hyper/drives.ts).
       if (!drive.writable) {
         hyper.drives.mirrorDrive(key).catch(() => {});
       }

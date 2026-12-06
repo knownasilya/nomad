@@ -9,7 +9,7 @@ the phone: update the computer too, and have it restart so it comes back up on t
 without anyone at the keyboard.
 
 The rules are in `shared/device-updates.mjs`; the computer side is `app/bg/remote-update.js` (with
-`downloadUpdateNow` / `installUpdateAndRestart` in `app/bg/browser.js`); the phone side is
+`downloadUpdateNow` / `installUpdateAndRestart` in `app/bg/browser.ts`); the phone side is
 `mobile/backend/lib/vault-apps.mjs` (`deviceUpdates`, `requestDeviceUpdate`),
 `mobile/lib/deviceUpdates.ts`, `mobile/components/DesktopUpdateBanner.tsx`, and the Devices and
 Settings screens.

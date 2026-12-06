@@ -6,7 +6,7 @@
 // The webview preload (fg/webview-preload/mods.js) applies them: it asks on 'nomad-mods:page'
 // (synchronously, before the page paints, so a dark page never flashes white) and again on
 // 'nomad-mods:changed'. Its element picker saves picked elements with 'nomad-mods:hide'. The Mods menu
-// in the location bar (fg/shell-menus/mods.js) reaches this module through bg.views (tabs/manager.js),
+// in the location bar (fg/shell-menus/mods.js) reaches this module through bg.views (tabs/manager.ts),
 // and My Library → Mods through nomad.vault (web-apis/bg/vault.ts).
 
 import { ipcMain, webContents as allWebContents } from 'electron';

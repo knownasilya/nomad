@@ -110,7 +110,7 @@ export default {
   openLiveNote: 'readable', // (id, conn) -> 'message' { data } (y-protocols, base64), 'status', 'failed' (ADR-0041)
   liveNoteSend: 'promise', // (id, conn, data) -> whether the session took it
 
-  // Names (bg/hyper/names.js)
+  // Names (bg/hyper/names.ts)
   listNames: 'promise', // -> [{ name, url, title, space, hidden?, createdAt, updatedAt }]
   getNamesSpace: 'promise', // -> { space, spaceName } of the caller
   namesForUrl: 'promise', // (url) -> the names that point to that page

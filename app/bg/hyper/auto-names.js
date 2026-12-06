@@ -43,7 +43,7 @@ export function setup(opts = {}) {
   complete = opts.complete || null;
 }
 
-// A page finished loading and its visit is in history (ui/tabs/pane.js). One site at a time, in
+// A page finished loading and its visit is in history (ui/tabs/pane.ts). One site at a time, in
 // the order visited.
 export function onVisit({ url, title, driveTitle, webContents }) {
   const site = siteOf(url);

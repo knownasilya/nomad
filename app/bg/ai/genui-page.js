@@ -9,7 +9,7 @@ import { liveArgs } from '../../../shared/home-live.mjs';
 
 let parts = null;
 
-// __dirname is app/ in the bundle (as for the preloads, bg/ui/windows.js).
+// __dirname is app/ in the bundle (as for the preloads, bg/ui/windows.ts).
 function readParts() {
   if (!parts) {
     parts = Promise.all([

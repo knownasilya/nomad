@@ -129,7 +129,7 @@ export const protocolHandler = async function (request, respond) {
         'Allow-CSP-From': '*',
         'Cache-Control': 'no-cache',
         'Content-Security-Policy': `default-src nomad:; img-src * data: asset: blob:; media-src * data: asset: blob:; style-src nomad: 'unsafe-inline';`,
-        'Nomad-Trusted-Interface': '1', // see wc-trust.js
+        'Nomad-Trusted-Interface': '1', // see wc-trust.ts
       },
       data: intoStream(`<!doctype html>
 <html>

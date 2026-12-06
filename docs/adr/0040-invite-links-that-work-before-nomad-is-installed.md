@@ -118,7 +118,7 @@ no analytics, no fonts or images from another origin, and a `Content-Security-Po
   to the accept prompt and nowhere else: it never becomes a tab URL and never reaches
   `nomad://`. Navigating a tab to an `https://nomad.pages.dev/invite/#…` URL, by pasting it or
   clicking it on a page, opens the same prompt instead of the page (`loadURL` and `onWillNavigate` in
-  `ui/tabs/pane.js`, where Names resolve, ADR-0018).
+  `ui/tabs/pane.ts`, where Names resolve, ADR-0018).
 - **Just installed:** there's no deferred deep link; that needs a server that remembers the click
   and fingerprints the install. First run (`nomad://setup`, the phone's onboarding) offers **I have
   an invite**, which reads the clipboard only when tapped, and takes a pasted link or a QR scan on

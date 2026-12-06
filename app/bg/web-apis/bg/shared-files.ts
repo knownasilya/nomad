@@ -1,5 +1,5 @@
 // Internal web API: nomad.sharedFiles — the files and folders the user picked for a site in the
-// capability file picker (bg/hyper/capabilities.js, picked capabilities). Site-info lists them under
+// capability file picker (bg/hyper/capabilities.ts, picked capabilities). Site-info lists them under
 // Permissions, and only site-info can take one back. Available only to nomad:// pages (internalOnly
 // in web-apis/bg.ts). The drive's key is never in what this returns.
 //

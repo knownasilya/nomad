@@ -1,4 +1,3 @@
-// @ts-nocheck
 import {
   app,
   dialog,
@@ -100,7 +99,7 @@ var certOnceExceptions = new Set(); // Set<hostname>, cleared after each load
 // events emitted to rpc clients
 var browserEvents = new EventEmitter();
 
-process.on('unhandledRejection', (reason, p) => {
+process.on('unhandledRejection', (reason: any, p) => {
   console.error('Unhandled Rejection at: Promise', p, 'reason:', reason, reason.stack);
   logger.error(
     `Unhandled Rejection at: Promise ${p.toString()} reason: ${reason.toString()} ${reason.stack}`
@@ -433,15 +432,17 @@ export async function getCertificate(url) {
   }
 }
 
-export async function listBuiltinFavicons({ filter, offset, limit } = {}) {
-  if (filter) {
-    filter = new RegExp(filter, 'i');
-  }
+export async function listBuiltinFavicons({
+  filter,
+  offset,
+  limit,
+}: { filter?: string; offset?: number; limit?: number } = {}) {
+  const re = filter ? new RegExp(filter, 'i') : null;
 
   // list files in assets/favicons and filter on the name
   var dir = jetpack.cwd(__dirname).cwd('assets/favicons');
   var items = (await dir.listAsync()).filter((filename) => {
-    if (filter && !filter.test(filename)) {
+    if (re && !re.test(filename)) {
       return false;
     }
     return filename.endsWith('.ico');
@@ -508,7 +509,10 @@ export async function toggleLiveReloading(enabled) {
   tabManager.getActive(win).toggleLiveReloading(enabled);
 }
 
-export async function setWindowDimensions({ width, height } = {}) {
+export async function setWindowDimensions({
+  width,
+  height,
+}: { width?: number; height?: number } = {}) {
   var win = findWebContentsParentWindow(this.sender);
   var [currentWidth, currentHeight] = win.getSize();
   width = width || currentWidth;
@@ -606,7 +610,7 @@ export function setStartPageBackgroundImage(srcPath, appendCurrentDir) {
 
   var destPath = path.join(app.getPath('userData'), 'start-background-image');
 
-  return new Promise((resolve) => {
+  return new Promise<void>((resolve) => {
     if (srcPath) {
       fs.readFile(srcPath, (_, data) => {
         fs.writeFile(destPath, data, () => resolve());
@@ -635,7 +639,9 @@ export async function getDefaultProtocolSettings() {
   const out = {};
   for (const [key, { schemes }] of Object.entries(DEFAULT_PROTOCOL_GROUPS)) {
     if (IS_LINUX) {
-      const handlers = await Promise.all(schemes.map((s) => linuxDefaultFor(`x-scheme-handler/${s}`)));
+      const handlers = await Promise.all(
+        schemes.map((s) => linuxDefaultFor(`x-scheme-handler/${s}`))
+      );
       out[key] = handlers.every((h) => h === DOT_DESKTOP_FILENAME);
     } else {
       out[key] = schemes.every((s) => app.isDefaultProtocolClient(s));
@@ -661,7 +667,9 @@ export async function setAsDefaultProtocolClient(protocol) {
 
 export function removeAsDefaultProtocolClient(protocol) {
   const group = DEFAULT_PROTOCOL_GROUPS[protocol] || { schemes: [protocol] };
-  return Promise.resolve(group.schemes.map((s) => app.removeAsDefaultProtocolClient(s)).every(Boolean));
+  return Promise.resolve(
+    group.schemes.map((s) => app.removeAsDefaultProtocolClient(s)).every(Boolean)
+  );
 }
 
 export function getInfo() {
@@ -703,7 +711,7 @@ export async function getDaemonNetworkStatus() {
   ];
 }
 
-export async function checkForUpdates(opts = {}) {
+export async function checkForUpdates(opts: { prerelease?: boolean } = {}) {
   // dont overlap
   if (updaterState != UPDATER_STATUS_IDLE) {
     return;
@@ -717,8 +725,7 @@ export async function checkForUpdates(opts = {}) {
   // published release of either kind; without it, only GitHub's "latest" (never a prerelease).
   // Set on every check, so turning the setting off takes effect on the next one.
   const prerelease =
-    !!opts.prerelease ||
-    +(await settingsDb.get('auto_update_prerelease').catch(() => 0)) === 1;
+    !!opts.prerelease || +(await settingsDb.get('auto_update_prerelease').catch(() => 0)) === 1;
   if (prerelease) {
     logger.info('[AUTO-UPDATE] Including beta releases.');
   }
@@ -739,7 +746,7 @@ export function downloadUpdateNow({ prerelease = false } = {}) {
         ? 'This copy of Nomad runs from source, so it can’t update itself.'
         : 'Nomad can’t update itself on Linux yet.'
     );
-    err.code = 'unsupported';
+    (err as Error & { code?: string }).code = 'unsupported';
     return Promise.reject(err);
   }
   if (updaterState == UPDATER_STATUS_DOWNLOADED) {
@@ -825,7 +832,10 @@ export async function migrate08to09() {
 }
 
 const SCROLLBAR_WIDTH = 16;
-export async function capturePage(url, opts = {}) {
+export async function capturePage(
+  url: string,
+  opts: { width?: number; height?: number; resizeTo?: Electron.ResizeOptions } = {}
+) {
   var width = opts.width || 1024;
   var height = opts.height || 768;
 
@@ -839,17 +849,15 @@ export async function capturePage(url, opts = {}) {
       webviewTag: false,
       sandbox: true,
       defaultEncoding: 'utf-8',
-      nativeWindowOpen: true,
       nodeIntegration: false,
       navigateOnDragDrop: true,
-      enableRemoteModule: false,
     },
   });
   win.loadURL(url);
 
   // wait for load
-  await new Promise((resolve, reject) => {
-    win.webContents.on('did-finish-load', resolve);
+  await new Promise<void>((resolve) => {
+    win.webContents.on('did-finish-load', () => resolve());
   });
   await new Promise((r) => setTimeout(r, 200)); // give an extra 200ms for rendering
 
@@ -871,7 +879,7 @@ function createEventsStream() {
   return emitStream(browserEvents);
 }
 
-async function showOpenDialog(opts = {}) {
+async function showOpenDialog(opts: Electron.OpenDialogOptions = {}) {
   var wc = this.sender;
   var res = await dialog.showOpenDialog({
     title: opts.title,
@@ -934,7 +942,7 @@ async function newWindow(state = {}) {
   windows.createShellWindow(state);
 }
 
-async function newPane(url, opts = {}) {
+async function newPane(url, opts: { replaceSameOrigin?: boolean; splitDir?: string } = {}) {
   var tab = tabManager.findTab(this.sender);
   var pane = tab && tab.findPane(this.sender);
   if (tab && pane) {
@@ -1018,7 +1026,7 @@ function setUpdaterState(state) {
 
 function getAutoUpdaterFeedSettings() {
   return {
-    provider: 'github',
+    provider: 'github' as const,
     repo: 'nomad',
     owner: 'knownasilya',
     vPrefixedTagName: true,
@@ -1158,7 +1166,7 @@ async function setRunOnStartup(desiredState) {
     return;
   }
   //using setLoginItems
-  const opts = {};
+  const opts: Electron.Settings = {};
   if (process.platform !== 'darwin') {
     // mac
     opts.path = path.resolve(path.dirname(process.execPath), '..', 'Update.exe');

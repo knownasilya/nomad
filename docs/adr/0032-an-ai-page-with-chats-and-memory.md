@@ -24,7 +24,7 @@ Desktop only for now.
    `/.ai-chat/names.json`, not in the session, because the sidebar rewrites the session's `title`
    from its first message on every save. The page reaches them through a new internal API,
    `nomad.aiChats` (`app/bg/web-apis/bg/ai-chats.ts`), open to `nomad://` pages only. Opening a chat
-   opens the window's sidebar (`openAiSidebarChat` in `tabs/manager.js`) and the shell hands the
+   opens the window's sidebar (`openAiSidebarChat` in `tabs/manager.ts`) and the shell hands the
    session id to the sidebar once it is on screen. A rename or delete tells every window's sidebar,
    so one showing a deleted chat starts a new one instead of saving it back.
 3. **Memories are Vault records.** `/.vault/ai-memory/<id>.json`

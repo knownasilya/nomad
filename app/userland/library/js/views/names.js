@@ -6,7 +6,7 @@ import { repeat } from 'nomad://app-stdlib/vendor/lit-element/lit-html/directive
 import * as toast from 'nomad://app-stdlib/js/com/toast.js';
 import namesCSS from '../../css/views/names.css.js';
 
-// The user's names (bg/hyper/names.js): short words for drives, apps in a private drive, and any
+// The user's names (bg/hyper/names.ts): short words for drives, apps in a private drive, and any
 // URL. Kept in the Vault, so they sync to linked Devices. Typing a name in the URL bar, or opening
 // hyper://<name>/, goes to what it names; the AI can look names up and use them. A page can also be
 // named from its site-info panel. Two sections: names only in this Space (ADR-0029), and the user's
