@@ -46,7 +46,11 @@ requirement(s)"), and a build signed with a different certificate can't update e
 
 The main process is moving to TypeScript one module at a time. Vite's main bundle compiles `.ts`
 as it goes, and imports are extensionless, so converting a module in `app/bg` is `git mv x.js x.ts`
-plus types; nothing that imports it changes. Write new `app/bg` modules as `.ts`. `npm run typecheck`
+plus types; nothing that imports it changes. **New code is TypeScript**: a new module in `app/bg` or
+`app/lib` is a `.ts` file. `tests/unit/new-code-is-ts.test.js` fails on any `.js` or `.mjs` file there that
+isn't in `tests/unit/js-in-main-process.txt`, the JavaScript from before the rule; when you convert one,
+delete its line, and never add one. Code that must run without Vite (Bare, a plain Node script) goes in
+`shared/` as `.mjs` with JSDoc. `npm run typecheck`
 (`tsconfig.json`: `app/main.js`, all of `app/bg`, `app/lib`, `shared/`, JS included through
 `checkJs`) is at **zero errors** and CI (`.github/workflows/typecheck.yml`) keeps it there. The
 config is still loose (`strict: false`), so an untyped parameter is `any`; type what a module
