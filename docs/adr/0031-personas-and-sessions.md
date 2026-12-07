@@ -106,7 +106,7 @@ For a page in a tab, the Persona is:
 "None" changes nothing a page can see: `requestLogin()` still shows the prompt (7), which offers to
 make a Persona.
 
-- **Per Space, not per tab.** A tab already carries its `spaceId` (`bg/ui/tabs/manager.js`); the
+- **Per Space, not per tab.** A tab already carries its `spaceId` (`bg/ui/tabs/manager.ts`); the
   Persona follows it. No per-tab override in this version, so no new `STATE_VARS` slot for it.
 - **This doesn't use `settings.getForSpace`.** That falls back to hard-coded defaults, not to a
   global value, and it's per-device sqlite. The binding has to follow the user across Devices, so it
@@ -220,7 +220,7 @@ second Session.
 - **Partial grants are normal** (OAuth, RFC 6749 §3.3). `requestLogin` returns what the user left
   checked in `perms` and never fails because something was unchecked. "Logged in with less" is not
   "logged out".
-- **One enforcement point.** The permission engine (`app/bg/ui/permissions.js`) answers yes when
+- **One enforcement point.** The permission engine (`app/bg/ui/permissions.ts`) answers yes when
   sitedata or the origin's live Session in this Space grants the token. `fs-write-guard.ts` and
   everything else keep asking the engine; nothing reads a Session directly.
 - **Nothing on `hyper://private/`.** A Session can't grant anything there; ADR-0022's rule stands.

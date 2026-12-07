@@ -3,7 +3,7 @@
 //
 // Every caller is a trusted nomad:// page (internalOnly in web-apis/bg.ts), which may read
 // hyper://private/, so its own webContents is the sender for the Drive reads, as the shell window's
-// is for ai-shell.ts. Renames and deletes tell every window's sidebar (tabs/manager.js), so a
+// is for ai-shell.ts. Renames and deletes tell every window's sidebar (tabs/manager.ts), so a
 // sidebar showing a deleted chat doesn't save it back.
 
 import * as chatStore from '../../ai/chat-store';

@@ -3,7 +3,7 @@
 // The user's own names work in every Space; a Space's names (ADR-0029) only in that Space's tabs.
 // Both are kept in the Vault (/.vault/names/, /.vault/space-lib/<space>/names/), so every Device
 // has them. This module keeps them in memory, so a tab can turn hyper://<name>/ into the real
-// address as it navigates (ui/tabs/pane.js, synchronously), and refreshes them when the Vault
+// address as it navigates (ui/tabs/pane.ts, synchronously), and refreshes them when the Vault
 // changes. `space` below is a Space's Root Drive key, or null for the user's own names.
 //
 // Setting a name makes a Vault if this Device has none; a solo Vault still joins another one later
@@ -133,15 +133,16 @@ function lookup(name: string, space: SpaceKey): NameRecord | null {
 // The names a Space sees, A to Z, each with `space` (its key, or null for the user's own). Without
 // a Space, only the user's own names.
 export function list(space: SpaceKey = null): ListedName[] {
-  return namesInSpace([...cache.values()], space ? [...(spaceCache.get(space)?.values() || [])] : [], space);
+  return namesInSpace(
+    [...cache.values()],
+    space ? [...(spaceCache.get(space)?.values() || [])] : [],
+    space
+  );
 }
 
 // Every name: the user's own and every Space's.
 export function listAll(): NameRecord[] {
-  return [
-    ...cache.values(),
-    ...[...spaceCache.values()].flatMap((m) => [...m.values()]),
-  ];
+  return [...cache.values(), ...[...spaceCache.values()].flatMap((m) => [...m.values()])];
 }
 
 // What `name` means in `space`: the user's own name, else the Space's.
@@ -155,9 +156,9 @@ export function forUrl(url: string, space: SpaceKey = null): ListedName[] {
   return list(space).filter((r) => !r.hidden && (r.url === target || r.url === url));
 }
 
-// The user's own name for the hyper:// page at `url` (not one the AI gave and the user hasn't kept),
-// or null. The location bar shows it in place of the drive key.
-export function approvedFor(url: string, space: SpaceKey = null): string | null {
+// The user's own name record for the hyper:// page at `url` (not one the AI gave and the user hasn't
+// kept), or null. The location bar shows its name in place of the drive key.
+export function approvedFor(url: string, space: SpaceKey = null): NameRecord | null {
   return approvedNameFor(
     url,
     list(space).filter((r) => !r.hidden)

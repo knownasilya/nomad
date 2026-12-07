@@ -116,7 +116,7 @@ class ShellWindowUI extends LitElement {
       this.aiSidebarOpen = state.aiSidebarOpen || false;
       this.stateHasChanged();
     });
-    // The AI page opens a chat in this window's AI Sidebar (bg tabs/manager.js openAiSidebarChat).
+    // The AI page opens a chat in this window's AI Sidebar (bg tabs/manager.ts openAiSidebarChat).
     // The sidebar may only exist after the replace-state that opens it, so updated() hands it over.
     viewEvents.addEventListener('ai-open-chat', ({ sessionId, draft }) => {
       this._pendingAiChat = { sessionId: sessionId || null, draft: draft || '' };

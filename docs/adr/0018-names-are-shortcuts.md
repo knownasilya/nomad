@@ -10,7 +10,7 @@ resolving only on navigation and in the user's own AI) is unchanged.
 A user can give a short **Name** ("blog", "notes", "gh") to a Drive, to an app folder inside a
 private drive, or to any URL. Typing the name in the URL bar, or opening `hyper://<name>/` in a tab,
 goes to what it names, and the AI can look names up and read or write a named Drive. The rules are in
-`shared/names.mjs`; desktop keeps them in `app/bg/hyper/names.js`.
+`shared/names.mjs`; desktop keeps them in `app/bg/hyper/names.ts`.
 
 ## Decision
 

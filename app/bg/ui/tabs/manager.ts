@@ -1,5 +1,14 @@
-// @ts-nocheck
-import { app, dialog, BrowserWindow, Menu, clipboard, ipcMain, screen } from 'electron';
+import {
+  app,
+  dialog,
+  BrowserWindow,
+  Menu,
+  clipboard,
+  ipcMain,
+  screen,
+  type BrowserView,
+  type WebContents,
+} from 'electron';
 import { EventEmitter } from 'events';
 import emitStream from 'emit-stream';
 import * as rpc from 'pauls-electron-rpc';
@@ -49,6 +58,8 @@ import * as saveToReader from '../save-to-reader';
 import { touchRecent, recentOrder } from './recent-order.mjs';
 import { assignGroupSpaces as assignSpacesToGroups, groupsInSpace } from './group-spaces.mjs';
 
+type SplitEdge = 'left' | 'right' | 'top' | 'bottom';
+
 const X_POSITION = 0;
 const Y_POSITION = 75;
 const Y_POSITION_SIDEBAR = 41; // navbar only, no tab strip
@@ -75,10 +86,64 @@ const GROUP_COLORS = ['#e04850', '#f5a623', '#f8de4c', '#3ecf8e', '#5b5ef4', '#b
 // classes
 // =
 
-class Tab extends EventEmitter {
+/** How a new Tab starts. */
+export interface TabOpts {
+  isPinned?: boolean;
+  /** Hidden from the user: the preloaded new tab and background tabs. */
+  isHidden?: boolean;
+  initialPanes?: Pane[];
+  fromSnapshot?: any;
+  quietLoad?: boolean;
+  /** Restore the snapshot's panes without loading them until the tab is shown. */
+  deferLoad?: boolean;
+  spaceId?: number;
+  partition?: string;
+  pinUrl?: string | null;
+  groupId?: string | null;
+}
+
+/** A tab: one or more Panes (a split view) laid out by a PaneLayout, in a window. */
+export class Tab extends EventEmitter {
+  declare id: number;
+  declare browserWindow: BrowserWindow;
+  declare panes: Pane[];
+  declare layout: PaneLayout;
+  /** Hidden from the user: the preloaded new tab and background tabs. */
+  declare isHidden: boolean;
+  /** The active tab of its window. */
+  declare isActive: boolean;
+  declare isPinned: boolean;
+  /** The Space pin (space-pins.js) this pinned tab belongs to; null until bound. */
+  declare pinUrl: string | null;
+  declare groupId: string | null;
+  declare spaceId: number;
+  /** The Electron session partition of the tab's Space ('' for the default session). */
+  declare partition: string;
+  declare lastActivePane: Pane | undefined;
+  /** Tracks a pane resize while the user drags. */
+  declare activePaneResize: any;
+  declare dropPreview: any;
+
+  // Passed through to the primary pane (definePrimaryPanePassthroughGetter/Fn).
+  declare readonly url: string;
+  declare readonly loadingURL: string | null;
+  declare readonly origin: string;
+  declare readonly title: string;
+  declare readonly webContents: WebContents;
+  declare readonly browserView: BrowserView;
+  declare loadURL: Pane['loadURL'];
+  declare reload: Pane['reload'];
+  declare captureScreenshot: Pane['captureScreenshot'];
+  declare showInpageFind: Pane['showInpageFind'];
+  declare hideInpageFind: Pane['hideInpageFind'];
+  declare setInpageFindString: Pane['setInpageFindString'];
+  declare moveInpageFind: Pane['moveInpageFind'];
+  declare toggleLiveReloading: Pane['toggleLiveReloading'];
+  declare stopLiveReloading: Pane['stopLiveReloading'];
+
   constructor(
-    win,
-    opts = {
+    win: BrowserWindow,
+    opts: TabOpts = {
       isPinned: false,
       isHidden: false,
       initialPanes: undefined,
@@ -387,7 +452,12 @@ class Tab extends EventEmitter {
   }
 
   createPane(
-    { url, setActive, after, splitDir } = {
+    {
+      url,
+      setActive,
+      after,
+      splitDir,
+    }: { url?: string; setActive?: boolean; after?: Pane; splitDir?: string } = {
       url: undefined,
       setActive: false,
       after: undefined,
@@ -408,7 +478,7 @@ class Tab extends EventEmitter {
     var origin = toOrigin(url);
     var existingPane = this.panes.find((p) => p.origin === origin);
     if (existingPane) {
-      setActive(existingPane);
+      this.setActivePane(existingPane);
       existingPane.focus();
     } else {
       return this.createPane({ url, setActive: true });
@@ -430,7 +500,13 @@ class Tab extends EventEmitter {
     pane.loadURL(origPane.url);
   }
 
-  attachPane(pane, { after, splitDir } = { after: undefined, splitDir: 'vert' }) {
+  attachPane(
+    pane: Pane,
+    { after, splitDir }: { after?: Pane; splitDir?: string } = {
+      after: undefined,
+      splitDir: 'vert',
+    }
+  ) {
     this.panes.push(pane);
     pane.setTab(this);
     if (!this.activePane) this.setActivePane(pane);
@@ -498,7 +574,7 @@ class Tab extends EventEmitter {
 
   // Take a pane from another tab and put it beside `anchor` (PaneLayout.insertPane). Its page keeps
   // running: this is how a tab dropped onto this one joins its split (moveTabIntoSplit).
-  insertPane(pane, { anchor, edge = 'right' } = {}) {
+  insertPane(pane: Pane, { anchor, edge = 'right' }: { anchor?: Pane; edge?: SplitEdge } = {}) {
     this.panes.push(pane);
     pane.setTab(this);
     this.layout.insertPane(pane, anchor, edge);
@@ -589,7 +665,7 @@ class Tab extends EventEmitter {
     this.layout.movePane(pane, dir);
   }
 
-  setPaneResizeModeEnabled(enabled, paneId, edge) {
+  setPaneResizeModeEnabled(enabled: boolean, paneId?: number, edge?: string) {
     // NOTE
     // this works by tracking the mouse move by increments of 1% of the bounds
     // every time the mouse moves by the # of pixels in 1% of the bound,
@@ -956,15 +1032,27 @@ export function findContainingWindow(webContents) {
   }
 }
 
-/**
- * @param {any} win
- * @param {string} [url]
- * @param {{ setActive?: boolean, setActiveBySettings?: boolean, isPinned?: boolean, focusLocationBar?: boolean, adjacentActive?: boolean, tabIndex?: number, initialPanes?: any, fromSnapshot?: any, quietLoad?: boolean, addedPaneUrls?: any, spaceId?: number }} [opts]
- */
+export interface CreateTabOpts {
+  setActive?: boolean;
+  setActiveBySettings?: boolean;
+  isPinned?: boolean;
+  pinUrl?: string | null;
+  focusLocationBar?: boolean;
+  adjacentActive?: boolean;
+  tabIndex?: number;
+  initialPanes?: any;
+  fromSnapshot?: any;
+  quietLoad?: boolean;
+  deferLoad?: boolean;
+  addedPaneUrls?: any;
+  spaceId?: number;
+  groupId?: string | null;
+}
+
 export function create(
-  win,
-  url,
-  opts = {
+  win: BrowserWindow | undefined,
+  url?: string,
+  opts: CreateTabOpts = {
     setActive: false,
     setActiveBySettings: false,
     isPinned: false,
@@ -977,7 +1065,7 @@ export function create(
     addedPaneUrls: undefined,
     spaceId: undefined,
   }
-) {
+): Tab | undefined {
   url = url || defaultUrl;
   if (url.startsWith('devtools://')) {
     return; // dont create tabs for this
@@ -1162,7 +1250,12 @@ const SPLIT_EDGES = ['left', 'right', 'top', 'bottom'];
 // the last column when no pane is named), then drop the emptied tab without closing its pages.
 // The tab strip, the sidebar and the page call it when a tab is dropped (fg/shell-window/split-
 // drop.js), and so does the pane menu's "Split With" submenu (splitWithMenuItems).
-export function moveTabIntoSplit(win, source, target, { paneId, edge } = {}) {
+export function moveTabIntoSplit(
+  win,
+  source,
+  target,
+  { paneId, edge }: { paneId?: number; edge?: SplitEdge } = {}
+) {
   win = getTopWindow(win);
   if (!canSplitTabs(win, source, target)) return false;
   var anchor = paneId !== undefined && paneId !== null ? target.getPaneById(paneId) : undefined;
@@ -1205,7 +1298,9 @@ export function moveTabIntoSplit(win, source, target, { paneId, edge } = {}) {
 
 // A tab title for a native menu: one line, not too long, and no '&' read as an accelerator.
 function menuLabel(text) {
-  text = String(text || '').replace(/\s+/g, ' ').trim();
+  text = String(text || '')
+    .replace(/\s+/g, ' ')
+    .trim();
   if (text.length > 60) text = text.slice(0, 59) + '…';
   return text.replace(/&/g, '&&');
 }
@@ -1526,7 +1621,7 @@ export function transferTabToWindow(tab, targetWindow) {
 
 // Pin or unpin a tab. A pin belongs to the tab's Space and syncs to the user's other Devices
 // (space-pins.js): the tab is bound to it, and the pin stays when the tab is closed.
-export function togglePinned(win, tab, at) {
+export function togglePinned(win, tab: Tab, at?: number) {
   win = getTopWindow(win);
   if (tab.isPinned) {
     const href = tab.pinUrl;
@@ -1565,7 +1660,11 @@ function showPinError(win, err) {
   console.warn('[space-pins]', err);
   if (win && !win.isDestroyed()) {
     dialog
-      .showMessageBox(win, { type: 'warning', message: 'Could not change this Space’s pinned pages', detail: err?.message || String(err) })
+      .showMessageBox(win, {
+        type: 'warning',
+        message: 'Could not change this Space’s pinned pages',
+        detail: err?.message || String(err),
+      })
       .catch(() => {});
   }
 }
@@ -1693,7 +1792,7 @@ export function moveTabToGroup(win, tab, groupId, before = null) {
 
 // Open a new tab in a group, and show the group if it was hidden. It goes at the end of the group,
 // or at its top in the sidebar layout, where new tabs go on top.
-export function createInGroup(win, groupId, url, opts = {}) {
+export function createInGroup(win, groupId, url, opts: CreateTabOpts = {}) {
   var group = getTabGroups(win).find((g) => g.id === groupId);
   if (!group) return null;
   group.hidden = false;
@@ -1857,7 +1956,11 @@ export async function dropSpace(id) {
   id = Number(id);
   if (id === 1) throw new Error('Your Personal Space can’t be removed');
   const key = personas.spaceKeyOf(id);
-  const wins = new Set(BrowserWindow.getAllWindows().map(getTopWindow).filter((w) => w && activeTabs[w.id]));
+  const wins = new Set(
+    BrowserWindow.getAllWindows()
+      .map(getTopWindow)
+      .filter((w) => w && activeTabs[w.id])
+  );
   for (const win of wins) {
     if (getWindowActiveSpaceId(win) === id) await setActiveSpace(win, 1).catch(() => {});
     for (const tab of getAll(win).filter((t) => t.spaceId === id)) await remove(win, tab);
@@ -1964,7 +2067,13 @@ rpc.exportAPI('background-process-views', viewsRPCManifest, {
     }));
   },
 
-  async createTab(url, opts = { focusLocationBar: false, setActive: false }) {
+  async createTab(
+    url,
+    opts: { focusLocationBar?: boolean; setActive?: boolean; spaceId?: number } = {
+      focusLocationBar: false,
+      setActive: false,
+    }
+  ) {
     var win = getWindow(this.sender);
     if (!url) {
       const spaceId = opts.spaceId || getWindowActiveSpaceId(win);
@@ -2341,7 +2450,11 @@ rpc.exportAPI('background-process-views', viewsRPCManifest, {
       drafts.getMode(driveKey),
       drafts.listDraft(driveKey),
     ]);
-    return { hasDraft: mode || changes.length > 0, previewing: drafts.isPreview(driveKey), changes };
+    return {
+      hasDraft: mode || changes.length > 0,
+      previewing: drafts.isPreview(driveKey),
+      changes,
+    };
   },
 
   // Fold the Drive's Draft (all, or opts.paths) onto it; refresh + reload the tab. { published, conflicts }.
@@ -2536,7 +2649,7 @@ rpc.exportAPI('background-process-views', viewsRPCManifest, {
 
   // Split view (fg/shell-window/split-drop.js): open tab `fromIndex` in a split with `toIndex`
   // ('active' for the shown tab), beside its pane `paneId` on `edge`.
-  async moveTabIntoSplit(fromIndex, toIndex, opts = {}) {
+  async moveTabIntoSplit(fromIndex, toIndex, opts: { paneId?: number; edge?: SplitEdge } = {}) {
     var win = getWindow(this.sender);
     var source = getByIndex(win, fromIndex);
     var target = getByIndex(win, toIndex);
@@ -2576,8 +2689,8 @@ rpc.exportAPI('background-process-spaces', spacesRPCManifest, {
   },
 
   // Rename or recolor a Space ({ name?, color? }). The other fields are setup's, not the user's.
-  async update(id, opts = {}) {
-    const edit = {};
+  async update(id, opts: { name?: string; color?: string } = {}) {
+    const edit: { name?: string; color?: string } = {};
     if (opts.name !== undefined) edit.name = opts.name;
     if (opts.color !== undefined) edit.color = opts.color;
     const err = spaceEditError(edit);
@@ -2622,7 +2735,13 @@ rpc.exportAPI('background-process-spaces', spacesRPCManifest, {
     const st = personas.state();
     const space = st.spaces.find((s) => s.id === Number(spaceId));
     return {
-      personas: st.personas.map((p) => ({ id: p.id, label: p.label, title: p.title, thumbUrl: p.thumbUrl, state: p.state })),
+      personas: st.personas.map((p) => ({
+        id: p.id,
+        label: p.label,
+        title: p.title,
+        thumbUrl: p.thumbUrl,
+        state: p.state,
+      })),
       defaultId: st.defaultId,
       personaId: space?.personaId || null,
       resolvedId: space?.resolvedId || null,
@@ -2721,7 +2840,7 @@ function assignGroupSpaces(win) {
   assignSpacesToGroups(tabGroups[win.id] || [], getAll(win), getWindowActiveSpaceId(win));
 }
 
-function createTabGroup(win, name, color) {
+function createTabGroup(win, name?: string, color?: string) {
   win = getTopWindow(win);
   tabGroups[win.id] = tabGroups[win.id] || [];
   const existing = getTabGroups(win);

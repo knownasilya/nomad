@@ -15,7 +15,7 @@ the AI, and holds no secrets.
 
 ## Where things are today
 
-- **Hosting is a full mirror only for Hyperdrives.** `ensureHosting` (`app/bg/hyper/drives.js`)
+- **Hosting is a full mirror only for Hyperdrives.** `ensureHosting` (`app/bg/hyper/drives.ts`)
   announces and downloads a drive in full, and re-downloads on every append. `bg/filesystem/index.js`
   calls it only for `/drives.json` entries whose `type !== 'autobase'`. Autobase drives (every drive
   made since ADR-0010, the Vault, Space Libraries, Profile Drives) join the swarm when they are loaded
@@ -67,7 +67,7 @@ shared/peers.mjs   records, defaults, what each kind of Peer may hold (tests: te
 ```
 
 A desktop Nomad with "Run in background" on can also act as an Own Peer for the user's other Devices
-(the "Keep everything" switch, §5). It runs the same holdings rules through `bg/hyper/drives.js`.
+(the "Keep everything" switch, §5). It runs the same holdings rules through `bg/hyper/drives.ts`.
 This is the zero-install form. It helps a desktop that stays on, and does nothing for a laptop.
 
 ### 3. An Own Peer joins like a Device and never becomes a Writer

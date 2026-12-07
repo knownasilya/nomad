@@ -16,7 +16,7 @@
 //
 // hyper://<name>/ is a shortcut, not a second address: a tab that opens it lands on the real URL, so
 // a drive keeps one origin (its storage and permissions), and a web page can't probe your names by
-// loading hyper://<name>/ itself. Pure: no imports. Used by app/bg/hyper/names.js and the AI tools.
+// loading hyper://<name>/ itself. Pure: no imports. Used by app/bg/hyper/names.ts and the AI tools.
 
 export const NAMES_PREFIX = '/.vault/names/';
 

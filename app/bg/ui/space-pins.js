@@ -3,7 +3,7 @@
 // Library when the Space is shared (ADR-0029) — the same file the phone's home shortcuts and the
 // new tab page use — so pinning on one Device pins on all of them.
 //
-// The tab manager (tabs/manager.js) draws them as tiles at the top of the sidebar and binds each
+// The tab manager (tabs/manager.ts) draws them as tiles at the top of the sidebar and binds each
 // pinned tab to its pin. 'changed' fires with { spaceId } when a Space's pins change.
 
 import { EventEmitter } from 'events';

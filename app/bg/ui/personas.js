@@ -9,8 +9,8 @@
 // Who calls in:
 //   - nomad.personas (web-apis/bg/personas.ts): My Library → Personas, site-info. nomad:// only.
 //   - nomad.session (web-apis/bg/session.ts): a page's requestLogin/getCurrent/revoke.
-//   - the permission engine (ui/permissions.js): a live Session's tokens count as granted.
-//   - the shell: the Persona on the Spaces button, the location-bar icon (tabs/manager.js, pane.js).
+//   - the permission engine (ui/permissions.ts): a live Session's tokens count as granted.
+//   - the shell: the Persona on the Spaces button, the location-bar icon (tabs/manager.ts, pane.js).
 
 import crypto from 'crypto';
 import { dialog, BrowserWindow } from 'electron';
