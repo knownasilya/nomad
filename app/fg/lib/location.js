@@ -1,6 +1,7 @@
 import { examineLocationInput } from '../../lib/urls';
 import { joinPath } from '../../lib/strings';
 import { matchNames } from '../../../shared/names.mjs';
+import { defaultEngine } from '../../lib/search-engines';
 
 /**
  * Used by ../shell-window/navbar/location.js
@@ -14,8 +15,7 @@ export async function queryAutocomplete(bg, ctx, onResults) {
   var queryId = ++ctx.queryIdCounter;
   var finalResults;
 
-  var searchEngines = await ctx.searchEnginesPromise;
-  var searchEngine = searchEngines.find((se) => se.selected) || searchEngines[0];
+  var searchEngine = defaultEngine(await ctx.searchEnginesPromise);
   var { vWithProtocol, vSearch, isProbablyUrl, isGuessingTheScheme } = examineLocationInput(
     ctx.inputValue || '/'
   );
@@ -30,12 +30,13 @@ export async function queryAutocomplete(bg, ctx, onResults) {
       isGuessingTheScheme,
       isGoto: true,
     };
-    let searchResult = {
+    let searchResult = searchEngine && {
       search: ctx.inputValue,
       title: `Search ${searchEngine.name} for "${ctx.inputValue}"`,
       url: searchEngine.url + vSearch,
     };
-    if (ctx.inputValue.includes(' ')) ctx.results.unshift(searchResult);
+    if (!searchResult) ctx.results.unshift(gotoResult);
+    else if (ctx.inputValue.includes(' ')) ctx.results.unshift(searchResult);
     else if (isProbablyUrl) ctx.results = [gotoResult, searchResult].concat(ctx.results);
     else ctx.results = [searchResult, gotoResult].concat(ctx.results);
     onResults(true);

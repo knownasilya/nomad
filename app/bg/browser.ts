@@ -275,16 +275,13 @@ export const WEBAPI = {
   setRunOnStartup,
 
   async getSetting(key) {
-    const spaceId = tabManager.findTab(this.sender)?.spaceId;
-    return settingsDb.getForSpace(spaceId, key);
+    return settingsDb.getForSpace(senderSpaceId(this.sender), key);
   },
   async getSettings() {
-    const spaceId = tabManager.findTab(this.sender)?.spaceId;
-    return settingsDb.getAllForSpace(spaceId);
+    return settingsDb.getAllForSpace(senderSpaceId(this.sender));
   },
   async setSetting(key, value) {
-    const spaceId = tabManager.findTab(this.sender)?.spaceId;
-    return settingsDb.setForSpace(spaceId, key, value);
+    return settingsDb.setForSpace(senderSpaceId(this.sender), key, value);
   },
   async getSpaces() {
     const spaces = await spacesDb.list();
@@ -796,6 +793,20 @@ export function onUpdaterState(fn) {
 
 export function offUpdaterState(fn) {
   browserEvents.removeListener('updater-state-changed', fn);
+}
+
+/**
+ * The Space a setting call is for: the caller's tab's, or, for the shell window and the other
+ * windows that aren't a tab, the active Space of the window it belongs to. Without the second, the
+ * URL bar read the global table for a per-Space setting and searched with an engine the user had
+ * removed in Settings.
+ */
+function senderSpaceId(sender: Electron.WebContents): number | undefined {
+  const tab = tabManager.findTab(sender);
+  if (tab) return tab.spaceId;
+  const win = findWebContentsParentWindow(sender);
+  if (!win || win.webContents.getURL() !== 'nomad://shell-window/') return undefined;
+  return tabManager.getWindowActiveSpaceId(win);
 }
 
 export function restartBrowser() {

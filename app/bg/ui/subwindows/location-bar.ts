@@ -12,7 +12,6 @@ import { BrowserWindow, BrowserView, type Rectangle, type WebContents } from 'el
 import * as rpc from 'pauls-electron-rpc';
 import locationBarRPCManifest from '../../rpc-manifests/location-bar';
 import * as tabManager from '../tabs/manager';
-import * as settingsDb from '../../dbs/settings';
 
 // globals
 // =
@@ -45,12 +44,6 @@ export function setup(parentWindow: BrowserWindow) {
     console.log('Location-Bar window says:', e.message);
   });
   view.webContents.loadURL('nomad://location-bar/');
-
-  settingsDb.on('set:search_engines', (newValue) => {
-    if (id in views) {
-      parentWindow.webContents.send('command', 'set-search-engines', newValue);
-    }
-  });
 }
 
 export function destroy(parentWindow: BrowserWindow) {

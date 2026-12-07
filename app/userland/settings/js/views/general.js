@@ -4,6 +4,7 @@ import {
 } from 'lit';
 import viewCSS from '../../css/views/general.css.js';
 import * as toast from '../../../app-stdlib/js/com/toast.js';
+import { defaultEngine, selectEngine, removeEngine } from '../../../../lib/search-engines';
 
 class GeneralSettingsView extends LitElement {
   static get properties() {
@@ -502,6 +503,7 @@ class GeneralSettingsView extends LitElement {
         <div class="search-settings-list">
           ${this.settings.search_engines.map((engine, i) => {
             const url = new URL(engine.url);
+            const isDefault = engine === defaultEngine(this.settings.search_engines);
 
             return html` <div class="radio-item">
               <input
@@ -509,7 +511,7 @@ class GeneralSettingsView extends LitElement {
                 id="engine${i}"
                 name="search-engine"
                 value="${i}"
-                ?checked="${engine.selected}"
+                ?checked="${isDefault}"
                 @change="${this.onSearchEngineChange}"
               />
               <label for="engine${i}">
@@ -518,9 +520,11 @@ class GeneralSettingsView extends LitElement {
                   ? ''
                   : html`
                       <a
+                        role="button"
                         @click="${() => this.removeSearchEngine(i)}"
                         data-tooltip="Remove"
-                        title="Remove Search Engine"
+                        title="Remove ${engine.name}"
+                        aria-label="Remove ${engine.name}"
                       >
                         <span class="fas fa-fw fa-times"></span>
                       </a>
@@ -863,24 +867,17 @@ class GeneralSettingsView extends LitElement {
   }
 
   onSearchEngineChange(e) {
-    const index = e.target.value;
-    for (let se of this.settings.search_engines) {
-      delete se.selected;
-    }
-    this.settings.search_engines[index].selected = true;
+    this.settings.search_engines = selectEngine(this.settings.search_engines, +e.target.value);
     nomad.browser.setSetting('search_engines', this.settings.search_engines);
     toast.create('Setting updated');
     this.requestUpdate();
   }
 
   removeSearchEngine(i) {
-    // decrement selected search engine so it points to the same one if the removed index is less than current one
-    let wasSelected = this.settings.search_engines[i].selected;
-    this.settings.search_engines.splice(i, 1);
-    if (wasSelected) {
-      this.settings.search_engines[0].selected = true;
-    }
+    // removing the default makes the first one left the default (lib/search-engines.ts)
+    this.settings.search_engines = removeEngine(this.settings.search_engines, i);
     nomad.browser.setSetting('search_engines', this.settings.search_engines);
+    toast.create('Setting updated');
     this.requestUpdate();
   }
 
