@@ -1,5 +1,5 @@
 // viewDirHasChildren() — the directory-vs-missing decision the serve path
-// (bg/protocols/hyper.js serveAutobase) uses to choose the builtin file view over a 404 (the fix
+// (bg/protocols/hyper.ts serveAutobase) uses to choose the builtin file view over a 404 (the fix
 // for `hyper://private/` and any no-index directory rendering "File Not Found" instead of a listing).
 //
 // The linearized view is a flat Hyperbee of file keys with no directory entries, so "is a directory"

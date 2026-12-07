@@ -91,17 +91,27 @@ const logger = logLib.child({ category: 'nomad', subcategory: 'nomad-scheme' });
 // exported api
 // =
 
-export function register(protocol) {
+export function register(protocol: Electron.Protocol) {
   protocol.handle('nomad', nomadProtocol);
 }
 
 // internal methods
 // =
 
-async function nomadProtocol(request) {
+// Answers a nomad:// request: a file's path (read and sent), a function that makes the body, or
+// nothing for an error page.
+type Respond = (
+  statusCode: number,
+  status: string,
+  contentType?: string,
+  filePath?: string | (() => any),
+  CSP?: string
+) => Promise<Response>;
+
+async function nomadProtocol(request: Request): Promise<Response> {
   logger.silly('nomad protocol request', { url: request.url });
   try {
-    var cb = async (statusCode, status, contentType, filePath, CSP) => {
+    var cb: Respond = async (statusCode, status, contentType, filePath, CSP) => {
       const headers = {
         'Cache-Control': 'no-cache',
         'Content-Type': contentType || 'text/html; charset=utf-8',
@@ -135,7 +145,7 @@ async function nomadProtocol(request) {
       return new Response(body, { status: statusCode, headers });
     };
 
-    async function serveICO(filePath, size = 16) {
+    async function serveICO(filePath: string, size = 16) {
       // read the file
       const data = await jetpack.readAsync(filePath, 'buffer');
 
@@ -393,11 +403,7 @@ async function nomadProtocol(request) {
     }
     if (requestUrl.startsWith('nomad://assets/favicons/')) {
       return serveICO(
-        path.join(
-          __dirname,
-          'assets/favicons',
-          requestUrl.slice('nomad://assets/favicons/'.length)
-        )
+        path.join(__dirname, 'assets/favicons', requestUrl.slice('nomad://assets/favicons/'.length))
       );
     }
     if (requestUrl.startsWith('nomad://assets/search-engines/')) {
@@ -652,7 +658,9 @@ async function nomadProtocol(request) {
       requestUrl.startsWith('nomad://assets/js/')
     ) {
       // @ts-ignore
-      return serveAppAsset(requestUrl, path.join(__dirname, 'userland', 'assets'), cb, { CSP: ASSETS_CSP });
+      return serveAppAsset(requestUrl, path.join(__dirname, 'userland', 'assets'), cb, {
+        CSP: ASSETS_CSP,
+      });
     }
 
     // debugging
@@ -672,10 +680,10 @@ async function nomadProtocol(request) {
 
 // helper to serve requests to app packages
 async function serveAppAsset(
-  requestUrl,
-  dirPath,
-  cb,
-  { CSP, fallbackToIndexHTML } = { CSP: undefined, fallbackToIndexHTML: false }
+  requestUrl: string,
+  dirPath: string,
+  cb: Respond,
+  { CSP, fallbackToIndexHTML }: { CSP?: string; fallbackToIndexHTML?: boolean } = {}
 ) {
   // resolve the file path
   const urlp = new URL(requestUrl);

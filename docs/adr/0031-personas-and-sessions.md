@@ -38,7 +38,7 @@ and the login a site holds a **Session**.
   and has an unused `profileUrl` in its `meta.json`; per-origin permissions with one-sentence
   descriptions (`app/lib/permissions.ts` `renderPermDesc`); one write check for Autobase drives
   (`app/bg/web-apis/bg/fs-write-guard.ts`); one modal per tab and no modal from a background tab
-  (`app/bg/ui/subwindows/modals.js`: `ModalActiveError`, `tab.awaitActive()`). `ownerId` is already
+  (`app/bg/ui/subwindows/modals.ts`: `ModalActiveError`, `tab.awaitActive()`). `ownerId` is already
   reserved "for Personas" on the AI's catalog (`app/bg/ai/search-execute.mjs`, `bg/web-apis/bg/ai.ts`)
   and read by nothing.
 - **ADR-0007's Writer Keys are gone.** CONTEXT.md still says a Profile Drive publishes

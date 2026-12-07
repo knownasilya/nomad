@@ -28,7 +28,7 @@ export default {
   renamePeer: 'promise', // (peerKey, name)
   removePeer: 'promise', // (peerKey)
 
-  // Editing a Drive another of the user's Devices can write (bg/hyper/drive-writers.js)
+  // Editing a Drive another of the user's Devices can write (bg/hyper/drive-writers.ts)
   driveEditStatus: 'promise', // (url) -> { writable, canAsk, legacy, linked, request: { pending, granted } | null }
   requestDriveEdit: 'promise', // (url, { note? }) -> the same, after asking the user's other Devices (and a shared Space's members)
 
@@ -117,7 +117,7 @@ export default {
   setName: 'promise', // ({ name, url, title, inSpace?, previous?, previousInSpace? }) -> record
   removeName: 'promise', // (name, { inSpace? })
 
-  // Mods (bg/ui/mods.js, ADR-0023)
+  // Mods (bg/ui/mods.ts, ADR-0023)
   listMods: 'promise', // -> { mods, presets: [{ id, label, description }] }
   saveMod: 'promise', // ({ id?, name?, site?, enabled?, presets?, hide?, css?, js? }) -> record
   deleteMod: 'promise',

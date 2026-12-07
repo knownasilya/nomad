@@ -1,6 +1,6 @@
 // AI Jobs (ADR-0030): prompts the user's AI runs by itself, on a schedule or by hand, whose result can
 // notify the user's phone. Jobs and their runs are Vault records (shared/jobs.mjs), so the phone lists
-// them and notifies when a new run says to. This module keeps them in memory, as ui/mods.js does,
+// them and notifies when a new run says to. This module keeps them in memory, as ui/mods.ts does,
 // runs the ones this Device owns when they're due, and saves each run.
 //
 // - A Job runs on its schedule only on the Device it names (`device`), so two desktops never both

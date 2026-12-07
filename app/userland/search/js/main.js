@@ -16,7 +16,7 @@
 // shared/drive-search.mjs. Every word, in any order, ignoring case and accents, as in Notes.
 //
 // Vanilla JS modules (served as-is, no bundle) like nomad://reader. Reaches the sources over
-// fetch(), which the search page's dedicated CSP (bg/protocols/nomad.js SEARCH_CSP) permits via
+// fetch(), which the search page's dedicated CSP (bg/protocols/nomad.ts SEARCH_CSP) permits via
 // connect-src. Styled with the shell's own tokens (nomad://assets/design-tokens.css), so the page
 // reads as part of the browser.
 

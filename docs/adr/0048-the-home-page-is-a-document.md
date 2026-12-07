@@ -179,7 +179,7 @@ the chores, what's coming up, the photos and who is in it.
    editors change it; a viewer's page has no Customize and no card menus, and the AI's dashboard
    writes refuse for them. Sharing a Space moves its home page in with the rest of its library
    (`shareHomePaths`, and the share dialog's summary says "its home page"). A Space that isn't
-   shared keeps it in the Vault as before. `app/bg/ui/home-layout.js` reads and writes through
+   shared keeps it in the Vault as before. `app/bg/ui/home-layout.ts` reads and writes through
    `spaceLibrary.records(space, 'home' | 'homeCards')`, so a Job's card goes to the same place.
    The widgets still fill themselves with what each person sees: their own Jobs, notifications and
    Needs you, and the Space's Notes, calendar and files. Cards are snapshots, so the AI is told that

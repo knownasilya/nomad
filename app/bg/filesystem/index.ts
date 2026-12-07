@@ -935,7 +935,7 @@ async function _entry(sess, path) {
 
 // Write a bookmark/control file. On Autobase the bookmark href/title live in the file BODY (JSON),
 // not entry metadata (which is now filesystem stat). The serve path's .goto handler reads href from
-// the body; see bg/protocols/hyper.js.
+// the body; see bg/protocols/hyper.ts.
 async function _driveWriteFile(drive, path, content, metadata = undefined) {
   const body = metadata
     ? JSON.stringify(metadata)

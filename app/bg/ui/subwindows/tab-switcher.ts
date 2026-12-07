@@ -7,8 +7,9 @@
  */
 
 import path from 'path';
-import { BrowserView, BrowserWindow } from 'electron';
+import { BrowserView, BrowserWindow, type WebContents } from 'electron';
 import * as tabManager from '../tabs/manager';
+import type { Tab } from '../tabs/manager';
 import * as wcTrust from '../../wc-trust';
 import { switcherStart } from '../tabs/recent-order.mjs';
 
@@ -23,12 +24,15 @@ const HEIGHT = 114 + VIEW_MARGIN * 2;
 // globals
 // =
 
-var views = {}; // map of {[parentWindow.id] => BrowserView}
+// The switcher's view and the tabs it shows, in the order drawn.
+type SwitcherView = BrowserView & { tabs?: Tab[] | null };
+
+var views: Record<number, SwitcherView> = {}; // map of {[parentWindow.id] => BrowserView}
 
 // exported api
 // =
 
-export function setup(parentWindow) {
+export function setup(parentWindow: BrowserWindow) {
   var view = (views[parentWindow.id] = new BrowserView({
     webPreferences: {
       defaultEncoding: 'utf-8',
@@ -40,26 +44,26 @@ export function setup(parentWindow) {
   wcTrust.setWcTrust(view.webContents, wcTrust.TRUST.TRUSTED);
 }
 
-export function destroy(parentWindow) {
+export function destroy(parentWindow: BrowserWindow) {
   if (get(parentWindow)) {
     get(parentWindow).webContents.destroy();
     delete views[parentWindow.id];
   }
 }
 
-export function get(parentWindow) {
+export function get(parentWindow: BrowserWindow): SwitcherView | undefined {
   return views[parentWindow.id];
 }
 
 // reverse lookup for ipc events sent by the switcher page itself
-export function findParentWindow(wc) {
+export function findParentWindow(wc: WebContents): BrowserWindow | null {
   for (let id in views) {
     if (views[id].webContents === wc) return BrowserWindow.fromId(+id);
   }
   return null;
 }
 
-export function reposition(parentWindow) {
+export function reposition(parentWindow: BrowserWindow) {
   var view = get(parentWindow);
   if (view) {
     var { width, height } = parentWindow.getContentBounds();
@@ -87,7 +91,10 @@ export function reposition(parentWindow) {
 
 // Shows the window's tabs in the Space it's on, most recently used first, with the tab before the
 // current one selected (the oldest with `backwards`, for Ctrl+Shift+Tab).
-export function show(parentWindow, { backwards = false } = {}) {
+export function show(
+  parentWindow: BrowserWindow,
+  { backwards = false }: { backwards?: boolean } = {}
+) {
   var view = get(parentWindow);
   if (view) {
     var tabs = tabManager.getRecentTabs(parentWindow);
@@ -103,7 +110,10 @@ export function show(parentWindow, { backwards = false } = {}) {
   }
 }
 
-export async function hide(parentWindow, { commit = true } = {}) {
+export async function hide(
+  parentWindow: BrowserWindow,
+  { commit = true }: { commit?: boolean } = {}
+) {
   var view = get(parentWindow);
   if (view) {
     if (commit) {
@@ -121,7 +131,7 @@ export async function hide(parentWindow, { commit = true } = {}) {
   }
 }
 
-export async function moveSelection(parentWindow, dir) {
+export async function moveSelection(parentWindow: BrowserWindow, dir: number) {
   var view = get(parentWindow);
   if (view) {
     await view.webContents.executeJavaScript(`

@@ -1,4 +1,3 @@
-// @ts-nocheck
 //
 // Writer grants on desktop (ADR-0026 §2, ADR-0029 step 2). A Device asks to edit a Drive one of the
 // user's other Devices can write by putting a request in the Vault; every desktop watches the Vault
@@ -29,9 +28,10 @@ import {
 
 const logger = logLib.get().child({ category: 'hyper', subcategory: 'drive-writers' });
 
-const hex = (buf) => (buf ? b4a.toString(buf, 'hex') : null);
+const hex = (buf: Uint8Array | null | undefined): string | null =>
+  buf ? b4a.toString(buf, 'hex') : null;
 
-async function ownDevice() {
+async function ownDevice(): Promise<string | null> {
   const sess = await vault.getVault();
   return sess ? hex(sess.base?.local?.key) : null;
 }
@@ -45,9 +45,16 @@ async function listGrants() {
 // `canAsk` needs a Vault shared with another Device, or a shared Space the Drive is in, and a writer
 // key of this Drive's own. `space` is set for a Drive of a shared Space (ADR-0029):
 // { space, role, ask: 'editor' | 'request', state }.
-export async function status(key) {
+export async function status(key: string) {
   if (!isKey(key) || !(await autobases.isKnownAutobase(key))) {
-    return { writable: false, canAsk: false, legacy: false, linked: false, request: null, space: null };
+    return {
+      writable: false,
+      canAsk: false,
+      legacy: false,
+      linked: false,
+      request: null,
+      space: null,
+    };
   }
   const sess = await autobases.getOrLoadCollaborativeDrive(key);
   const writerKey = hex(sess?.base?.local?.key);
@@ -56,18 +63,33 @@ export async function status(key) {
   const legacy = !!writerKey && writerKey === device;
   const request = writerKey ? requestState(await listGrants(), { drive: key, writerKey }) : null;
   const writable = !!sess?.writable;
-  const space = !writable && writerKey && !legacy ? await spaceLibrary.driveStatus(key, writerKey).catch(() => null) : null;
-  return { writable, canAsk: !writable && (linked || !!space) && !legacy && !!writerKey, legacy, linked, request, space };
+  const space =
+    !writable && writerKey && !legacy
+      ? await spaceLibrary.driveStatus(key, writerKey).catch(() => null)
+      : null;
+  return {
+    writable,
+    canAsk: !writable && (linked || !!space) && !legacy && !!writerKey,
+    legacy,
+    linked,
+    request,
+    space,
+  };
 }
 
 // Ask the user's other Devices to let this one edit the Drive `key`. Returns status().
-export async function request(key, { note = '' } = {}) {
+export async function request(key: string, { note = '' }: { note?: string } = {}) {
   const st = await status(key);
   if (st.writable) return st;
   if (st.legacy) {
-    throw new Error('This drive was opened on this device before each drive had its own key, so it can’t be edited here yet');
+    throw new Error(
+      'This drive was opened on this device before each drive had its own key, so it can’t be edited here yet'
+    );
   }
-  if (!st.linked && !st.space) throw new Error('Link another device first. A device that can edit this drive allows this one.');
+  if (!st.linked && !st.space)
+    throw new Error(
+      'Link another device first. A device that can edit this drive allows this one.'
+    );
   const sess = await autobases.getOrLoadCollaborativeDrive(key);
   const writerKey = hex(sess.base.local.key);
   const device = await ownDevice();
@@ -85,13 +107,13 @@ export async function request(key, { note = '' } = {}) {
 
 // Grant the requests this Device can, and take the writer keys of removed Devices off: only for
 // Drives it already knows and can write. It never loads a Drive it doesn't know just to check.
-let _syncing = null;
+let _syncing: Promise<{ granted: number; revoked: number }> | null = null;
 export function sync() {
   if (!_syncing) _syncing = _sync().finally(() => (_syncing = null));
   return _syncing;
 }
 
-async function _sync() {
+async function _sync(): Promise<{ granted: number; revoked: number }> {
   const sess = await vault.getVault();
   if (!sess || !sess.writable) return { granted: 0, revoked: 0 };
   const self = hex(sess.base.local.key);
@@ -136,7 +158,10 @@ async function _sync() {
       }
       await vault.delAppRecord(grantPath(r.drive, r.writerKey));
       revoked++;
-      logger.info('Revoked a removed device’s writer key on a drive', { drive: r.drive, device: r.device });
+      logger.info('Revoked a removed device’s writer key on a drive', {
+        drive: r.drive,
+        device: r.device,
+      });
     } catch (e) {
       logger.warn('Could not revoke a writer key', { drive: r.drive, error: e.toString() });
     }
@@ -156,7 +181,12 @@ async function askForSpaceRoots(records, self) {
   for (const space of await vault.listSpaces()) {
     if (space?.movedTo) continue;
     keys.push(space?.rootDriveKey);
-    if (isKey(space?.library) && (space.role === 'owner' || space.role === 'editor') && !space.removed) keys.push(space.library);
+    if (
+      isKey(space?.library) &&
+      (space.role === 'owner' || space.role === 'editor') &&
+      !space.removed
+    )
+      keys.push(space.library);
   }
   for (const key of keys) {
     const drive = isKey(key) ? autobases.getCollaborativeDrive(key) : null;

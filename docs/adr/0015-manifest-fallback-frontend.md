@@ -1,7 +1,7 @@
 # Manifest `fallback`: static-host SPA routing replaces the `.ui` takeover
 
 **Status: Accepted.** Implemented 2026-07-10 in the desktop protocol handler
-(`app/bg/protocols/hyper.js`, both the Hyperdrive and Autobase serve paths), the mobile gateway
+(`app/bg/protocols/hyper.ts`, both the Hyperdrive and Autobase serve paths), the mobile gateway
 (`mobile/backend/lib/http-gateway.mjs` + `drive-manager.mjs`), and the shared helpers
 (`shared/frontend-routing.mjs`). The legacy `/.ui/ui.html` convention keeps working unchanged;
 `fallback` supersedes it when both are present.

@@ -1,7 +1,7 @@
 /*
 Mods (webview preload, isolated world). ADR-0023.
 
-Applies the user's Mods for this site. bg/ui/mods.js keeps them in the Vault and answers
+Applies the user's Mods for this site. bg/ui/mods.ts keeps them in the Vault and answers
 'nomad-mods:page' with this page's { css, scripts }. The CSS (presets, hidden elements, the
 user's own) goes in with webFrame.insertCSS as the page starts, before it paints, and is swapped in
 place when a Mod changes ('nomad-mods:changed'). Each script runs once in the page's main world

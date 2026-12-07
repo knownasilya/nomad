@@ -24,7 +24,7 @@ class ShellWindowSidebar extends LitElement {
   static get properties() {
     return {
       tabs: { type: Array },
-      // The active Space's pinned pages, [{ href, title }] (bg/ui/space-pins.js)
+      // The active Space's pinned pages, [{ href, title }] (bg/ui/space-pins.ts)
       pins: { type: Array },
       pinsWritable: { type: Boolean },
       spaces: { type: Array },

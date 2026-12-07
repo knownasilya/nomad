@@ -22,7 +22,7 @@ class ShellWindowTabs extends LitElement {
   static get properties() {
     return {
       tabs: { type: Array },
-      // The active Space's pinned pages (bg/ui/space-pins.js), [{ href, title }]
+      // The active Space's pinned pages (bg/ui/space-pins.ts), [{ href, title }]
       pins: { type: Array },
       spaces: { type: Array },
       activeSpace: { type: Object },

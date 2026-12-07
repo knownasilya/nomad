@@ -72,7 +72,7 @@ export async function setup() {
 export const areHidden = () => hidden;
 
 // Every page redraws: with its Highlights, or with none.
-export async function setHidden(value) {
+export async function setHidden(value: boolean) {
   hidden = !!value;
   await settingsDb.set('highlights_hidden', hidden ? 1 : 0);
   for (const wc of allWebContents.getAllWebContents()) {
@@ -87,7 +87,7 @@ const HIDDEN_NOTE = 'Highlights are hidden. To see them, choose View > Show High
 
 // Items for the page context menu: { copyLink, items }. `copyLink` goes under Copy; `items` is a
 // group of its own. Empty when the page can't have Highlights or the click wasn't on text.
-export async function menuItems(wc, props) {
+export async function menuItems(wc: Electron.WebContents, props: Electron.ContextMenuParams) {
   const none = { copyLink: null, items: [] };
   if (props.isEditable || !hl.pageUrl(props.pageURL)) return none;
   if (props.frame && props.frame.parent) return none; // the top frame only
@@ -203,7 +203,6 @@ function openNote(wc, noteId, { write = false } = {}) {
   const win = tabManager.findContainingWindow(wc);
   if (!win || !isNoteId(noteId)) return;
   const tab = tabManager.findTab(wc);
-  /** @type {any} create() types its options from its defaults, which name every option */
   const opts = { setActive: true, adjacentActive: true, spaceId: tab?.spaceId };
   tabManager.create(win, `nomad://notes/${noteId}${write ? '?write' : ''}`, opts);
 }
@@ -215,11 +214,10 @@ function openNote(wc, noteId, { write = false } = {}) {
 // quoted from the page in `wc`, as "Highlight" does. With `note`, it also makes a Note, as
 // "Highlight and Add Note" does, with the AI's words below the quote. The Note doesn't open: the
 // user didn't ask for a tab. Text already highlighted keeps its Highlight, and a Note it has.
-/**
- * @param {Electron.WebContents} wc
- * @param {{ text?: string, note?: string }} [args]
- */
-export async function highlightForAi(wc, { text, note } = {}) {
+export async function highlightForAi(
+  wc: Electron.WebContents,
+  { text, note }: { text?: string; note?: string } = {}
+) {
   assertCanHighlight(wc, { text });
   const url = wc.getURL();
   const page = hl.pageUrl(url);
@@ -243,12 +241,20 @@ export async function highlightForAi(wc, { text, note } = {}) {
   if (prev && (!own || prev.hasNote)) {
     return forModel(prev, prev.hasNote ? prev.noteId : null, {
       alreadyHighlighted: true,
-      ...(own ? { message: 'This text already has a Note. Read it (readNote), then edit it (writeNote).' } : {}),
+      ...(own
+        ? { message: 'This text already has a Note. Read it (readNote), then edit it (writeNote).' }
+        : {}),
     });
   }
   // The Note first: a Highlight that points at no Note is worse than a Note with no Highlight.
   const made = own ? await createNote(url, title || prev?.title, frag, own) : null;
-  const fields = prev || { id: hl.newHighlightId(), url, text: frag.text, quote: frag.quote, title };
+  const fields = prev || {
+    id: hl.newHighlightId(),
+    url,
+    text: frag.text,
+    quote: frag.quote,
+    title,
+  };
   const rec = hl.makeHighlight({ ...fields, noteId: made?.id }, prev);
   await vault.putAppRecord(hl.highlightPath(rec.url, rec.id), rec);
   pageChanged(rec.url);
@@ -261,17 +267,15 @@ export async function highlightForAi(wc, { text, note } = {}) {
 
 // Throws when the AI can't highlight `text` in `wc`. ai-vault.ts checks this before it asks
 // permission, so the user isn't asked for a call that can't work.
-/**
- * @param {any} wc
- * @param {{ text?: string }} [args]
- */
-export function assertCanHighlight(wc, { text } = {}) {
-  if (typeof text !== 'string' || !text.trim()) throw new Error('Pass the text to highlight as `text`');
+export function assertCanHighlight(wc: any, { text }: { text?: string } = {}) {
+  if (typeof text !== 'string' || !text.trim())
+    throw new Error('Pass the text to highlight as `text`');
   if (!wc || typeof wc.executeJavaScriptInIsolatedWorld !== 'function') {
     throw new Error('Highlights need the page open in a tab on this computer');
   }
   const url = wc.getURL();
-  if (!hl.pageUrl(url)) throw new Error('Highlights work on web and hyper:// pages, and this tab shows ' + url);
+  if (!hl.pageUrl(url))
+    throw new Error('Highlights work on web and hyper:// pages, and this tab shows ' + url);
 }
 
 // Data

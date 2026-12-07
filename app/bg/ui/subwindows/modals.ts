@@ -1,4 +1,3 @@
-// @ts-nocheck
 /**
  * Modal
  *
@@ -9,10 +8,20 @@
  */
 
 import path from 'path';
-import { app, BrowserWindow, BrowserView, Menu, clipboard } from 'electron';
+import {
+  app,
+  BrowserWindow,
+  BrowserView,
+  Menu,
+  clipboard,
+  type ContextMenuParams,
+  type MenuItemConstructorOptions,
+  type WebContents,
+} from 'electron';
 import * as rpc from 'pauls-electron-rpc';
 import { ModalActiveError } from 'beaker-error-constants';
 import * as tabManager from '../tabs/manager';
+import type { Tab } from '../tabs/manager';
 import modalsRPCManifest from '../../rpc-manifests/modals';
 import { findWebContentsParentWindow } from '../../lib/electron';
 import * as filesystem from '../../filesystem/index';
@@ -22,12 +31,19 @@ import * as filesystem from '../../filesystem/index';
 
 const MARGIN_SIZE = 16;
 const SHADOW_EXTRA = 16; // extra height below content for box-shadow clearance
-var views = {}; // map of {[tab.id] => BrowserView}
+interface Size {
+  width?: number;
+  height?: number;
+}
+// A modal's view, with the modal it shows and the size it was last given.
+type ModalView = BrowserView & { modalName?: string; currentBounds?: Size };
+
+var views: Record<string, ModalView> = {}; // map of {[tab.id] => BrowserView}
 
 // exported api
 // =
 
-export function setup(parentWindow) {
+export function setup(parentWindow: BrowserWindow) {
   // listen for the basic auth login event
   app.on('login', async function (e, webContents, request, authInfo, cb) {
     e.preventDefault(); // default is to cancel the auth; prevent that
@@ -36,7 +52,7 @@ export function setup(parentWindow) {
   });
 }
 
-export function destroy(parentWindow) {
+export function destroy(parentWindow: BrowserWindow) {
   // destroy all under this window
   for (let tab of tabManager.getAll(parentWindow)) {
     if (tab.id in views) {
@@ -46,7 +62,7 @@ export function destroy(parentWindow) {
   }
 }
 
-export function reposition(parentWindow) {
+export function reposition(parentWindow: BrowserWindow) {
   // reposition all under this window
   for (let tab of tabManager.getAll(parentWindow)) {
     if (tab.id in views) {
@@ -55,10 +71,14 @@ export function reposition(parentWindow) {
   }
 }
 
-export async function create(webContents, modalName, params = {}) {
+export async function create(
+  webContents: WebContents,
+  modalName: string,
+  params: Record<string, any> = {}
+): Promise<any> {
   // find parent window
   var parentWindow = BrowserWindow.fromWebContents(webContents);
-  var tab;
+  var tab: Tab;
   if (!parentWindow) {
     // if there's no window, then a web page or "sub-window" created the prompt
     // use its containing window
@@ -85,7 +105,7 @@ export async function create(webContents, modalName, params = {}) {
   }
 
   // create the view
-  var view = (views[tab.id] = new BrowserView({
+  var view: ModalView = (views[tab.id] = new BrowserView({
     webPreferences: {
       defaultEncoding: 'utf-8',
       contextIsolation: false,
@@ -126,11 +146,11 @@ export async function create(webContents, modalName, params = {}) {
   return result;
 }
 
-export function get(tab) {
+export function get(tab: Tab) {
   return views[tab.id];
 }
 
-export function show(tab) {
+export function show(tab: Tab) {
   if (tab.id in views) {
     if (tab.browserWindow) {
       tab.browserWindow.addBrowserView(views[tab.id]);
@@ -138,7 +158,7 @@ export function show(tab) {
   }
 }
 
-export function hide(tab) {
+export function hide(tab: Tab) {
   if (tab.id in views) {
     if (tab.browserWindow) {
       tab.browserWindow.removeBrowserView(views[tab.id]);
@@ -146,7 +166,7 @@ export function hide(tab) {
   }
 }
 
-export function close(tab) {
+export function close(tab: Tab) {
   if (tab.id in views) {
     var view = views[tab.id];
     if (tab.browserWindow) tab.browserWindow.removeBrowserView(view);
@@ -155,13 +175,18 @@ export function close(tab) {
   }
 }
 
-export function handleContextMenu(webContents, targetWindow, can, props) {
-  var menuItems = [];
+export function handleContextMenu(
+  webContents: WebContents,
+  targetWindow: BrowserWindow,
+  can: (flag: string) => boolean,
+  props: ContextMenuParams
+) {
+  var menuItems: MenuItemConstructorOptions[] = [];
   if (props.linkURL) {
     menuItems.push({
       label: 'Open Link in New Tab',
       click: (item, win) =>
-        tabManager.create(win, props.linkURL, {
+        tabManager.create(win as BrowserWindow, props.linkURL, {
           setActive: true,
           adjacentActive: true,
         }),
@@ -182,7 +207,8 @@ export function handleContextMenu(webContents, targetWindow, can, props) {
     });
     menuItems.push({
       label: 'Open Image in New Tab',
-      click: (item, win) => tabManager.create(win, props.srcURL, { adjacentActive: true }),
+      click: (item, win) =>
+        tabManager.create(win as BrowserWindow, props.srcURL, { adjacentActive: true }),
     });
   }
   if (props.isEditable) {
@@ -222,7 +248,7 @@ rpc.exportAPI('background-process-modals', modalsRPCManifest, {
 // internal methods
 // =
 
-function getDefaultWidth(view) {
+function getDefaultWidth(view: ModalView) {
   if (view.modalName === 'select-drive') return 600;
   if (view.modalName === 'select-file') return 800;
   if (view.modalName === 'select-contact') return 700;
@@ -230,13 +256,13 @@ function getDefaultWidth(view) {
   return 500;
 }
 
-function getDefaultHeight(view) {
+function getDefaultHeight(view: ModalView) {
   if (view.modalName === 'select-file') return 460;
   if (view.modalName === 'select-contact') return 460;
   return 400;
 }
 
-function setBounds(view, parentWindow, { width, height } = {}) {
+function setBounds(view: ModalView, parentWindow: BrowserWindow, { width, height }: Size = {}) {
   var parentBounds = parentWindow.getContentBounds();
   // HACK workaround the lack of view.getBounds() -prf
   view.currentBounds = view.currentBounds || {

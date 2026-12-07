@@ -19,7 +19,7 @@ The **I/O** half buffers at every layer:
 
 | Layer | File | What it does today | Effect on a 2 GB video |
 | --- | --- | --- | --- |
-| Desktop serve, Hyperdrive drives | `app/bg/protocols/hyper.js` `checkoutFS.drive.get(entry.path)` | Reads the **whole file**, then slices it for the Range | The first byte waits for all 2 GB. Seeking repeats the download. |
+| Desktop serve, Hyperdrive drives | `app/bg/protocols/hyper.ts` `checkoutFS.drive.get(entry.path)` | Reads the **whole file**, then slices it for the Range | The first byte waits for all 2 GB. Seeking repeats the download. |
 | Desktop serve, Autobase drives | same file, `serveAutobase` → `autobases.resolveRecordContent(record, readRange)` → `Hyperblobs.get(id, range)` | Reads the requested range **into one Buffer** before it responds | Chromium's first request is `Range: bytes=0-`, an open-ended range, so this is the whole file again |
 | Desktop `HEAD` | both paths | Answers `204` | Some players treat 204 as "no body" and never learn the length |
 | Mobile gateway | `mobile/backend/lib/http-gateway.mjs` `res.end(result.buffer)` | **No Range support.** Always `200` with the full body | The WebView can't seek, and nothing plays until the whole file arrives |
@@ -47,7 +47,7 @@ add a media record type, a separate media core, or a manifest of blob ids. A vid
   to `readContent`. An inline `value` is sliced from the record. A `blob` record returns
   `Hyperblobs.createReadStream(id, { start, end, wait: true, timeout })`. It is a pure helper with no
   wire-format effect, and both runtimes share it.
-- **Desktop serve (`bg/protocols/hyper.js`)**: the Autobase path pipes that stream into the response
+- **Desktop serve (`bg/protocols/hyper.ts`)**: the Autobase path pipes that stream into the response
   in place of `Readable.from(buf)`. The Hyperdrive path uses `drive.createReadStream(path, { start,
   end })` in place of `drive.get`. Range handling then works the same on both paths:
   - Open-ended ranges (`bytes=N-`) stream to the end of the file. Because the body is a stream, an

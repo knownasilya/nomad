@@ -1,4 +1,3 @@
-// @ts-nocheck
 /**
  * Site Infos
  *
@@ -11,7 +10,7 @@
 
 import path from 'path';
 import Events from 'events';
-import { BrowserView } from 'electron';
+import { BrowserView, type BrowserWindow, type Rectangle } from 'electron';
 import * as tabManager from '../tabs/manager';
 import { watchOutsidePress, createReopenGuard } from './popup-close.mjs';
 
@@ -20,23 +19,33 @@ import { watchOutsidePress, createReopenGuard } from './popup-close.mjs';
 
 const MARGIN_SIZE = 10;
 var events = new Events();
-var views = {}; // map of {[parentWindow.id] => BrowserView}
-var reopenGuards = {}; // map of {[parentWindow.id] => createReopenGuard()}
+// The site-info popup's view and what it keeps between shows.
+type SiteInfoView = BrowserView & {
+  currentBounds?: Rectangle | null;
+  boundsOpt?: { left: number; top: number };
+  isVisible?: boolean;
+  stopOutsidePress?: (() => void) | null;
+};
+interface ShowOpts {
+  bounds?: { left: number; top: number };
+  params?: Record<string, any>;
+}
+
+var views: Record<number, SiteInfoView> = {}; // map of {[parentWindow.id] => BrowserView}
+var reopenGuards: Record<number, ReturnType<typeof createReopenGuard>> = {}; // map of {[parentWindow.id] => createReopenGuard()}
 
 // exported api
 // =
 
-export function setup(parentWindow) {
+export function setup(parentWindow: BrowserWindow) {
   var view = (views[parentWindow.id] = new BrowserView({
     webPreferences: {
       preload: path.join(__dirname, 'fg', 'webview-preload', 'index.build.js'),
       nodeIntegrationInSubFrames: true,
       contextIsolation: true,
-      worldSafeExecuteJavaScript: false,
       webviewTag: false,
       sandbox: true,
       defaultEncoding: 'utf-8',
-      nativeWindowOpen: true,
       nodeIntegration: false,
       scrollBounce: true,
       navigateOnDragDrop: false,
@@ -48,7 +57,7 @@ export function setup(parentWindow) {
   view.webContents.loadURL('nomad://site-info/');
 }
 
-export function destroy(parentWindow) {
+export function destroy(parentWindow: BrowserWindow) {
   if (get(parentWindow)) {
     get(parentWindow).stopOutsidePress?.();
     get(parentWindow).webContents.destroy();
@@ -56,14 +65,14 @@ export function destroy(parentWindow) {
   }
 }
 
-export function get(parentWindow) {
+export function get(parentWindow: BrowserWindow): SiteInfoView | undefined {
   return views[parentWindow.id];
 }
 
-export function reposition(parentWindow) {
+export function reposition(parentWindow: BrowserWindow) {
   var view = get(parentWindow);
   if (view) {
-    const setBounds = (b) => {
+    const setBounds = (b: Rectangle) => {
       // HACK workaround the lack of view.getBounds() -prf
       if (view.currentBounds) {
         b = view.currentBounds; // use existing bounds
@@ -80,7 +89,10 @@ export function reposition(parentWindow) {
   }
 }
 
-export function resize(parentWindow, bounds = {}) {
+export function resize(
+  parentWindow: BrowserWindow,
+  bounds: { width?: number; height?: number } = {}
+) {
   var view = get(parentWindow);
   if (view && view.currentBounds) {
     view.currentBounds.width = bounds.width || view.currentBounds.width;
@@ -89,7 +101,7 @@ export function resize(parentWindow, bounds = {}) {
   }
 }
 
-export function toggle(parentWindow, opts) {
+export function toggle(parentWindow: BrowserWindow, opts?: ShowOpts) {
   var view = get(parentWindow);
   if (view) {
     if (view.isVisible) {
@@ -103,7 +115,7 @@ export function toggle(parentWindow, opts) {
   }
 }
 
-export async function show(parentWindow, opts) {
+export async function show(parentWindow: BrowserWindow, opts?: ShowOpts) {
   var view = get(parentWindow);
   if (view) {
     view.boundsOpt = opts && opts.bounds;
@@ -130,7 +142,7 @@ export async function show(parentWindow, opts) {
   }
 }
 
-export function hide(parentWindow) {
+export function hide(parentWindow: BrowserWindow) {
   var view = get(parentWindow);
   if (view) {
     view.stopOutsidePress?.();
@@ -148,7 +160,7 @@ export function hide(parentWindow) {
 // internal methods
 // =
 
-function guard(parentWindow) {
+function guard(parentWindow: BrowserWindow) {
   return (reopenGuards[parentWindow.id] = reopenGuards[parentWindow.id] || createReopenGuard());
 }
 
@@ -156,7 +168,7 @@ function guard(parentWindow) {
  * @description
  * Ajust the bounds for margin
  */
-function adjustBounds(bounds) {
+function adjustBounds(bounds: Rectangle): Rectangle {
   return {
     x: bounds.x - MARGIN_SIZE,
     y: bounds.y,

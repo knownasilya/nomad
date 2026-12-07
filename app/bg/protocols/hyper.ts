@@ -37,7 +37,13 @@ const md = markdown({
 const DRIVE_REPLICATE_TIMEOUT = 10000;
 
 class WhackAMoleStream {
-  constructor(stream) {
+  declare onreadable: () => void;
+  declare ended: boolean;
+  declare stream: Readable;
+  declare needsDeferredReadable: boolean;
+  declare readableOnce: boolean;
+
+  constructor(stream: Readable) {
     this.onreadable = noop;
     this.ended = false;
     this.stream = stream;
@@ -61,13 +67,13 @@ class WhackAMoleStream {
     });
   }
 
-  read(...args) {
-    const buf = this.stream.read(...args);
+  read(size?: number) {
+    const buf = this.stream.read(size);
     this.needsDeferredReadable = buf === null;
     return buf;
   }
 
-  on(name, fn) {
+  on(name: string, fn: (...args: any[]) => void) {
     if (name === 'readable') {
       this.onreadable = fn;
       if (this.readableOnce) fn();
@@ -82,7 +88,7 @@ class WhackAMoleStream {
     this.stream.destroy();
   }
 
-  removeListener(name, fn) {
+  removeListener(name: string, fn: (...args: any[]) => void) {
     this.stream.removeListener(name, fn);
 
     if (name === 'readable') {
@@ -101,11 +107,24 @@ function noop() {}
 // exported api
 // =
 
-export function register(protocol) {
-  protocol.registerStreamProtocol('hyper', protocolHandler);
+// A hyper:// request as the stream protocol gets it. `webContentsId` is the tab's, when Electron
+// gives it (not always: see Draft Mode in CLAUDE.md).
+type HyperRequest = Electron.ProtocolRequest & { webContentsId?: number };
+// Electron reads `data` as a stream, and WhackAMoleStream (above) is one in all it uses.
+type Respond = (
+  res: Omit<Electron.ProtocolResponse, 'data'> & {
+    data?: Electron.ProtocolResponse['data'] | WhackAMoleStream;
+  }
+) => void;
+// Sends an error page (for an HTML request) or an empty error response.
+type RespondError = (code: number, status: string, errorPageInfo?: Record<string, any>) => void;
+
+export function register(protocol: Electron.Protocol) {
+  // The handler's `respond` takes a WhackAMoleStream as `data`, which Electron's typings don't name.
+  protocol.registerStreamProtocol('hyper', protocolHandler as any);
 }
 
-export const protocolHandler = async function (request, respond) {
+export const protocolHandler = async function (request: HyperRequest, respond: Respond) {
   var drive;
   var cspHeader = undefined;
   var corsHeader = '*';
@@ -179,7 +198,7 @@ export const protocolHandler = async function (request, respond) {
       data: intoStream(`<!doctype html><meta http-equiv="refresh" content="0; url=${url}">`),
     });
   };
-  const respondError = (code, status, errorPageInfo) => {
+  const respondError: RespondError = (code, status, errorPageInfo) => {
     if (errorPageInfo) {
       errorPageInfo.validatedURL = request.url;
       errorPageInfo.errorCode = code;
@@ -482,14 +501,16 @@ export const protocolHandler = async function (request, respond) {
       // handle range
       headers['Accept-Ranges'] = 'bytes';
       let length;
-      let range = request.headers.Range || request.headers.range;
-      if (range) range = parseRange(entry.size, range);
-      if (range && range.type === 'bytes') {
-        range = range[0]; // only handle first range given
+      const rangeHeader = request.headers.Range || request.headers.range;
+      const range = rangeHeader ? parseRange(entry.size, rangeHeader) : null;
+      let byteRange: { start: number; end: number } | null = null; // only the first range given
+      if (range && range !== -1 && range !== -2 && range.type === 'bytes' && range[0]) {
+        byteRange = range[0];
         statusCode = 206;
-        length = range.end - range.start + 1;
+        length = byteRange.end - byteRange.start + 1;
         headers['Content-Length'] = '' + length;
-        headers['Content-Range'] = 'bytes ' + range.start + '-' + range.end + '/' + entry.size;
+        headers['Content-Range'] =
+          'bytes ' + byteRange.start + '-' + byteRange.end + '/' + entry.size;
       } else {
         if (entry.size) {
           length = entry.size;
@@ -564,10 +585,7 @@ export const protocolHandler = async function (request, respond) {
 
       // apply byte range if requested
       let body = fileBuf;
-      if (range && range !== -1 && range !== -2 && range.type === 'bytes' && range[0]) {
-        const r = range[0];
-        body = fileBuf.slice(r.start, r.end + 1);
-      }
+      if (byteRange) body = fileBuf.slice(byteRange.start, byteRange.end + 1);
 
       if (request.method === 'HEAD') {
         respond({ statusCode: 204, headers, data: intoStream('') });
@@ -586,7 +604,13 @@ export const protocolHandler = async function (request, respond) {
 // reads through nomad.fs as the browser itself (no page sender), so the capability's own scope check
 // in fs.ts applies. HTML is sent as text and every response is sandboxed, so a picked file never
 // runs as a page.
-async function serveCapFile(cap, urlp, request, respond, respondError) {
+async function serveCapFile(
+  cap,
+  urlp,
+  request: HyperRequest,
+  respond: Respond,
+  respondError: RespondError
+) {
   const path = urlp.pathname || '/';
   const notFound = () =>
     respondError(404, 'File Not Found', {
@@ -629,7 +653,7 @@ async function serveCapFile(cap, urlp, request, respond, respondError) {
   return respond({ statusCode: 200, headers, data: intoStream(buf) });
 }
 
-function intoStream(text) {
+function intoStream(text: string | Uint8Array): Readable {
   return new Readable({
     read() {
       this.push(typeof text === 'string' ? b4a.from(text) : text);
@@ -649,13 +673,13 @@ function _autobaseViewEmpty(base) {
 }
 
 async function serveAutobase(
-  driveKey,
+  driveKey: string,
   urlp,
-  request,
-  respond,
-  respondError,
-  respondRedirect,
-  respondBuiltinFrontend
+  request: HyperRequest,
+  respond: Respond,
+  respondError: RespondError,
+  respondRedirect: (url: string) => void,
+  respondBuiltinFrontend: () => Promise<void>
 ) {
   let sess;
   try {
@@ -858,9 +882,9 @@ body * { max-width: 100%; }
 
   let statusCode = 200;
   let readRange = null;
-  let range = request.headers.Range || request.headers.range;
-  if (range) range = parseRange(size, range);
-  if (range && range.type === 'bytes' && range[0]) {
+  const rangeHeader = request.headers.Range || request.headers.range;
+  const range = rangeHeader ? parseRange(size, rangeHeader) : null;
+  if (range && range !== -1 && range !== -2 && range.type === 'bytes' && range[0]) {
     const r = range[0]; // only handle the first range
     statusCode = 206;
     const length = r.end - r.start + 1;
@@ -893,7 +917,7 @@ body * { max-width: 100%; }
  * Resolve a request path to a drive entry object.
  * Returns null if not found.
  */
-async function _resolveEntry(drive, filepath, hasTrailingSlash) {
+async function _resolveEntry(drive, filepath: string, hasTrailingSlash: boolean) {
   // Normalise: strip trailing slash for entry lookup
   const lookupPath = filepath.replace(/\/$/, '') || '/';
 

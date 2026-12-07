@@ -1,4 +1,3 @@
-// @ts-nocheck
 import b4a from 'b4a';
 import { bookmarkSlug } from './bookmark-slug';
 import { normalizeUrl } from '../../lib/urls';
@@ -11,11 +10,11 @@ import * as profileDb from '../dbs/profile-data-db';
 import * as bf from '../../../shared/bookmark-folders.mjs';
 
 // Bookmarks belong to a Space, as the phone has always had them: records in the Space's drive (its
-// Root Drive, or its Space Library once shared; space-pins.js spaceDrive), JSON BODIES (ADR-0010):
+// Root Drive, or its Space Library once shared; space-pins.ts spaceDrive), JSON BODIES (ADR-0010):
 //   /bookmarks/<bookmarkSlug(href)>.json   { type: 'nomad/bookmark', href, title, createdAt, folder? }
 // and desktop's older /bookmarks/<slug>.goto with { href, title }, read and updated in place.
 // `folder` is a path such as "Work/Docs" (shared/bookmark-folders.mjs). `pinned` is whether the
-// Space's pins (/nomad/pins.json, space-pins.js) hold the page.
+// Space's pins (/nomad/pins.json, space-pins.ts) hold the page.
 //
 // The calls the pages and the shell make (the 'bookmarks' internal API) work on the caller's Space:
 // a tab's own Space, or its window's active Space for the shell and its menus. The *In functions
@@ -23,8 +22,29 @@ import * as bf from '../../../shared/bookmark-folders.mjs';
 
 const PREFIX = '/bookmarks/';
 
+// A bookmark as the pages see it.
+export interface Bookmark {
+  bookmarkUrl: string;
+  href: string;
+  title: string;
+  folder: string;
+  pinned: boolean;
+}
+// What adding or changing one takes. `pinned` and `folder` left out keep what it had.
+export interface BookmarkInput {
+  href: string;
+  title?: string;
+  pinned?: boolean;
+  folder?: string;
+}
+// A record read from the drive: its path and its JSON.
+interface Stored {
+  path: string;
+  data: { href: string; title?: string; folder?: string; [key: string]: any };
+}
+
 // The Space a call is about (`this` is the RPC context: { sender }).
-function spaceIdOf(ctx) {
+function spaceIdOf(ctx: { sender?: Electron.WebContents } | undefined): number {
   const wc = ctx?.sender;
   let id = wc ? filesystem.getSpaceIdForWebContents(wc.id) : null;
   if (!id && wc) {
@@ -38,18 +58,18 @@ function spaceIdOf(ctx) {
   return Number(id) || 1;
 }
 
-async function driveFor(spaceId) {
+async function driveFor(spaceId: number) {
   const d = await spacePins.spaceDrive(spaceId);
   if (!d) throw new Error('That Space isn’t on this device');
   return d;
 }
 
-function writable(d) {
+function writable(d: { writable: boolean }) {
   if (!d.writable) throw new Error('You can view this Space, but not change it');
 }
 
-async function readAll(sess) {
-  const out = [];
+async function readAll(sess): Promise<Stored[]> {
+  const out: Stored[] = [];
   for (const { path, record } of await autobases.listRecords(sess, PREFIX)) {
     if (!(path.endsWith('.goto') || path.endsWith('.json'))) continue;
     let data;
@@ -65,7 +85,7 @@ async function readAll(sess) {
   return out;
 }
 
-function view(sess, { path, data }, pins) {
+function view(sess, { path, data }: Stored, pins: string[]): Bookmark {
   const href = normalizeUrl(data.href) || '';
   return {
     bookmarkUrl: sess.url ? sess.url.replace(/\/$/, '') + path : path,
@@ -77,9 +97,9 @@ function view(sess, { path, data }, pins) {
 }
 
 // The record a bookmark is kept in, and what to write there.
-function recordFor(existing, { href, title, folder }) {
-  const base = existing?.data || {};
-  const rec = { ...base, href, title: title || href };
+function recordFor(existing: Stored | undefined, { href, title, folder }: BookmarkInput) {
+  const base: Partial<Stored['data']> = existing?.data || {};
+  const rec: Stored['data'] = { ...base, href, title: title || href };
   if (!rec.type) rec.type = 'nomad/bookmark';
   if (!rec.createdAt) rec.createdAt = new Date().toISOString();
   const f = bf.cleanFolder(folder);
@@ -88,26 +108,29 @@ function recordFor(existing, { href, title, folder }) {
   return rec;
 }
 
-function hashPath(href) {
+function hashPath(href: string) {
   return `${PREFIX}${bookmarkSlug(href)}.json`;
 }
 
 // bg API: by Space
 // =
 
-export async function listIn(spaceId) {
+export async function listIn(spaceId: number): Promise<Bookmark[]> {
   const d = await driveFor(spaceId);
   const pins = (await spacePins.readSpacePins(spaceId)).map((p) => normalizeUrl(p));
   return (await readAll(d.sess)).map((r) => view(d.sess, r, pins));
 }
 
-export async function getIn(spaceId, href) {
+export async function getIn(spaceId: number, href: string): Promise<Bookmark | undefined> {
   href = normalizeUrl(href);
   return (await listIn(spaceId)).find((b) => b.href === href);
 }
 
 // Add a bookmark, or change one. `folder` and `pinned` left out keep what the bookmark had.
-export async function addIn(spaceId, { href, title, pinned, folder }) {
+export async function addIn(
+  spaceId: number,
+  { href, title, pinned, folder }: BookmarkInput
+): Promise<string> {
   href = normalizeUrl(href);
   if (!href) throw new Error('A bookmark needs an address');
   const d = await driveFor(spaceId);
@@ -127,7 +150,7 @@ export async function addIn(spaceId, { href, title, pinned, folder }) {
   return path;
 }
 
-export async function removeIn(spaceId, href) {
+export async function removeIn(spaceId: number, href: string) {
   href = normalizeUrl(href);
   const d = await driveFor(spaceId);
   writable(d);
@@ -138,7 +161,7 @@ export async function removeIn(spaceId, href) {
 }
 
 // Rewrite the `folder` of each bookmark a plan from shared/bookmark-folders.mjs changes.
-async function applyPlan(spaceId, plan) {
+async function applyPlan(spaceId: number, plan) {
   if (!plan.length) return 0;
   const d = await driveFor(spaceId);
   writable(d);
@@ -147,19 +170,23 @@ async function applyPlan(spaceId, plan) {
   for (const b of plan) {
     const r = all.find((x) => normalizeUrl(x.data.href) === b.href);
     if (!r) continue;
-    await autobases.putInline(d.sess, r.path, JSON.stringify(recordFor(r, { ...r.data, folder: b.folder })));
+    await autobases.putInline(
+      d.sess,
+      r.path,
+      JSON.stringify(recordFor(r, { ...r.data, folder: b.folder }))
+    );
     n++;
   }
   return n;
 }
 
-export async function moveFolderIn(spaceId, from, to) {
+export async function moveFolderIn(spaceId: number, from: string, to: string) {
   const err = bf.moveFolderError(from, to);
   if (err) throw new Error(err);
   return applyPlan(spaceId, bf.moveFolderPlan(await listIn(spaceId), from, to));
 }
 
-export async function removeFolderIn(spaceId, folder) {
+export async function removeFolderIn(spaceId: number, folder: string) {
   return applyPlan(spaceId, bf.removeFolderPlan(await listIn(spaceId), folder));
 }
 
@@ -170,15 +197,15 @@ export async function list() {
   return listIn(spaceIdOf(this));
 }
 
-export async function get(href) {
+export async function get(href: string) {
   return getIn(spaceIdOf(this), href);
 }
 
-export async function add(opts = {}) {
-  return addIn(spaceIdOf(this), opts || {});
+export async function add(opts: BookmarkInput) {
+  return addIn(spaceIdOf(this), opts || ({} as BookmarkInput));
 }
 
-export async function remove(href) {
+export async function remove(href: string) {
   return removeIn(spaceIdOf(this), href);
 }
 
@@ -186,11 +213,11 @@ export async function folders() {
   return bf.allFolders(await listIn(spaceIdOf(this)));
 }
 
-export async function moveFolder(from, to) {
+export async function moveFolder(from: string, to: string) {
   return moveFolderIn(spaceIdOf(this), from, to);
 }
 
-export async function removeFolder(folder) {
+export async function removeFolder(folder: string) {
   return removeFolderIn(spaceIdOf(this), folder);
 }
 

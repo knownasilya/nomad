@@ -33,7 +33,7 @@ else, and "Publish" is the act of replaying it into the real Drive.
    files merged over the published view; a staged delete reads as absent.
 5. **Rendered preview is a per-tab toggle, default published.** A normal browsing tab renders the
    published Drive (what peers see); a "Preview Draft" toggle renders the merged view. This is safe to
-   offer because the author's local serve path (`app/bg/protocols/hyper.js`) only feeds the author's
+   offer because the author's local serve path (`app/bg/protocols/hyper.ts`) only feeds the author's
    own tabs — remote peers render from what *they* replicated, and the Draft never replicates to them.
    **The serve/replication path is never made Draft-aware for peers**; that boundary is the privacy
    guarantee.
@@ -96,7 +96,7 @@ else, and "Publish" is the act of replaying it into the real Drive.
 New `app/bg/hyper/drafts.js` (overlay lifecycle: stage/merge-read/publish/discard over the Vault);
 draft-aware read/write routing + new methods in `shared/fs-manifest.mjs`, `app/bg/web-apis/bg/fs.ts`,
 `fg/fs.js`, and the mobile shim/dispatcher; Draft-aware local serve for the preview toggle in
-`app/bg/protocols/hyper.js`; Draft Mode toggle + "N unpublished changes" + Publish/Discard UI in
+`app/bg/protocols/hyper.ts`; Draft Mode toggle + "N unpublished changes" + Publish/Discard UI in
 `app/userland/editor/` and `app/userland/explorer/`; the three-way doc sync (`nomad-dts.js`,
 `NOMAD_API_REFERENCE`, nomad.dev docs) per CLAUDE.md. No `FS_FORMAT_VERSION` change.
 
@@ -113,7 +113,7 @@ Dependency spine: **P0 → P1 → {P2, P3, P4} in parallel → P5**. No wire-for
   (+ `watchDraft`) to `shared/fs-manifest.mjs`; reads/writes gain a `{ draft:true }` opt (no manifest
   change). `bg/web-apis/bg/fs.ts` + `fs-router.ts` consult `drafts.getMode()`/the opt and route
   writes→stage, reads→merged. Three-way doc sync.
-- **Phase 2 — Preview serve.** `bg/protocols/hyper.js` renders the merged view for the author's own
+- **Phase 2 — Preview serve.** `bg/protocols/hyper.ts` renders the merged view for the author's own
   tab when "Preview Draft" is on (per-pane flag); never affects replication.
 - **Phase 3 — Desktop UI.** Draft Mode toggle, unpublished-count badge, Publish (whole + subtree) with
   the proceed/skip/cancel conflict dialog, Discard, Preview toggle, in `userland/editor` + `userland/explorer`.

@@ -19,11 +19,14 @@ import path from 'path';
 const NOT_FOUND = -6; // TODO I dont think this is the right code -prf
 
 var handler;
-var activeCaptures = {}; // [url] => Promise<NativeImage>
+var activeCaptures: Record<string, Promise<Electron.NativeImage>> = {}; // [url] => Promise<NativeImage>
 
 export function setup() {
-  /** @type {Record<string, { type: string, data: number | Buffer, headers: Record<string, string> }>} */
-  var DEFAULTS = {
+  // An image to serve when the cache has none: a Buffer once loaded, NOT_FOUND until then.
+  var DEFAULTS: Record<
+    string,
+    { type: string; data: number | Buffer; headers: Record<string, string> }
+  > = {
     favicon: {
       type: 'image/png',
       data: NOT_FOUND,
@@ -201,12 +204,12 @@ export function setup() {
   };
 }
 
-export function register(protocol) {
+export function register(protocol: Electron.Protocol) {
   protocol.registerBufferProtocol('asset', handler);
 }
 
 const ASSET_URL_RE = /^asset:([a-z]+)(-\d+)?:(.*)/;
-function parseAssetUrl(str) {
+function parseAssetUrl(str: string): { asset: string; size: number; url: string } {
   const match = ASSET_URL_RE.exec(str);
   var url;
   try {
@@ -223,7 +226,7 @@ function parseAssetUrl(str) {
   };
 }
 
-function servePng(p, fallback, cb) {
+function servePng(p: string, fallback, cb: (res) => void) {
   return fs.readFile(p, (err, buf) => {
     if (buf)
       cb({
@@ -235,7 +238,7 @@ function servePng(p, fallback, cb) {
   });
 }
 
-function serveJpg(p, fallback, cb) {
+function serveJpg(p: string, fallback, cb: (res) => void) {
   return fs.readFile(p, (err, buf) => {
     if (buf)
       cb({

@@ -1,5 +1,5 @@
 // Frontend routing helpers shared by the desktop hyper:// protocol handler
-// (app/bg/protocols/hyper.js) and the mobile gateway (mobile/backend/lib/*) — the
+// (app/bg/protocols/hyper.ts) and the mobile gateway (mobile/backend/lib/*) — the
 // index.json `fallback` convention (ADR-0015).
 //
 // `"fallback": "/index.html"` in a drive's index.json names an in-drive file served — as a

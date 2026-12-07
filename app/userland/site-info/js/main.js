@@ -187,7 +187,7 @@ class SiteInfoApp extends LitElement {
       // The user's names for this page (bg/hyper/names.ts). nomad:// pages can be named too.
       this.names = await nomad.vault.namesForUrl(this.url).catch(() => []);
 
-      // Can one of the user's other Devices let this one edit the Drive (bg/hyper/drive-writers.js)?
+      // Can one of the user's other Devices let this one edit the Drive (bg/hyper/drive-writers.ts)?
       this.edit =
         this.isDrive && !this.info?.writable
           ? await nomad.vault.driveEditStatus(this.url).catch(() => null)

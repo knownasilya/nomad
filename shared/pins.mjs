@@ -13,7 +13,7 @@
 // the tab leaves the tile, and clicking the tile opens the tab again. Unpinning on any Device
 // unpins the bound tab on the others (it stays open as an ordinary tab).
 //
-// Pure: no imports. Used by app/bg/ui/space-pins.js (desktop); the phone's mobile/lib/hyperUrl.ts
+// Pure: no imports. Used by app/bg/ui/space-pins.ts (desktop); the phone's mobile/lib/hyperUrl.ts
 // normalizeUrl gives the same canonical form.
 
 export const PINS_PATH = '/nomad/pins.json';

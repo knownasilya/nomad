@@ -1,41 +1,47 @@
-// @ts-nocheck
 import { basename } from 'path';
 import * as hyperDns from '../hyper/dns';
 import { joinPath } from '../../lib/strings';
 import { HYPERDRIVE_HASH_REGEX } from '../../lib/const';
 import * as auditLog from '../dbs/audit-log';
 
-/**
- * @typedef {Object} FSQueryOpts
- * @prop {string|string[]} path
- * @prop {string} [type]        - 'file' | 'directory' (mounts removed in v11)
- * @prop {Object} [metadata]
- * @prop {string} [sort]        - 'name' | 'ctime' | 'mtime'
- * @prop {boolean} [reverse]
- * @prop {number} [limit]
- * @prop {number} [offset]
- *
- * @typedef {Object} FSQueryResult
- * @prop {string} type
- * @prop {string} path
- * @prop {string} url
- * @prop {Object} stat          - {metadata, size, ctime, mtime}
- * @prop {string} drive
- * @prop {Object} origin
- * @prop {string} origin.path
- * @prop {string} origin.drive
- * @prop {string} origin.url
- */
+export interface FSQueryOpts {
+  path: string | string[];
+  type?: 'file' | 'directory'; // (mounts removed in v11)
+  metadata?: Record<string, any>;
+  sort?: 'name' | 'ctime' | 'mtime';
+  reverse?: boolean;
+  limit?: number;
+  offset?: number;
+}
+
+export interface FSQueryResult {
+  type: 'file' | 'directory';
+  path: string;
+  url: string;
+  stat: { metadata: Record<string, any>; size: number; ctime: number; mtime: number };
+  drive: string;
+  origin: { path: string; drive: string; url: string };
+}
+
+// One path being matched against the pattern: what's found so far, and whether it is a result.
+interface Candidate {
+  prefix: string;
+  depth?: number;
+  entry?: any;
+  isLeaf?: boolean;
+  isDir?: boolean;
+}
 
 /**
  * Query a drive for entries matching path patterns.
  * Mount-based traversal is not supported in Hyperdrive v11.
  *
- * @param {Object} root - DriveSession object with .drive (Hyperdrive v11)
- * @param {FSQueryOpts} opts
- * @returns {Promise<FSQueryResult[]>}
+ * `root` is a DriveSession, with .drive (Hyperdrive v11) and .url.
  */
-export async function query(root, opts) {
+export async function query(
+  root: { drive: any; url: string },
+  opts: FSQueryOpts
+): Promise<FSQueryResult[]> {
   if (!opts || !opts.path) throw new Error('The `path` parameter is required');
   if (
     !(
@@ -53,7 +59,7 @@ export async function query(root, opts) {
   const driveUrl = root.url;
 
   // Collect all matching entries
-  let results = [];
+  let results: FSQueryResult[] = [];
   for (const pattern of patterns) {
     const entries = await _expandPattern(root.drive, pattern, driveUrl);
     results = results.concat(entries);
@@ -119,16 +125,16 @@ export async function query(root, opts) {
  * Expand a path pattern (possibly with * globs) against a v11 drive.
  * Returns FSQueryResult[] for all matching entries.
  */
-async function _expandPattern(drive, pattern, driveUrl) {
+async function _expandPattern(drive, pattern: string, driveUrl: string): Promise<FSQueryResult[]> {
   const segments = pattern.split('/').filter((s, i) => i > 0 || s !== '');
 
   // Walk through segments, expanding globs at each level
-  let candidates = [{ prefix: '/', depth: 0 }];
+  let candidates: Candidate[] = [{ prefix: '/', depth: 0 }];
 
   for (let i = 0; i < segments.length; i++) {
     const seg = segments[i];
     const isLast = i === segments.length - 1;
-    const newCandidates = [];
+    const newCandidates: Candidate[] = [];
 
     for (const candidate of candidates) {
       if (seg.includes('*')) {
@@ -187,7 +193,7 @@ async function _expandPattern(drive, pattern, driveUrl) {
   }
 
   // Convert candidates to results
-  const results = [];
+  const results: FSQueryResult[] = [];
   for (const c of candidates) {
     if (!c.isLeaf) continue;
     const path = c.prefix;

@@ -113,7 +113,7 @@ export class Tab extends EventEmitter {
   /** The active tab of its window. */
   declare isActive: boolean;
   declare isPinned: boolean;
-  /** The Space pin (space-pins.js) this pinned tab belongs to; null until bound. */
+  /** The Space pin (space-pins.ts) this pinned tab belongs to; null until bound. */
   declare pinUrl: string | null;
   declare groupId: string | null;
   declare spaceId: number;
@@ -180,7 +180,7 @@ export class Tab extends EventEmitter {
     this.isHidden = opts.isHidden; // is this tab hidden from the user? used for the preloaded tab and background tabs
     this.isActive = false; // is this the active tab in the window?
     this.isPinned = Boolean(opts.isPinned); // is this tab pinned?
-    // The Space pin (space-pins.js) this pinned tab belongs to; null until bound.
+    // The Space pin (space-pins.ts) this pinned tab belongs to; null until bound.
     this.pinUrl = (this.isPinned && opts.pinUrl) || null;
     this.groupId = opts.groupId || null;
     this.spaceId = opts.spaceId || getWindowActiveSpaceId(win);
@@ -865,7 +865,7 @@ export async function setup() {
     for (const { id } of res?.deleted || []) await dropSpace(id).catch(() => {});
     emitReplaceStateAllWindows();
   });
-  // A Space's pinned pages changed, here or on another Device (space-pins.js).
+  // A Space's pinned pages changed, here or on another Device (space-pins.ts).
   spacePins.events.on('changed', ({ spaceId }) => reconcileSpacePins(spaceId));
   // defaultUrl stays as the hardcoded 'nomad://desktop/'.
   // Per-space new tab URLs are resolved at the RPC call site (createTab).
@@ -1621,7 +1621,7 @@ export function transferTabToWindow(tab, targetWindow) {
 }
 
 // Pin or unpin a tab. A pin belongs to the tab's Space and syncs to the user's other Devices
-// (space-pins.js): the tab is bound to it, and the pin stays when the tab is closed.
+// (space-pins.ts): the tab is bound to it, and the pin stays when the tab is closed.
 export function togglePinned(win, tab: Tab, at?: number) {
   win = getTopWindow(win);
   if (tab.isPinned) {
@@ -1911,7 +1911,7 @@ export function emitReplaceState(win) {
     // The active Space's Persona (ADR-0031 §11), drawn on the Spaces button: { label, title, thumbUrl }.
     activePersona: personas.shellPersona(getWindowActiveSpaceId(win)),
     groups: getTabGroups(win),
-    // The active Space's pinned pages, [{ href, title }], drawn as tiles (space-pins.js).
+    // The active Space's pinned pages, [{ href, title }], drawn as tiles (space-pins.ts).
     pins: spacePins.forSpace(getWindowActiveSpaceId(win)),
     pinsWritable: spacePins.canWrite(getWindowActiveSpaceId(win)),
   };
@@ -2139,7 +2139,7 @@ rpc.exportAPI('background-process-views', viewsRPCManifest, {
     backgroundTabs.splice(index, 1);
   },
 
-  // Space pins (space-pins.js), drawn as tiles at the top of the sidebar.
+  // Space pins (space-pins.ts), drawn as tiles at the top of the sidebar.
   async openPin(href) {
     openPin(getWindow(this.sender), href);
   },
@@ -2426,7 +2426,7 @@ rpc.exportAPI('background-process-views', viewsRPCManifest, {
   },
 
   // Draft Mode (ADR-0012): toggle rendering the merged Draft for the Drive shown in this tab, then
-  // reload so the serve path (bg/protocols/hyper.js) picks it up. Local-only — never replicates.
+  // reload so the serve path (bg/protocols/hyper.ts) picks it up. Local-only — never replicates.
   async toggleDraftPreview(index) {
     const pane = getByIndex(getWindow(this.sender), index)?.primaryPane;
     const driveKey = pane?.driveInfo?.key;

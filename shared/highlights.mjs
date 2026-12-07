@@ -12,7 +12,7 @@
 // page's Highlights are one prefix to read. `noteId` names a Note (shared/vault-apps.mjs) the user
 // wrote about the Highlight; that Note quotes the text and links back to it.
 //
-// Pure: no imports. Used by app/bg/ui/highlights.js and the webview preload.
+// Pure: no imports. Used by app/bg/ui/highlights.ts and the webview preload.
 
 export const HIGHLIGHTS_PREFIX = '/.vault/highlights/';
 export const HIGHLIGHT_TYPE = 'nomad/highlight';
