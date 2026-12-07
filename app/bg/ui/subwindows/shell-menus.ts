@@ -24,6 +24,7 @@ import * as historyDb from '../../dbs/history';
 import * as settingsDb from '../../dbs/settings';
 import * as names from '../../hyper/names';
 import { isNewTabPage } from '../../../lib/command-palette';
+import { defaultEngine } from '../../../lib/search-engines';
 import { watchOutsidePress, createReopenGuard } from './popup-close.mjs';
 
 // globals
@@ -376,8 +377,7 @@ rpc.exportAPI('background-process-shell-menus', shellMenusRPCManifest, {
       historyDb.getVisitHistory(0, { limit: PALETTE_RECENT_VISITS }, spaceId).catch(() => []),
       settingsDb.getForSpace(spaceId, 'search_engines').catch(() => null),
     ]);
-    const list = Array.isArray(engines) ? engines : [];
-    const engine = list.find((se) => se && se.selected) || list[0] || null;
+    const engine = defaultEngine(engines);
     let nameRecords = [];
     try {
       nameRecords = names.list(names.spaceKeyForId(spaceId)).filter((r) => !r.hidden);

@@ -475,9 +475,6 @@ class NavbarLocation extends LitElement {
     if (cmd === 'unfocus-location') {
       this.unfocusLocation();
     }
-    if (cmd === 'set-search-engines') {
-      this.autocompleteState.searchEnginesPromise = JSON.parse(args[0]);
-    }
   }
 
   onContextMenuLocation(e) {
@@ -497,6 +494,9 @@ class NavbarLocation extends LitElement {
   async onFocusLocation(e) {
     var input = e.currentTarget;
     this.autocompleteState.namesFetch = this.fetchNames();
+    // The engines are the window's Space's (a per-Space setting), and either can change while the
+    // bar is closed: the user switches Space, or adds or removes an engine in Settings.
+    this.autocompleteState.searchEnginesPromise = bg.beakerBrowser.getSetting('search_engines');
     if (!this.url.startsWith('nomad://desktop')) {
       input.value = this.url;
     } else {

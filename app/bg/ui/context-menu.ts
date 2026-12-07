@@ -11,6 +11,7 @@ import * as highlights from './highlights';
 import * as mods from './mods';
 import * as saveToReader from './save-to-reader';
 import { parseItemLink } from '../../../shared/item-links.mjs';
+import { defaultEngine } from '../../lib/search-engines';
 
 // NOTE
 // subtle but important!!
@@ -313,14 +314,19 @@ export default function registerContextMenu() {
         } else {
           searchPreviewStr += '"';
         }
-        var searchEngines = await settingsDb.get('search_engines');
-        var searchEngine = searchEngines.find((se) => se.selected) || searchEngines[0];
-        var query = searchEngine.url + encodeURIComponent(props.selectionText.substr(0, 500)); // Limit query to prevent too long query error from DDG
-        menuItems.push({
-          label: 'Search ' + searchEngine.name + ' for "' + searchPreviewStr,
-          click: (item, win) => tabManager.create(win, query, { adjacentActive: true }),
-        });
-        menuItems.push({ type: 'separator' });
+        // search_engines is per Space: the one the page is in, else the window's
+        var searchSpaceId = targetTab?.spaceId || tabManager.getWindowActiveSpaceId(targetWindow);
+        var searchEngine = defaultEngine(
+          await settingsDb.getForSpace(searchSpaceId, 'search_engines').catch(() => null)
+        );
+        if (searchEngine) {
+          var query = searchEngine.url + encodeURIComponent(props.selectionText.substr(0, 500)); // Limit query to prevent too long query error from DDG
+          menuItems.push({
+            label: 'Search ' + searchEngine.name + ' for "' + searchPreviewStr,
+            click: (item, win) => tabManager.create(win, query, { adjacentActive: true }),
+          });
+          menuItems.push({ type: 'separator' });
+        }
       }
 
       // the rest acts on a page: the shell ends with Inspect Element
