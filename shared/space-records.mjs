@@ -1,5 +1,5 @@
 // A Space's own Vault record (/.vault/spaces/<rootDriveKey>.json): the rules for renaming,
-// recoloring and deleting a Space, shared by desktop (app/bg/hyper/vault.js) and the phone
+// recoloring and deleting a Space, shared by desktop (app/bg/hyper/vault.ts) and the phone
 // (mobile/backend/lib/vault.mjs, mobile/lib/spacesMerge.ts).
 //
 // Deleting a Space, or leaving a shared one, leaves a tombstone in its place:

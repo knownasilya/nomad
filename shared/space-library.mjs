@@ -150,6 +150,10 @@ export function writerGrantPath(drive, writerKey) {
   return WRITERS_PREFIX + drive + '/' + writerKey + '.json';
 }
 
+/**
+ * @param {{ drive: string, writerKey: string, memberId?: string, device?: string, kind?: string, note?: string }} grant
+ * @param {string} [now]
+ */
 export function makeSpaceWriter({ drive, writerKey, memberId, device, kind = 'editor', note }, now = new Date().toISOString()) {
   writerGrantPath(drive, writerKey); // validates
   if (!isMemberId(memberId)) throw new Error('Not a member id: ' + memberId);

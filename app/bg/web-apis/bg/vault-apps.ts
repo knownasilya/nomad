@@ -3,7 +3,7 @@
 //
 // Both live in the Vault (record layout: shared/vault-apps.mjs), so every linked Device, the phone
 // too, reads and writes the same data. The first write makes a Vault if this Device has none. The
-// Device can still join another Vault later, and brings this data along (hyper/vault.js adoptVault).
+// Device can still join another Vault later, and brings this data along (hyper/vault.ts adoptVault).
 //
 // Subscriptions belong to a Space. `ctx` is the RPC event: it names the calling page, and so its
 // Space. The first read of a Space's subscriptions copies in the file the Reader kept in that
@@ -364,7 +364,7 @@ async function findStored(id, space) {
 }
 
 // Where the Note `id` is, in the user's Notes or any Space this Device knows: { space, prev }. For
-// live Notes (bg/notes/live-notes.js), which aren't tied to one caller's Space.
+// live Notes (bg/notes/live-notes.ts), which aren't tied to one caller's Space.
 export async function locateNote(id) {
   const own = await vault.readAppRecord(apps.notePath(id));
   if (own) return { space: null, prev: own };
@@ -511,7 +511,7 @@ export async function setNoteTick(
 // Change a Note's text from outside the editor (the home page's HomeList, ADR-0048 amendment):
 // `edit` gets the text as it is now and returns the new text, or null to leave it. The change is
 // made on the Note as it is now, so a page that loaded it a while ago never makes a conflict copy.
-// `live` types it into the Note's open session when there is one (bg/notes/live-notes.js aiWrite,
+// `live` types it into the Note's open session when there is one (bg/notes/live-notes.ts aiWrite,
 // passed in by the caller), so it merges with what someone is typing; otherwise the record is
 // written. Returns the Note, unchanged when `edit` left it.
 type LiveWrite = (id: string, base: string, body: string) => Promise<any>;

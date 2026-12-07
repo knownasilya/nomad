@@ -225,12 +225,12 @@ What the build settled that the sections above left open:
   edit**), people waiting to join, viewers' asks, each member's role, Remove and Leave. **Join a
   shared Space** is on the same page on desktop and in the phone's Space switcher.
 - **Code.** `shared/space-library.mjs` (rules, `tests/unit/space-library.test.js`),
-  `app/bg/hyper/space-library.js` (desktop: open, share, invites, members, Space Writer grants,
+  `app/bg/hyper/space-library.ts` (desktop: open, share, invites, members, Space Writer grants,
   `nomad/space-control`), `mobile/backend/lib/space-library.mjs` (phone: open, join, attach). Code
   that reads a Space's library asks `spaceLibrary.records(space, kind)` on desktop, and
   `placeOf(base, space, kind)` in the phone's `vault-apps.mjs`; both return the Vault for an
   unshared Space and the Space Library for a shared one. The Drive Registry goes through
-  `_registryDrive(space)` in `bg/filesystem/index.js`.
+  `_registryDrive(space)` in `bg/filesystem/index.ts`.
 - **The Space record** also gets `confirmed` (this person's Devices have seen their member record,
   so its absence later means they were removed) and `removed`.
 - **Each writing Device lists its key** on its member record (`writers`), so an owner can take every

@@ -1,6 +1,6 @@
 // Invite links to edit one drive. The owner makes a link, `hyper://<key>/?invite=<token>`; whoever
 // opens it in Nomad and accepts sends the token with their writer request (the `nomad/autobase-control`
-// channel, app/bg/hyper/autobases.js), and any Device that can write the drive adds them at once.
+// channel, app/bg/hyper/autobases.ts), and any Device that can write the drive adds them at once.
 //
 // The drive keeps only the token's SHA-256, as an inline record at INVITES_PREFIX + <hash>.json, so
 // every Device that writes the drive can check a token, the record syncs and outlives a restart, and

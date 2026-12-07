@@ -1,6 +1,6 @@
 # Remote AI via a Device-to-Device Bridge, not the Vault
 
-**Status: Accepted.** Built: `shared/ai-bridge.mjs` (frames), `app/bg/hyper/ai-bridge.js`
+**Status: Accepted.** Built: `shared/ai-bridge.mjs` (frames), `app/bg/hyper/ai-bridge.ts`
 (desktop Provider) and the phone's AI panel (Client). ADR-0021 later gave a Bridge turn its own
 stage (`phone` or `page`, `remoteStage`).
 

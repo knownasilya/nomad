@@ -35,7 +35,7 @@ export interface DriveSession {
   pullLatestDriveMeta?: (opts?: { updateMTime?: boolean; updateAssets?: boolean }) => Promise<any>;
   /** The drive version the archives DB was last refreshed from. */
   lastMetaPullVersion?: number;
-  /** Present on a collaborative (Autobase) session, which hyper/autobases.js makes. */
+  /** Present on a collaborative (Autobase) session, which hyper/autobases.ts makes. */
   base?: any;
   _lastUsed: number;
   _isCheckout: boolean;

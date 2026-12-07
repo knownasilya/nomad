@@ -4,7 +4,7 @@
 //
 // Every Space has Assets. A shared Space's are in its Space Library (ADR-0029): every member sees
 // them and every editor adds them. Any other Space's are the user's own, in the Vault, and move into
-// the Space Library when the Space is shared (hyper/space-library.js share). The family album's
+// the Space Library when the Space is shared (hyper/space-library.ts share). The family album's
 // photos (ADR-0043) are Assets: a Device that can write the Space Library moves them the first time
 // it lists them, and until then they are read where they are.
 

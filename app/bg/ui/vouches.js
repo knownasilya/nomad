@@ -3,7 +3,7 @@
 // Vouches on desktop (ADR-0045): one Persona says "I've had this person over at my home". The rules
 // are shared/vouches.mjs and the moving parts (give, take in, accept, show, check, the guard) are
 // shared/vouch-engine.mjs, the same code the phone runs. This module gives the engine what it
-// needs here: the Vault's app records, the Personas and their Profile Drives (bg/ui/personas.js),
+// needs here: the Vault's app records, the Personas and their Profile Drives (bg/ui/personas.ts),
 // the Persona Inbox to deliver with (bg/hyper/inbox.js), the people the user knows (Contacts, Names
 // and the drives Reader follows) and an OS notification for the guard.
 //

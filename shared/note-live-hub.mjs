@@ -2,7 +2,7 @@
 //
 // The live Note sessions on one Device (ADR-0041): which Notes are open here, the pages that edit
 // them, the AI typing into them, and the frames of shared/note-live.mjs that join them with the same
-// Notes open on the user's other Devices. Desktop (app/bg/notes/live-notes.js) and the phone's
+// Notes open on the user's other Devices. Desktop (app/bg/notes/live-notes.ts) and the phone's
 // backend (mobile/backend/lib/live-notes.mjs) both run it, so a session started on either joins the
 // other's the same way.
 //

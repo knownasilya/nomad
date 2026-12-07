@@ -20,7 +20,7 @@ Device is removed so a lost Device stops reading new records.
   connects can replicate and read every record. On disk, the corestore under `<userData>` (desktop)
   and the backend's storage path (phone) can be read by anything that can read the user's files, and
   by every backup of them.
-- **Removing a Device stops its writes, not its reads.** `removeDevice` (`app/bg/hyper/vault.js`,
+- **Removing a Device stops its writes, not its reads.** `removeDevice` (`app/bg/hyper/vault.ts`,
   `mobile/backend/lib/vault.mjs`) appends `removeWriter` and deletes the Device's record. The removed
   Device still knows the Vault key and every writer core's key, so it can keep replicating everything
   written after it was removed. Nothing refuses it. ADR-0006 says removal "cannot retroactively

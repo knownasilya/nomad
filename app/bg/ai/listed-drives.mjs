@@ -3,7 +3,7 @@
 // (bg/hyper/crawler-host.js) — over its loopback HTTP API.
 //
 // No Electron imports. Node http, not global fetch: in the Electron main process global fetch goes
-// through Chromium's network stack and is unreliable on loopback (see bg/hyper/ai-bridge.js).
+// through Chromium's network stack and is unreliable on loopback (see bg/hyper/ai-bridge.ts).
 
 import http from 'http'
 

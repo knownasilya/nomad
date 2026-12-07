@@ -1,4 +1,3 @@
-// @ts-nocheck
 //
 // The AI Bridge (ADR-0013): a live, authenticated Device-to-Device channel that lets an AI
 // Client (a Device with no reachable AI Runtime — typically mobile) run nomad.ai.chat() on
@@ -48,7 +47,7 @@ const logger = logLib.get().child({ category: 'hyper', subcategory: 'ai-bridge' 
 export const SHARE_PROVIDER_SETTING = 'ai_share_provider';
 
 // peerId (remotePublicKey hex) -> Peer
-const peers = new Map();
+const peers = new Map<string, Peer>();
 let installed = false;
 let serveChat = null; // registered by bg/ai.ts: ({ messages, opts, signal, requestPermission, sendChunk, sendTool, sendReasoning }) => Promise<void>
 let awake = null; // registered by bg/ai.ts: the shared keep-awake controller (bg/ai/awake.js)
@@ -90,9 +89,25 @@ export async function isSharingEnabled() {
 //   onPrompt(permission, request) — reverse consent: return Promise<boolean> (this Device is where the
 //                              human is, so the modifyDrive prompt is shown HERE, not on the Provider).
 //                              `request` is the request an aiSendData prompt names, or null.
+/** The turn options a remote chat carries to the Provider (see the REQUEST frame below). */
+export interface RemoteChatOpts {
+  driveUrl?: string | null;
+  allowWrite?: boolean;
+  context?: any;
+  model?: string | null;
+  think?: boolean;
+  effort?: string | null;
+  tools?: any;
+  maxTokens?: number;
+  personal?: boolean;
+  space?: string | null;
+  tab?: { url?: string; title?: string } | null;
+  privateData?: boolean;
+}
+
 export async function requestRemoteChat({
   messages,
-  opts = {},
+  opts = {} as RemoteChatOpts,
   signal = null,
   onChunk,
   onTool,
@@ -237,6 +252,8 @@ function _openChannel(mux, peerId, idBuf) {
   channel.open();
   logger.info('ai-bridge opened channel', { peerId });
 }
+
+type Peer = ReturnType<typeof newPeer>;
 
 function newPeer(peerId) {
   return {
@@ -390,7 +407,7 @@ async function onRequest(peer, f) {
   const controller = new AbortController();
   // Messages the Client's user sends while this turn runs (STEER frames).
   const steering = createSteering();
-  const entry = { controller, promptResolve: null, steering };
+  const entry = { controller, promptResolve: null, promptSimilar: false, steering };
   peer.serveReqs.set(id, entry);
 
   // Reverse consent (§6): the modifyDrive prompt is shown on the CLIENT (where the human is), so
@@ -524,7 +541,7 @@ function onClientStream(peer, f) {
 
 // Authenticate to every connected peer that hasn't been tried, and resolve to the first Provider
 // that becomes ready. Throws if none is reachable within the window.
-async function pickProvider(signal) {
+async function pickProvider(signal): Promise<Peer> {
   ensureInstalled();
   const candidates = [...peers.values()];
   if (!candidates.length) throw noProviderError();
@@ -538,7 +555,7 @@ async function pickProvider(signal) {
   return ready;
 }
 
-function ensureClientReady(peer) {
+function ensureClientReady(peer: Peer): Promise<boolean> {
   if (peer.clientState === 'ready') return Promise.resolve(true);
   if (peer.clientState === 'denied' || peer.clientState === 'unavailable')
     return Promise.resolve(false);
@@ -561,7 +578,10 @@ function settleReady(peer, ok) {
 }
 
 // Resolve to the first attempt that yields a truthy value; null if all are falsy. Respects abort.
-function firstTruthy(promises, signal) {
+function firstTruthy<T>(
+  promises: Promise<T | null>[],
+  signal?: AbortSignal | null
+): Promise<T | null> {
   return new Promise((resolve) => {
     let remaining = promises.length;
     let done = false;
@@ -650,7 +670,7 @@ export function authHeaders(token) {
 // `token` (optional): the ai_access_token setting — a runtime that requires it would otherwise
 // 401 this probe and get misread as "unreachable", silently routing every local turn through the
 // (probably empty) remote AI Bridge and surfacing as "No AI Device is online" instead.
-function _probeRuntime(baseUrl, token) {
+function _probeRuntime(baseUrl: string, token?: string): Promise<boolean> {
   return new Promise((resolve) => {
     try {
       const endpoint = baseUrl.replace(/\/$/, '') + '/models';

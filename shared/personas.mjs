@@ -14,7 +14,7 @@
 //   /.vault/persona-writers/<driveKey>/<writerKey>.json
 //                                     { type, drive, writerKey, device, requestedAt, grantedBy?, grantedAt? }
 //
-// Pure: no imports, so desktop (bg/ui/personas.js) and the phone (mobile/backend/lib/vault-apps.mjs)
+// Pure: no imports, so desktop (bg/ui/personas.ts) and the phone (mobile/backend/lib/vault-apps.mjs)
 // share it. Hashing and random bytes come from the caller.
 
 export const PERSONAS_PREFIX = '/.vault/personas/';

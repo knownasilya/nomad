@@ -2,7 +2,7 @@
 //
 // The ONE canonical Autobase view-open (`open`) + reducer (`apply`) + wire-format helpers
 // shared by BOTH runtimes: the desktop app (Electron/Node, rollup-bundled —
-// app/bg/hyper/autobases.js) and the mobile backend (Bare, bare-pack-bundled —
+// app/bg/hyper/autobases.ts) and the mobile backend (Bare, bare-pack-bundled —
 // mobile/backend/lib/drive-manager.mjs).
 //
 // Why this file has NO bare imports (`import Hyperbee from 'hyperbee'` etc.):

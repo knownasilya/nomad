@@ -23,7 +23,7 @@ The **I/O** half buffers at every layer:
 | Desktop serve, Autobase drives | same file, `serveAutobase` → `autobases.resolveRecordContent(record, readRange)` → `Hyperblobs.get(id, range)` | Reads the requested range **into one Buffer** before it responds | Chromium's first request is `Range: bytes=0-`, an open-ended range, so this is the whole file again |
 | Desktop `HEAD` | both paths | Answers `204` | Some players treat 204 as "no body" and never learn the length |
 | Mobile gateway | `mobile/backend/lib/http-gateway.mjs` `res.end(result.buffer)` | **No Range support.** Always `200` with the full body | The WebView can't seek, and nothing plays until the whole file arrives |
-| Write, `nomad.fs.writeFile` | `app/bg/hyper/autobases.js` `buildPutBlobOp` → `putBlob(bytes)` | One `Buffer` crosses the RPC and goes into `Hyperblobs.put` | A large upload holds the whole file in memory in both processes |
+| Write, `nomad.fs.writeFile` | `app/bg/hyper/autobases.ts` `buildPutBlobOp` → `putBlob(bytes)` | One `Buffer` crosses the RPC and goes into `Hyperblobs.put` | A large upload holds the whole file in memory in both processes |
 | Import, `importFromFilesystem` / `importDirectory` | `autobases.js` `nodefs.readFile(fullSrc)` | Reads each file fully into memory | The same problem, for files dropped in from disk |
 | Peer fetch | `fs-core.mjs` `resolveBlob` | `blobs.get(id, range)` with no prefetch | Playback stalls at each block boundary while a single block round-trips |
 

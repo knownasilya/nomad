@@ -46,7 +46,11 @@ requirement(s)"), and a build signed with a different certificate can't update e
 
 The main process is moving to TypeScript one module at a time. Vite's main bundle compiles `.ts`
 as it goes, and imports are extensionless, so converting a module in `app/bg` is `git mv x.js x.ts`
-plus types; nothing that imports it changes. Write new `app/bg` modules as `.ts`. `npm run typecheck`
+plus types; nothing that imports it changes. **New code is TypeScript**: a new module in `app/bg` or
+`app/lib` is a `.ts` file. `tests/unit/new-code-is-ts.test.js` fails on any `.js` or `.mjs` file there that
+isn't in `tests/unit/js-in-main-process.txt`, the JavaScript from before the rule; when you convert one,
+delete its line, and never add one. Code that must run without Vite (Bare, a plain Node script) goes in
+`shared/` as `.mjs` with JSDoc. `npm run typecheck`
 (`tsconfig.json`: `app/main.js`, all of `app/bg`, `app/lib`, `shared/`, JS included through
 `checkJs`) is at **zero errors** and CI (`.github/workflows/typecheck.yml`) keeps it there. The
 config is still loose (`strict: false`), so an untyped parameter is `any`; type what a module
@@ -203,7 +207,7 @@ replication fails with `DECODING_ERROR`.
 - Backend detection is only reliable for locally-known/loaded drives (`isCollaborativeDrive` returns
   **false** for a never-loaded remote drive), so `bg/fs.js` reads with a try-detected-then-other
   fallback. Userland just calls `nomad.fs` and never does this dance.
-- `bg/filesystem/index.js getDriveIdentFull` deliberately **skips `getOrLoadDrive` for autobase keys** (it
+- `bg/filesystem/index.ts getDriveIdentFull` deliberately **skips `getOrLoadDrive` for autobase keys** (it
   hangs) and reads `index.json` from the already-loaded collaborative session instead.
 
 ## Blog & Reader (walled.garden feeds)
@@ -268,7 +272,7 @@ canvas or either graph.
 
 An open Note is edited live: a Yjs session per open Note (`shared/note-live-session.mjs`, `LiveNote`)
 and the sessions of one Device with their link frames (`shared/note-live-hub.mjs`), run by desktop's
-bg (`app/bg/notes/live-note.mjs` gives it Yjs, `app/bg/notes/live-notes.js` wires it) and by the
+bg (`app/bg/notes/live-note.mjs` gives it Yjs, `app/bg/notes/live-notes.ts` wires it) and by the
 phone's backend (`mobile/backend/lib/live-notes.mjs`). Every nomad://notes tab joins it
 (`nomad.vault.openLiveNote`/`liveNoteSend`, `notes/js/live.js`, bound with `yCollab`), the phone's
 editor page too (`notes/js/mobile.js`, the same client over React Native and `RPC_NOTE_LIVE`), and
@@ -656,12 +660,12 @@ updates, Devices, and Settings → Your computers (`mobile/lib/deviceUpdates.ts`
 A Space (not Personal) can be shared with other people as **Can view** or **Can edit**. Its library
 (Drive Registry, bookmarks, Reader feeds, Space-only Notes and Names) moves into a **Space Library**,
 its own Autobase; the Vault's space record gains `library`, `role`, `memberId`. Rules and paths are
-`shared/space-library.mjs`; desktop I/O is `app/bg/hyper/space-library.js` (share, invites over the
+`shared/space-library.mjs`; desktop I/O is `app/bg/hyper/space-library.ts` (share, invites over the
 shared `BlindPairing` instance, members, Space Writer grants, the `nomad/space-control` channel for a
 viewer's ask); the phone's is `mobile/backend/lib/space-library.mjs` (open, join, attach). Code that
 reads a Space's records must go through `spaceLibrary.records(space, kind)` (desktop) or
 `placeOf(base, space, kind)` (phone `vault-apps.mjs`), and the Drive Registry through
-`_registryDrive(space)` in `bg/filesystem/index.js`, never straight to the Vault or Root Drive, or a
+`_registryDrive(space)` in `bg/filesystem/index.ts`, never straight to the Vault or Root Drive, or a
 shared Space reads stale data. UI: My Library → Sharing (`library/js/views/sharing.js`: a This Space card in the Space's color, then Other
 Spaces, the user's other shared Spaces with Open (`nomad.vault.openSpace`), Set up a home and Join), **Ask to
 edit** in site-info, **Join a shared space** in the phone's Space switcher.
@@ -924,7 +928,7 @@ prompt, one per (origin, Persona, Space). Both are Vault records (`/.vault/perso
 `/.vault/persona-default.json`, `persona` on `/.vault/spaces/<rootKey>.json`,
 `/.vault/sessions/<space>/<persona>/<sha256(origin)>.json`); the rules (resolution order, the writer
 check, Session tokens) are `shared/personas.mjs` (tests `tests/unit/personas.test.js`), the desktop
-cache and writes `app/bg/ui/personas.js`. Two APIs: public `nomad.session` (`requestLogin`,
+cache and writes `app/bg/ui/personas.ts`. Two APIs: public `nomad.session` (`requestLogin`,
 `getCurrent`, `revoke`, `change`; `bg/web-apis/bg/session.ts`) and internal `nomad.personas`
 (`bg/web-apis/bg/personas.ts`, nomad:// only: a page must never list Personas). The prompt is the
 `persona-login` modal (`app/fg/modals/persona-login.js`), the only way a Session is made: no
@@ -941,7 +945,7 @@ Spaces menu; the phone's Personas screen (`mobile/components/Personas.tsx`, `RPC
 Personas (`NewPersona.tsx`, `createPersona`/`updatePersona` in `backend.mjs`). Every one of the user's
 Devices writes every Profile Drive: a Device that can't asks through the Vault
 (`/.vault/persona-writers/`, `writerAsksToGrant` in `shared/personas.mjs`) and one that can adds it
-(`syncWriters` in `bg/ui/personas.js`, `syncPersonaWriters` on the phone). Onboarding offers the first Persona, which becomes the default and so
+(`syncWriters` in `bg/ui/personas.ts`, `syncPersonaWriters` on the phone). Onboarding offers the first Persona, which becomes the default and so
 the first Space's (skippable): desktop's setup window (`app/userland/setup/persona.js`, the last profile
 stage, marks `profileSetup`) and, once the phone is linked and the Vault has none, the phone
 (`mobile/lib/usePersonaOnboarding.ts` + `NewPersona`'s `onboarding` mode). It is a public API, so the

@@ -1,4 +1,3 @@
-// @ts-nocheck
 //
 // Device pairing via Holepunch blind-pairing — the root-of-trust handshake for adding a Device
 // to a user's Vault (ADR-0006, grill decisions Q3/Q8). Integration pattern follows autopass:
@@ -62,7 +61,7 @@ let member = null;
 // can map a candidate to, so on a candidate we try each known key until open() succeeds. This also
 // handles multiple outstanding invites (each candidate used a specific one).
 const invitePublicKeys = [];
-const pending = {}; // deviceKey(hex) -> { candidate, resolve, name, platform, ... }
+const pending: Record<string, any> = {}; // deviceKey(hex) -> { candidate, resolve, name, platform, ... }
 const approved = {}; // deviceKey(hex) -> true, so a re-request after approval auto-confirms
 
 // The one blind-pairing instance, which Space Library invites share (space-library.js, ADR-0029).
@@ -115,7 +114,7 @@ function _ensureMember(sess) {
   member = _bp().addMember({
     discoveryKey: sess.base.discoveryKey,
     onadd: (candidate) =>
-      new Promise((resolve) => {
+      new Promise<void>((resolve) => {
         _processCandidate(candidate, resolve).catch((e) => {
           logger.error('Failed to process pairing candidate', { error: e.toString() });
           resolve();
@@ -222,7 +221,10 @@ export function denyDevice(deviceKey) {
 
 // Enter an invite code to request joining the inviter's Vault. Resolves once approved (the member
 // confirms and hands back the Vault key); rejects if pairing fails. The caller then syncs Spaces.
-export async function submitInvite(code, { name, platform = 'desktop' } = {}) {
+export async function submitInvite(
+  code: string,
+  { name, platform = 'desktop' }: { name?: string; platform?: string } = {}
+) {
   const store = daemon.getCorestore();
 
   // Mint our local Autobase writer key up front (we don't have the Vault yet) — sent as userData

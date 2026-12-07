@@ -1,5 +1,5 @@
 // Shared Spaces (ADR-0029): the rules in shared/space-library.mjs that desktop
-// (app/bg/hyper/space-library.js) and the phone (mobile/backend/lib/space-library.mjs) both use.
+// (app/bg/hyper/space-library.ts) and the phone (mobile/backend/lib/space-library.mjs) both use.
 
 import { describe, it, expect } from 'vitest'
 import * as sl from '../../shared/space-library.mjs'

@@ -81,7 +81,7 @@ Drafts in the Vault instead of a base of their own.
    Drive's writer keypair, `base.local.keyPair`; pages never hold keys. The verifier takes the
    claimed writer key, opens that writer core and checks the signature against its manifest signer:
    in hypercore 11 a writer key is a manifest hash, not the signing key (as `getWriterSignerKey` in
-   `app/bg/hyper/ai-bridge.js` already does). The key is a Writer if it is the Drive's bootstrap key
+   `app/bg/hyper/ai-bridge.ts` already does). The key is a Writer if it is the Drive's bootstrap key
    or `base.system.get(key)` is present and not removed. A page applies a document update from the
    live room only from a proven Writer; anyone else may only send awareness. There are no
    per-document permissions inside a Drive: the sharing boundary is the Drive, so a page shared

@@ -1,4 +1,3 @@
-// @ts-nocheck
 import Autobase from 'autobase';
 import Hyperbee from 'hyperbee';
 import Protomux from 'protomux';
@@ -18,6 +17,7 @@ import {
   BLOBS_CORE_NAME,
   viewDirHasChildren,
 } from '../../../shared/fs-core.mjs';
+import type { ContentRange } from '../../../shared/fs-core.mjs';
 import {
   INVITES_PREFIX,
   invitePath,
@@ -52,12 +52,28 @@ var sessions = {};
 // Autobase instances on the same key and deadlock on the shared 'local' core).
 var loadPromises = {};
 
+/** How a drive is opened: `root`/`ns` pick its store, `lookupOnly` finds peers without announcing. */
+export interface LoadOpts {
+  root?: boolean;
+  ns?: string | null;
+  lookupOnly?: boolean;
+}
+
+export interface PendingRequest {
+  writerKey: string;
+  profileUrl?: string;
+  requestedAt: string;
+  token?: string;
+}
+
 // pending writer requests: bootstrapKey → [{ writerKey, profileUrl, requestedAt, token }]
-var pendingRequests = {};
+var pendingRequests: Record<string, PendingRequest[]> = {};
 
 // pending invites: token → { bootstrapKey, multiUse, expiresAt }
 
-export async function createCollaborativeDrive(meta = {}) {
+export async function createCollaborativeDrive(
+  meta: { collaborative?: boolean; [field: string]: any } = {}
+) {
   const store = daemon.getCorestore();
   // Autobase.boot() uses store.get({ name: 'local' }) to create the writer core.
   // Without a unique namespace, concurrent creates conflict on the 'local' named
@@ -94,7 +110,7 @@ const LOAD_REPLICATION_TIMEOUT = 15000;
 // opts.root: open on the root store, for the Vault a Device joined by pairing, whose approved writer
 // key is the root `local` core. opts.ns: open in this namespace, for a Drive whose writer key was
 // minted there before its key was known (a Space Library joined by invite, ADR-0029 §4).
-export async function loadCollaborativeDrive(key, opts = {}) {
+export async function loadCollaborativeDrive(key, opts: LoadOpts = {}) {
   const keyStr = typeof key === 'string' ? key : b4a.toString(key, 'hex');
   if (sessions[keyStr]) {
     sessions[keyStr]._lastUsed = Date.now();
@@ -127,7 +143,10 @@ async function _storeFor(keyStr, { root = false, ns = null } = {}) {
     await boot.ready();
     if (boot.writable || (await boot.getUserData('autobase/local'))) return store.session();
   } catch (e) {
-    logger.warn('Could not read a drive’s bootstrap core, opening it as before', { key: keyStr, error: e.toString() });
+    logger.warn('Could not read a drive’s bootstrap core, opening it as before', {
+      key: keyStr,
+      error: e.toString(),
+    });
     return store.session();
   } finally {
     await boot.close().catch(() => {});
@@ -135,7 +154,7 @@ async function _storeFor(keyStr, { root = false, ns = null } = {}) {
   return store.namespace('autobase:' + keyStr);
 }
 
-async function _loadCollaborativeDriveInner(keyStr, opts = {}) {
+async function _loadCollaborativeDriveInner(keyStr: string, opts: LoadOpts = {}) {
   const store = await _storeFor(keyStr, opts);
   const keyBuf = b4a.from(keyStr, 'hex');
   const base = new Autobase(store, keyBuf, {
@@ -208,7 +227,7 @@ export async function isKnownAutobase(key) {
   }
 }
 
-export async function getOrLoadCollaborativeDrive(key, opts = {}) {
+export async function getOrLoadCollaborativeDrive(key, opts: LoadOpts = {}) {
   const sess = getCollaborativeDrive(key);
   if (sess) return sess;
   return loadCollaborativeDrive(key, opts);
@@ -338,7 +357,13 @@ export async function copyFiles(from, fromPrefix, to, toPrefix, only = null) {
       if (!bytes) continue;
       await to.base.append(await buildPutBlobOp(to, dest, bytes));
     } else {
-      await to.base.append({ op: 'put', path: dest, metadata: await _writeMeta(to, dest), blob: null, value: record.value || null });
+      await to.base.append({
+        op: 'put',
+        path: dest,
+        metadata: await _writeMeta(to, dest),
+        blob: null,
+        value: record.value || null,
+      });
     }
     copied.push(path);
   }
@@ -348,7 +373,7 @@ export async function copyFiles(from, fromPrefix, to, toPrefix, only = null) {
 
 // Read a path's raw content bytes (resolves inline value OR blob pointer). null if missing.
 // `range` = { start, length } for partial reads (e.g. HTTP Range).
-export async function readContent(sess, path, range) {
+export async function readContent(sess, path: string, range?: ContentRange) {
   const node = await sess.drive.get(path);
   if (!node || !node.value) return null;
   return _content.readContent(node.value, { store: daemon.getCorestore(), range });
@@ -407,7 +432,7 @@ export function viewEmpty(sess) {
 }
 
 // Resolve a record's content bytes (used when you already hold the record). `range` optional.
-export function resolveRecordContent(record, range) {
+export function resolveRecordContent(record, range?: ContentRange) {
   return _content.readContent(record, { store: daemon.getCorestore(), range });
 }
 
@@ -425,11 +450,10 @@ export function dirHasChildren(sess, dirPath) {
 export const inviteIdFor = (token) => createHash('sha256').update(String(token)).digest('hex');
 
 // A new link's token for `sess` (which this Device must write). The record syncs to the drive's peers.
-/**
- * @param {any} sess
- * @param {{ multiUse?: boolean, days?: number, note?: string }} [opts]
- */
-export async function createInvite(sess, { multiUse = false, days, note } = {}) {
+export async function createInvite(
+  sess,
+  { multiUse = false, days, note }: { multiUse?: boolean; days?: number; note?: string } = {}
+) {
   const token = randomBytes(16).toString('hex');
   const rec = makeInvite({ multiUse, days, note, by: b4a.toString(sess.base.local.key, 'hex') });
   await putInline(sess, invitePath(inviteIdFor(token)), b4a.from(JSON.stringify(rec)));
@@ -453,7 +477,8 @@ export async function cancelInvite(sess, id) {
 // links and this Device can write the drive. Returns true when it did.
 async function _redeemInvite(keyStr, { writerKey, profileUrl, invite }) {
   const sess = sessions[keyStr];
-  if (!sess?.writable || !isInviteToken(invite) || !/^[0-9a-f]{64}$/.test(String(writerKey))) return false;
+  if (!sess?.writable || !isInviteToken(invite) || !/^[0-9a-f]{64}$/.test(String(writerKey)))
+    return false;
   const p = invitePath(inviteIdFor(invite));
   const rec = await readJson(sess, p).catch(() => null);
   if (!inviteUsable(rec)) return false;
@@ -662,8 +687,15 @@ function _openControlChannel(conn, keyStr) {
               .catch(() => false)
               .then((done) => {
                 if (done) return;
-                addPendingRequest(keyStr, { writerKey: msg.writerKey, profileUrl: msg.profileUrl || null });
-                events.emit('request', { key: keyStr, writerKey: msg.writerKey, profileUrl: msg.profileUrl || null });
+                addPendingRequest(keyStr, {
+                  writerKey: msg.writerKey,
+                  profileUrl: msg.profileUrl || null,
+                });
+                events.emit('request', {
+                  key: keyStr,
+                  writerKey: msg.writerKey,
+                  profileUrl: msg.profileUrl || null,
+                });
               });
           } else if (msg && msg.type === 'writer-request' && msg.writerKey) {
             addPendingRequest(keyStr, {

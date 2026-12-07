@@ -7,7 +7,7 @@ import * as toast from 'nomad://app-stdlib/js/com/toast.js';
 import { writeToClipboard } from 'nomad://app-stdlib/js/clipboard.js';
 import sharingCSS from '../../css/views/sharing.css.js';
 
-// Sharing this Space with other people (ADR-0029, bg/hyper/space-library.js). Sharing moves the
+// Sharing this Space with other people (ADR-0029, bg/hyper/space-library.ts). Sharing moves the
 // Space's library (drives, contacts, feeds, its own Notes and Names) into a Space Library that its
 // members replicate. Owners invite people with a single-use code, approve them, set who can edit
 // and who can view, and answer viewers' asks to edit one drive. Anyone can join a shared Space with

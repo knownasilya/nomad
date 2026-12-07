@@ -20,7 +20,7 @@ it, and no server of ours is involved.
 
 - **Shared Space invites** (ADR-0029 §4, built) are single-use blind-pairing codes. The code reveals
   nothing until an owner approves the join, and the role is kept with the invite's public key in the
-  minting Device's `space_invites` setting (`app/bg/hyper/space-library.js` `createInvite`). Joining
+  minting Device's `space_invites` setting (`app/bg/hyper/space-library.ts` `createInvite`). Joining
   is **Join a shared Space** in My Library → Sharing and the phone's Space switcher, where the
   person types or pastes the code. Invites never expire.
 - **The Persona Inbox** (ADR-0036) is proposed, not built. Its message link carries the mailbox and
@@ -315,7 +315,7 @@ Space invites are links on desktop and the phone. What changed from the plan abo
    instead (`/.vault/invites/<id>.json`, `makeInviteRecord` in `shared/invites.mjs`), holding the
    blind-pairing public key, the role, the Space Library and the expiry. Every Device that manages
    the Library listens for joins and matches a candidate against the open records
-   (`openInvitesFor`): desktop's `_matchable` in `app/bg/hyper/space-library.js`, the phone's
+   (`openInvitesFor`): desktop's `_matchable` in `app/bg/hyper/space-library.ts`, the phone's
    `mobile/backend/lib/invites.mjs`. The first approval marks it used (`markUsed`, the earlier
    `usedAt` wins); a join another Device already approved is answered without asking again, since
    its member record is there. A bare code (**Make a code instead**) stays in the setting and only

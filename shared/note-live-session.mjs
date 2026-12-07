@@ -12,7 +12,7 @@
 //
 // Peers are anything that speaks the y-protocols sync and awareness messages: a Notes page on this
 // Device, or another Device's session over shared/note-live.mjs. This module has no I/O of its
-// own; the runtime gives it the store and the transport (desktop: app/bg/notes/live-notes.js,
+// own; the runtime gives it the store and the transport (desktop: app/bg/notes/live-notes.ts,
 // phone: mobile/backend/lib/live-notes.mjs).
 //
 // Desktop and the phone's Bare worklet both run it, so it has NO bare imports: each runtime passes

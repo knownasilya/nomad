@@ -10,7 +10,7 @@ terms (Draft / Draft Mode / Publish).
 ## The constraint that forces the design
 
 A Drive is an Autobase: anything appended to its oplog linearises into the signed Hyperbee view and
-**replicates to every peer holding the key** (`shared/fs-core.mjs`, `app/bg/hyper/autobases.js`). So
+**replicates to every peer holding the key** (`shared/fs-core.mjs`, `app/bg/hyper/autobases.ts`). So
 the existing per-Post `draft: true` flag (`app/lib/schemas/walled.garden/post.ts`) is — per ADR-0009 —
 *"obscure, not private"*: the bytes still reach every follower. A genuinely private Draft therefore
 **must not enter the shared Drive's oplog** until Publish; the staged content has to live somewhere
@@ -27,7 +27,7 @@ else, and "Publish" is the act of replaying it into the real Drive.
    using the existing v1 record shape; file bytes go in a **dedicated, purgeable draft-blobs core** in
    the Vault's namespace (not the Vault's main writer blob core, so publish/discard can reclaim it).
    This reuses the one property that makes it cheap: **every Device is already a Writer of the Vault**
-   (`app/bg/hyper/vault.js` `ensureVault()` → writable session), and the Vault replicates only among
+   (`app/bg/hyper/vault.ts` `ensureVault()` → writable session), and the Vault replicates only among
    the user's Devices. No `FS_FORMAT_VERSION` bump (same format, new paths); no §3 dependency.
 4. **Reads merge Draft-over-base with tombstones.** In Draft Mode the editor/explorer show staged
    files merged over the published view; a staged delete reads as absent.

@@ -131,10 +131,10 @@ describe('a Vault key as a Writer of a Root Drive', () => {
   }, 60000);
 });
 
-describe('vault.js', () => {
+describe('vault.ts', () => {
   it('never adds a Device’s Vault key as a Writer of a Root Drive', () => {
     const src = fs.readFileSync(
-      path.join(process.cwd(), 'app/bg/hyper/vault.js'),
+      path.join(process.cwd(), 'app/bg/hyper/vault.ts'),
       'utf8',
     );
     expect(src).not.toMatch(/fanOutAddWriter|_addDevicesAsWriters/);

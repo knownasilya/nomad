@@ -11,7 +11,7 @@
 //                     a REQUEST frame at all.
 //   REASON_TURN     — held for the duration of one served turn. Buys nothing for reachability, but
 //                     stops idle sleep from cutting a slow turn mid-stream (see the 15s HEARTBEAT in
-//                     hyper/ai-bridge.js, which exists because a turn can run minutes with no output).
+//                     hyper/ai-bridge.ts, which exists because a turn can run minutes with no output).
 //
 // The battery gate applies to the STANDING hold only. Pinning a laptop awake on battery is how a
 // user returns to a dead machine. A turn is bounded to minutes, and suspending mid-answer is a worse
@@ -34,7 +34,7 @@
 //     backend behind this same start/stop surface — deliberately left as a seam, not built here.
 //
 // Pure-DI factory with no `electron` import, so it unit-tests with plain fakes — same shape as
-// web-apis/bg/fs-write-guard.js. hyper/ai-bridge.js and web-apis/bg/ai.ts share ONE instance,
+// web-apis/bg/fs-write-guard.js. hyper/ai-bridge.ts and web-apis/bg/ai.ts share ONE instance,
 // constructed in ai.ts (the AI composition root) and injected, the same way serveChat already is.
 
 import fs from 'fs';

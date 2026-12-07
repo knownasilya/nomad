@@ -1,4 +1,3 @@
-// @ts-nocheck
 //
 // Shared Spaces on desktop (ADR-0029). A shared Space keeps its library (Drive Registry, bookmarks,
 // Reader feeds, Notes, Names) in its own Autobase, the Space Library, which its members replicate.
@@ -200,7 +199,11 @@ export async function collect(space, root) {
 
 export async function preview(space, root) {
   const items = await collect(space, root);
-  return { summary: sl.shareSummary(items), drives: items.drives.length, notes: items.notes.length };
+  return {
+    summary: sl.shareSummary(items),
+    drives: items.drives.length,
+    notes: items.notes.length,
+  };
 }
 
 // Share the Space: make its Space Library, move its library in, and point the Space's Vault record
@@ -208,7 +211,10 @@ export async function preview(space, root) {
 // Root Drive key, `root` its session, `meta` its { name, icon, color }, `name` the owner's name.
 export async function share({ space, root, meta, name }) {
   const rec = await spaceRecord(space);
-  if (!rec) throw new Error('Link this Space to your Vault first. It’s added when the Space is first opened');
+  if (!rec)
+    throw new Error(
+      'Link this Space to your Vault first. It’s added when the Space is first opened'
+    );
   if (sl.isShared(rec)) throw new Error('This Space is already shared');
   const sess = await vault.getVault();
   if (!sess?.writable) throw new Error('This device can’t write to your Vault yet');
@@ -223,7 +229,11 @@ export async function share({ space, root, meta, name }) {
   // The Space's Assets (shared/assets.mjs): their files are copied into the Library's own blob
   // core, so members never need this Device's Vault core.
   const assetsMoved = await autobases.copyFiles(sess, assetsVaultRoot(space), lib, LIB_ASSETS);
-  await vault.putSpaceShare(space, { library: lib.keyStr, role: 'owner', memberId: owner.memberId });
+  await vault.putSpaceShare(space, {
+    library: lib.keyStr,
+    role: 'owner',
+    memberId: owner.memberId,
+  });
 
   // The moved records leave the Root Drive and the Vault.
   await autobases.putInline(root, sl.LIB_DRIVES, JSON.stringify({ drives: [] }));
@@ -260,10 +270,18 @@ export async function postNotice(space, { title, body, jobId = null }) {
   if (!lib || !lib.writable || !sl.canEdit(lib.role) || !sl.isMemberId(lib.memberId)) return null;
   const list = (await listIn(lib.sess, sl.MEMBERS_PREFIX)).map((r) => r.value);
   const me = list.find((m) => sl.isMember(m) && m.memberId === lib.memberId);
-  const notice = sl.makeNotice({ id: sl.newNoticeId(), memberId: lib.memberId, from: me?.name, title, body, jobId });
+  const notice = sl.makeNotice({
+    id: sl.newNoticeId(),
+    memberId: lib.memberId,
+    from: me?.name,
+    title,
+    body,
+    jobId,
+  });
   await putIn(lib.sess, sl.noticePath(notice.id), notice);
   const all = (await listIn(lib.sess, sl.NOTICES_PREFIX)).map((r) => r.value);
-  for (const old of sl.noticesToPrune(all, lib.memberId)) await delIn(lib.sess, sl.noticePath(old.id)).catch(() => {});
+  for (const old of sl.noticesToPrune(all, lib.memberId))
+    await delIn(lib.sess, sl.noticePath(old.id)).catch(() => {});
   logger.info('Posted a notice to a shared space', { space, jobId });
   return notice;
 }
@@ -303,7 +321,9 @@ export async function status(space) {
     requests.push({
       ...r,
       name: list.find((m) => m.memberId === r.memberId)?.name || 'Someone',
-      title: drive ? (await autobases.readJson(drive, '/index.json').catch(() => null))?.title || null : null,
+      title: drive
+        ? (await autobases.readJson(drive, '/index.json').catch(() => null))?.title || null
+        : null,
       canApprove: !!drive?.writable,
     });
   }
@@ -359,7 +379,8 @@ export async function removeMember(space, memberId) {
   if (memberId === lib.memberId) throw new Error('To leave, use Leave this Space');
   const prev = list.find((m) => m.memberId === memberId);
   if (sl.canEdit(prev.role)) {
-    for (const key of prev.writers || []) if (sl.isKey(key)) await lib.sess.base.append({ removeWriter: key });
+    for (const key of prev.writers || [])
+      if (sl.isKey(key)) await lib.sess.base.append({ removeWriter: key });
     await lib.sess.base.update();
   }
   await delIn(lib.sess, sl.memberPath(memberId));
@@ -412,7 +433,12 @@ export async function createInvite(space, role, { link = false } = {}) {
   const { invite, publicKey } = BlindPairing.createInvite(lib.sess.base.key);
   if (!link) {
     const invites = await _loadInvites();
-    invites.push({ library: lib.library, publicKey: hex(publicKey), role, createdAt: new Date().toISOString() });
+    invites.push({
+      library: lib.library,
+      publicKey: hex(publicKey),
+      role,
+      createdAt: new Date().toISOString(),
+    });
     await _saveInvites();
   }
   _listen(lib.library, lib.sess);
@@ -427,11 +453,22 @@ export async function createInvite(space, role, { link = false } = {}) {
 // and who sent it, signed by the Space's Persona when it has one. `sign(personaId, bytes)` and
 // `persona` ({ id, profileUrl, title } | null) come from the caller (bg/hyper/invites.js).
 // Returns { link, code, role, expiresAt, signed, id }.
-export async function inviteLink(space, role, { days, persona = null, sign = null, spaceName = '' } = {}) {
+export async function inviteLink(
+  space,
+  role,
+  {
+    days,
+    persona = null,
+    sign = null,
+    spaceName = '',
+  }: { days?: number; persona?: any; sign?: any; spaceName?: string } = {}
+) {
   const made = await createInvite(space, role, { link: true });
   const id = randomBytes(16).toString('hex');
   const expiresAt = inv.expiryOf(days);
-  const index = await autobases.readJson((await forSpace(space)).sess, sl.LIB_INDEX).catch(() => null);
+  const index = await autobases
+    .readJson((await forSpace(space)).sess, sl.LIB_INDEX)
+    .catch(() => null);
   const name = String(index?.name || spaceName || 'Space');
   const fields = { id, expiresAt, space: { code: made.code, name, role } };
   let payload;
@@ -489,8 +526,19 @@ export async function revokeInvite(space, id) {
 // The invites a join to `library` can match: this Device's bare codes, and every open invite link.
 async function _matchable(library) {
   const own = (await _loadInvites()).filter((i) => i.library === library);
-  const records = inv.openInvitesFor(await vault.listAppRecords(inv.INVITES_PREFIX).catch(() => []), library);
-  return [...own, ...records.map((r) => ({ library, publicKey: r.space.publicKey, role: r.space.role, recordId: r.id }))];
+  const records = inv.openInvitesFor(
+    await vault.listAppRecords(inv.INVITES_PREFIX).catch(() => []),
+    library
+  );
+  return [
+    ...own,
+    ...records.map((r) => ({
+      library,
+      publicKey: r.space.publicKey,
+      role: r.space.role,
+      recordId: r.id,
+    })),
+  ];
 }
 
 // library key -> blind-pairing member; library key -> Map(memberId -> pending join)
@@ -507,7 +555,7 @@ function _listen(library, sess) {
     bp.addMember({
       discoveryKey: sess.base.discoveryKey,
       onadd: (candidate) =>
-        new Promise((resolve) => {
+        new Promise<void>((resolve) => {
           _onCandidate(library, candidate, resolve).catch((e) => {
             logger.warn('Could not read a join request', { error: e.toString() });
             resolve();
@@ -555,7 +603,9 @@ async function _onCandidate(library, candidate, resolve) {
 }
 
 function listJoinRequests(library) {
-  return [...(_joins.get(library)?.values() || [])].map(({ memberId, name, role, requestedAt }) => ({ memberId, name, role, requestedAt }));
+  return [...(_joins.get(library)?.values() || [])].map(
+    ({ memberId, name, role, requestedAt }) => ({ memberId, name, role, requestedAt })
+  );
 }
 
 // Approve a join: the member record (with the writer key they sent), addWriter when the role can
@@ -564,7 +614,16 @@ export async function approveJoin(space, memberId) {
   const lib = await _manage(space);
   const req = _joins.get(lib.library)?.get(memberId);
   if (!req) throw new Error('That request is gone. Ask them to enter the code again');
-  const rec = { ...sl.makeMember({ memberId, name: req.name, role: req.role, profileUrl: req.profileUrl, addedBy: lib.memberId }), writers: [req.writerKey] };
+  const rec = {
+    ...sl.makeMember({
+      memberId,
+      name: req.name,
+      role: req.role,
+      profileUrl: req.profileUrl,
+      addedBy: lib.memberId,
+    }),
+    writers: [req.writerKey],
+  };
   await putIn(lib.sess, sl.memberPath(memberId), rec);
   if (sl.canEdit(req.role)) {
     await lib.sess.base.append({ addWriter: req.writerKey });
@@ -582,7 +641,9 @@ export async function approveJoin(space, memberId) {
     const path = inv.invitePath(req.recordId);
     const prev = await vault.readAppRecord(path).catch(() => null);
     if (inv.isInviteRecord(prev))
-      await vault.putAppRecord(path, inv.markUsed(prev, { name: req.name, profileUrl: req.profileUrl })).catch(() => {});
+      await vault
+        .putAppRecord(path, inv.markUsed(prev, { name: req.name, profileUrl: req.profileUrl }))
+        .catch(() => {});
   }
   logger.info('Approved a member', { space, memberId, role: req.role });
   events.emit('join-resolved', { space, memberId, approved: true });
@@ -601,7 +662,10 @@ export async function denyJoin(space, memberId) {
 // Join with a code. Mints this Device's writer key for the Library in a fresh namespace first (its
 // key isn't known yet), asks, and once an owner approves, opens the Library there and waits for its
 // index. Returns { library, memberId, index }; the caller makes the Space (filesystem joinSpace).
-export async function join(code, { name, profileUrl } = {}) {
+export async function join(
+  code,
+  { name, profileUrl }: { name?: string; profileUrl?: string } = {}
+) {
   let invite;
   try {
     invite = z32.decode(String(code || '').trim());
@@ -615,7 +679,9 @@ export async function join(code, { name, profileUrl } = {}) {
   const writerKey = hex(core.key);
   await core.close();
   const memberId = sl.newMemberId();
-  const userData = b4a.from(JSON.stringify(sl.makeJoinRequest({ memberId, name, writerKey, profileUrl })));
+  const userData = b4a.from(
+    JSON.stringify(sl.makeJoinRequest({ memberId, name, writerKey, profileUrl }))
+  );
 
   const library = await new Promise((resolve, reject) => {
     try {
@@ -668,14 +734,17 @@ export async function driveStatus(driveKey, writerKey) {
   const { space, lib } = found;
   const grants = (await listIn(lib.sess, sl.WRITERS_PREFIX + driveKey + '/')).map((r) => r.value);
   const state = writerKey ? sl.writerState(grants, { drive: driveKey, writerKey }) : null;
-  const pending = _outgoing.get(lib.library)?.find((r) => r.drive === driveKey && r.writerKey === writerKey);
+  const pending = _outgoing
+    .get(lib.library)
+    ?.find((r) => r.drive === driveKey && r.writerKey === writerKey);
   const index = await autobases.readJson(lib.sess, sl.LIB_INDEX).catch(() => null);
   return {
     space,
     name: (sl.isSpaceIndex(index) && index.name) || 'this Space',
     role: lib.role,
     ask: sl.canEdit(lib.role) ? 'editor' : 'request',
-    state: state || (pending ? { pending: true, granted: false, kind: 'request', sent: true } : null),
+    state:
+      state || (pending ? { pending: true, granted: false, kind: 'request', sent: true } : null),
   };
 }
 
@@ -687,10 +756,23 @@ export async function askForDrive(driveKey, writerKey, { device = null, note = '
   const { lib } = found;
   if (!lib.memberId) throw new Error('This Space doesn’t know you yet. Try again in a moment');
   if (sl.canEdit(lib.role)) {
-    const rec = sl.makeSpaceWriter({ drive: driveKey, writerKey, memberId: lib.memberId, device, kind: 'editor' });
+    const rec = sl.makeSpaceWriter({
+      drive: driveKey,
+      writerKey,
+      memberId: lib.memberId,
+      device,
+      kind: 'editor',
+    });
     await putIn(lib.sess, sl.writerGrantPath(driveKey, writerKey), rec);
   } else {
-    const rec = sl.makeSpaceWriter({ drive: driveKey, writerKey, memberId: lib.memberId, device, kind: 'request', note });
+    const rec = sl.makeSpaceWriter({
+      drive: driveKey,
+      writerKey,
+      memberId: lib.memberId,
+      device,
+      kind: 'request',
+      note,
+    });
     if (!_outgoing.has(lib.library)) _outgoing.set(lib.library, []);
     const list = _outgoing.get(lib.library);
     if (!list.some((r) => r.drive === driveKey && r.writerKey === writerKey)) list.push(rec);
@@ -710,8 +792,11 @@ export async function answerRequest(space, driveKey, writerKey, approve) {
     await delIn(lib.sess, path);
     return;
   }
-  const drive = autobases.getCollaborativeDrive(driveKey) || (await autobases.getOrLoadCollaborativeDrive(driveKey));
-  if (!drive?.writable) throw new Error('Only someone who can edit this drive can let them edit it');
+  const drive =
+    autobases.getCollaborativeDrive(driveKey) ||
+    (await autobases.getOrLoadCollaborativeDrive(driveKey));
+  if (!drive?.writable)
+    throw new Error('Only someone who can edit this drive can let them edit it');
   await drive.base.append({ addWriter: writerKey });
   await drive.base.update();
   await putIn(lib.sess, path, sl.markWriterGranted(rec, lib.memberId));
@@ -729,7 +814,9 @@ function _attach(library, sess) {
     _timers.set(
       library,
       setTimeout(() => {
-        sync(library).catch((e) => logger.warn('Space library sync failed', { library, error: e.toString() }));
+        sync(library).catch((e) =>
+          logger.warn('Space library sync failed', { library, error: e.toString() })
+        );
       }, 1000)
     );
   };
@@ -741,7 +828,10 @@ function _attach(library, sess) {
 }
 
 async function _spaceOfLibrary(library) {
-  return (await vault.listSpaces()).find((s) => s.library === library && !s.movedTo)?.rootDriveKey || null;
+  return (
+    (await vault.listSpaces()).find((s) => s.library === library && !s.movedTo)?.rootDriveKey ||
+    null
+  );
 }
 
 // One pass over a Library: this person's role and member record, the Space Writer grants this
@@ -757,7 +847,9 @@ export async function sync(library) {
   // My role in my Vault follows the Library; a missing record after I had one means I was removed.
   if (lib.memberId) {
     if (me && (me.role !== lib.role || lib.removed || !lib.confirmed)) {
-      await vault.putSpaceShare(space, { role: me.role, removed: false, confirmed: true }).catch(() => {});
+      await vault
+        .putSpaceShare(space, { role: me.role, removed: false, confirmed: true })
+        .catch(() => {});
     } else if (!me && lib.confirmed && !lib.removed) {
       await vault.putSpaceShare(space, { removed: true }).catch(() => {});
       events.emit('removed', { space });
@@ -767,11 +859,16 @@ export async function sync(library) {
   // Keep my writer key on my member record, so an owner can take it off if my role changes.
   const own = hex(lib.sess.base.local?.key);
   if (me && lib.writable && own && !(me.writers || []).includes(own)) {
-    await putIn(lib.sess, sl.memberPath(me.memberId), { ...me, writers: [...(me.writers || []), own] }).catch(() => {});
+    await putIn(lib.sess, sl.memberPath(me.memberId), {
+      ...me,
+      writers: [...(me.writers || []), own],
+    }).catch(() => {});
   }
 
   if (lib.writable) {
-    const grants = (await listIn(lib.sess, sl.WRITERS_PREFIX)).map((r) => r.value).filter(sl.isSpaceWriter);
+    const grants = (await listIn(lib.sess, sl.WRITERS_PREFIX))
+      .map((r) => r.value)
+      .filter(sl.isSpaceWriter);
     const writable = new Set();
     for (const key of new Set(grants.map((g) => g.drive))) {
       const drive = autobases.getCollaborativeDrive(key);
@@ -783,10 +880,17 @@ export async function sync(library) {
         const drive = autobases.getCollaborativeDrive(g.drive);
         await drive.base.append({ addWriter: g.writerKey });
         await drive.base.update();
-        await putIn(lib.sess, sl.writerGrantPath(g.drive, g.writerKey), sl.markWriterGranted(g, lib.memberId));
+        await putIn(
+          lib.sess,
+          sl.writerGrantPath(g.drive, g.writerKey),
+          sl.markWriterGranted(g, lib.memberId)
+        );
         logger.info('Granted a member’s writer key on a drive', { drive: g.drive });
       } catch (e) {
-        logger.warn('Could not grant a member’s writer key', { drive: g.drive, error: e.toString() });
+        logger.warn('Could not grant a member’s writer key', {
+          drive: g.drive,
+          error: e.toString(),
+        });
       }
     }
     for (const g of sl.writersToRevoke(grants, list, canWrite)) {
@@ -803,7 +907,8 @@ export async function sync(library) {
       }
     }
     // Asks that came in over the channel while this Device couldn't write them down yet.
-    for (const rec of _incoming.get(library) || []) await _keepRequest(library, rec).catch(() => {});
+    for (const rec of _incoming.get(library) || [])
+      await _keepRequest(library, rec).catch(() => {});
     _incoming.delete(library);
   }
 
@@ -825,7 +930,10 @@ export async function sync(library) {
   const out = _outgoing.get(library);
   if (out?.length) {
     const grants = (await listIn(lib.sess, sl.WRITERS_PREFIX)).map((r) => r.value);
-    _outgoing.set(library, out.filter((r) => !sl.writerState(grants, r)));
+    _outgoing.set(
+      library,
+      out.filter((r) => !sl.writerState(grants, r))
+    );
   }
   events.emit('changed', { space });
 }
@@ -843,7 +951,9 @@ export async function watchAll() {
       .then((sess) => {
         if (sess && sl.canManage(s.role) && sess.writable) _listen(s.library, sess);
       })
-      .catch((e) => logger.warn('Could not open a space library', { library: s.library, error: e.toString() }));
+      .catch((e) =>
+        logger.warn('Could not open a space library', { library: s.library, error: e.toString() })
+      );
   }
 }
 
@@ -894,7 +1004,11 @@ function _openControl(conn, library) {
           } catch {
             return;
           }
-          if (msg?.type === 'access-request' && sl.isSpaceWriter(msg.grant) && msg.grant.kind === 'request') {
+          if (
+            msg?.type === 'access-request' &&
+            sl.isSpaceWriter(msg.grant) &&
+            msg.grant.kind === 'request'
+          ) {
             _receive(library, msg.grant).catch(() => {});
           }
         },

@@ -19,7 +19,7 @@ and the login a site holds a **Session**.
 - **The content half exists.** `walled.garden/person` (`app/lib/schemas/walled.garden/person.ts`:
   `title`, `description?`, `thumb?`, `links?`) is a **Profile Drive**, and CONTEXT.md already names
   it. Nothing in Nomad creates one, and `ident.profile` is only ever set on the legacy Hyperdrive
-  branch of `getDriveIdentFull` (`app/bg/filesystem/index.js`), so it is `false` on every current
+  branch of `getDriveIdentFull` (`app/bg/filesystem/index.ts`), so it is `false` on every current
   install.
 - **Beaker's session API is a corpse in this repo.** `app/lib/session-permissions.ts`,
   `app/fg/modals/create-session.js`, `user-select.js`, `user-editor.js` and
@@ -34,7 +34,7 @@ and the login a site holds a **Session**.
   picker, all-or-nothing permission checks, a `wcTrust` path that returned the profile with no
   consent, and no expiry.
 - **Nothing carries a user gesture** from a page to bg. The RPC gives bg only `this.sender`.
-- **Pieces to build on:** the Vault (`app/bg/hyper/vault.js`) already indexes Spaces and Devices
+- **Pieces to build on:** the Vault (`app/bg/hyper/vault.ts`) already indexes Spaces and Devices
   and has an unused `profileUrl` in its `meta.json`; per-origin permissions with one-sentence
   descriptions (`app/lib/permissions.ts` `renderPermDesc`); one write check for Autobase drives
   (`app/bg/web-apis/bg/fs-write-guard.ts`); one modal per tab and no modal from a background tab
@@ -312,7 +312,7 @@ and, for each Persona, Edit and Delete, as on the computer.
   user's own (`ownWriterKeys`, `profileState({ ownWriters })`). When a Device leaves the Vault, a
   Device that writes the drive takes its writer off and drops the ask (`writerAsksToRevoke`), and
   until then the drive reads as `foreign-writers`. Only a drive one of the user's Devices made
-  (`creator` is the drive key) takes part. Desktop runs this in `bg/ui/personas.js` (`syncWriters`),
+  (`creator` is the drive key) takes part. Desktop runs this in `bg/ui/personas.ts` (`syncWriters`),
   the phone in `backend.mjs` (`syncPersonaWriters`), on every Vault change.
 - **Until the add arrives**, the name, picture and words are locked on the new Device (the label and
   email, being Vault fields, can change at once), and the form says to keep the Device that made the

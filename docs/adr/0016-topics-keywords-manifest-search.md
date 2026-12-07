@@ -11,7 +11,7 @@ super-peer that indexes **manifests only**, and a built-in `nomad://search` clie
   `app/lib/listing.ts` (tested by `tests/unit/listing.test.js`).
 - Listing switch + announce — `bg/web-apis/bg/autobase.ts configure()` → `bg/hyper/discovery.js`
   (joins `INDEX_TOPIC`, runs the `nomad/listing` handshake); reconciled on manifest read in
-  `bg/filesystem/index.js getDriveIdentFull`. Wire format: `shared/listing-wire.mjs`.
+  `bg/filesystem/index.ts getDriveIdentFull`. Wire format: `shared/listing-wire.mjs`.
 - UI — the "List this drive publicly for search" editor in `userland/site-info/js/com/identity.js`.
 - Crawler — `app/tools/crawler.mjs` (standalone) + `app/tools/crawler-index.mjs` (index core, tested
   by `tests/unit/crawler-index.test.js`).
