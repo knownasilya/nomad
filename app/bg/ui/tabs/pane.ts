@@ -35,7 +35,7 @@ import * as personas from '../personas';
 import { acceptUrlFor } from '../../hyper/invites';
 import { parseInviteUrl } from '../../../../shared/drive-invites.mjs';
 import fsAPI from '../../web-apis/bg/fs';
-import { savedTitle, isPageOwnTitle } from './saved-title.mjs';
+import { savedTitle, isPageOwnTitle } from './saved-title';
 
 const ERR_ABORTED = -3;
 const ERR_CONNECTION_REFUSED = -102;
@@ -145,7 +145,7 @@ export class Pane extends EventEmitter {
   declare deferred: { url: string } | null;
   /**
    * The title the page had last time (saved session or history), shown until the page gives its
-   * own or finishes loading (saved-title.mjs).
+   * own or finishes loading (saved-title.ts).
    */
   declare pendingTitle: string;
   /** The history lookup for pendingTitle in flight, if any (lookUpTitle). */
@@ -232,7 +232,7 @@ export class Pane extends EventEmitter {
     // webview state
     this.loadingURL = null; // URL being loaded, if any
     this.deferred = null; // { url } a restored pane loads when first shown, if it hasn't yet
-    this.pendingTitle = ''; // the page's last known title, until it loads (saved-title.mjs)
+    this.pendingTitle = ''; // the page's last known title, until it loads (saved-title.ts)
     this.titleLookup = null;
     this.isLoading = false; // is the pane loading?
     this.isQuietLoading = false; // is this load one the user didn't start (session restore)?

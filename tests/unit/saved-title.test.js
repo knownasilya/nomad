@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { savedTitle, isPageOwnTitle } from '../../app/bg/ui/tabs/saved-title.mjs';
+import { savedTitle, isPageOwnTitle } from '../../app/bg/ui/tabs/saved-title.ts';
 
 describe('savedTitle', () => {
   it('keeps a real title, on one line and trimmed', () => {

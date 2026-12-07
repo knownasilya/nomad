@@ -284,7 +284,7 @@ export const countSiteVisits = async function (profileId, site) {
 
 /**
  * The title a page had the last time it was visited, for a tab that shows it while the page loads
- * (ui/tabs/saved-title.mjs). '' when it was never visited.
+ * (ui/tabs/saved-title.ts). '' when it was never visited.
  * @param {number} profileId
  * @param {string} url
  * @returns {Promise<string>}

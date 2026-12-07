@@ -6,10 +6,10 @@
 const MAX_TITLE = 300;
 
 // Forms of an address that Chromium uses as a page's title when the page has none.
-function addressForms(url) {
-  const forms = new Set();
+function addressForms(url: string | undefined): Set<string> {
+  const forms = new Set<string>();
   if (!url || typeof url !== 'string') return forms;
-  const add = (s) => {
+  const add = (s: string) => {
     forms.add(s);
     forms.add(s.replace(/\/$/, ''));
   };
@@ -22,11 +22,8 @@ function addressForms(url) {
 /**
  * A title worth keeping for `url`: one line, trimmed, not too long, and not just the address
  * (which is what a page with no title of its own reports). '' when there's none.
- * @param {unknown} title
- * @param {string} [url]
- * @returns {string}
  */
-export function savedTitle(title, url) {
+export function savedTitle(title: unknown, url?: string): string {
   if (typeof title !== 'string') return '';
   let t = title.replace(/\s+/g, ' ').trim();
   if (!t) return '';
@@ -38,11 +35,12 @@ export function savedTitle(title, url) {
 /**
  * Whether a `page-title-updated` event means the page has a title of its own now. Chromium also
  * fires it with the address (`explicitSet` false) when a page without a <title> commits.
- * @param {string} title
- * @param {boolean | undefined} explicitSet
- * @param {string} [url]
  */
-export function isPageOwnTitle(title, explicitSet, url) {
+export function isPageOwnTitle(
+  title: string,
+  explicitSet: boolean | undefined,
+  url?: string
+): boolean {
   if (explicitSet === false) return false;
   return Boolean(savedTitle(title, url));
 }
