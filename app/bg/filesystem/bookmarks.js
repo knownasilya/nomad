@@ -1,6 +1,6 @@
 // @ts-nocheck
 import b4a from 'b4a';
-import crypto from 'hypercore-crypto';
+import { bookmarkSlug } from './bookmark-slug';
 import { normalizeUrl } from '../../lib/urls';
 import * as autobases from '../hyper/autobases';
 import * as filesystem from './index';
@@ -12,7 +12,7 @@ import * as bf from '../../../shared/bookmark-folders.mjs';
 
 // Bookmarks belong to a Space, as the phone has always had them: records in the Space's drive (its
 // Root Drive, or its Space Library once shared; space-pins.js spaceDrive), JSON BODIES (ADR-0010):
-//   /bookmarks/<sha256(href) hex>.json   { type: 'nomad/bookmark', href, title, createdAt, folder? }
+//   /bookmarks/<bookmarkSlug(href)>.json   { type: 'nomad/bookmark', href, title, createdAt, folder? }
 // and desktop's older /bookmarks/<slug>.goto with { href, title }, read and updated in place.
 // `folder` is a path such as "Work/Docs" (shared/bookmark-folders.mjs). `pinned` is whether the
 // Space's pins (/nomad/pins.json, space-pins.js) hold the page.
@@ -89,7 +89,7 @@ function recordFor(existing, { href, title, folder }) {
 }
 
 function hashPath(href) {
-  return `${PREFIX}${b4a.toString(crypto.hash(b4a.from(href)), 'hex')}.json`;
+  return `${PREFIX}${bookmarkSlug(href)}.json`;
 }
 
 // bg API: by Space
