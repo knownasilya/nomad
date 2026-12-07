@@ -73,6 +73,14 @@ export function loadEntry<S> (h: TabHistory<S>, entry: NavEntry<S>, push: boolea
   return { stack, sp: at, session, settled: false, pendingStep: false }
 }
 
+// A tab opened straight to a page (a link a page opened in a new tab, a link from another app, a
+// page from the AI or another Device's tabs): `entry` is its first page, in place of the new tab
+// page it started on. Back from there leaves the tab (it closes and the tab it came from shows
+// again, or Android returns to the app that sent the link), so it never lands on an empty new tab.
+export function startEntry<S> (h: TabHistory<S>, entry: NavEntry<S>, session: number): TabHistory<S> {
+  return loadEntry({ ...h, stack: [], sp: -1 }, entry, true, session)
+}
+
 // What the WebView says about its own history as it lands. `index` is where it is in that history
 // (Android, from the react-native-webview patch); without it the app goes by the URL alone.
 export interface WebHistory { canGoBack: boolean; canGoForward: boolean; index?: number }

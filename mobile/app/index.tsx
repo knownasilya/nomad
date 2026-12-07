@@ -79,7 +79,7 @@ import { routeLink, FEED_JS } from '../lib/webLinks'
 import { isWidgetLink, parseWidgetLink, type WidgetLink } from '../lib/widgetLinks'
 import { useSearchWidget } from '../lib/useSearchWidget'
 import type { ItemLink } from '../lib/itemLinks'
-import { pushScreen, closeScreen, loadEntry, pageLoaded, planStep, backAction, type NavEntry as StackEntry, type TabHistory } from '../lib/navStack'
+import { pushScreen, closeScreen, loadEntry, startEntry, pageLoaded, planStep, backAction, type NavEntry as StackEntry, type TabHistory } from '../lib/navStack'
 import { DRIVE_TEMPLATES, templateDrive } from '../lib/driveTemplates'
 
 // Thumbnails for the tab grid are scaled to this width; a grid card is about half a phone wide.
@@ -729,8 +729,10 @@ export default function Browser () {
   }, [spacesApi, switchSpace])
 
   // --- navigation --------------------------------------------------------
+  // `first`: the entry is the tab's first page, in place of the new tab page it was made with
+  // (lib/navStack.ts startEntry), so back from it never shows an empty tab.
   const navTo = useCallback(
-    (id: string, entry: NavEntry, push: boolean, sp?: number) => {
+    (id: string, entry: NavEntry, push: boolean, sp?: number, first?: boolean) => {
       const tab = tabsRef.current.find((tb) => tb.id === id)
       if (!tab) return
       // Same drive, different file? Keep it open — don't close/rejoin.
@@ -749,7 +751,7 @@ export default function Browser () {
       const session = newSession()
       setTabs((prev) =>
         prev.map((tb) => (tb.id === id
-          ? { ...tb, ...fields, ...loadEntry(tb, entry, push, session, sp), webCanGoBack: false, webCanGoForward: false, pageBg: null, themeColor: entry.kind !== 'home' && sameSite(tb.url, entry.url) ? tb.themeColor : null }
+          ? { ...tb, ...fields, ...(first ? startEntry(tb, entry, session) : loadEntry(tb, entry, push, session, sp)), webCanGoBack: false, webCanGoForward: false, pageBg: null, themeColor: entry.kind !== 'home' && sameSite(tb.url, entry.url) ? tb.themeColor : null }
           : tb))
       )
       if (entry.kind === 'hyper') backend.open(id, entry.url, entry.driveType, entry.ns, entry.detect ?? true)
@@ -760,8 +762,9 @@ export default function Browser () {
   // A name the user gave a drive or URL (ADR-0018) goes where it points: typed ("blog" or
   // hyper://blog/posts/) or followed from a link in a page. The tab lands on the real address, so a
   // drive keeps one origin, as on desktop.
+  // `first`: a tab opened straight to this address starts on it (navTo).
   const navigate = useCallback(
-    (id: string, rawInput: string) => {
+    (id: string, rawInput: string, first?: boolean) => {
       const go = (input: string) => {
         const tab = tabsRef.current.find((tb) => tb.id === id)
         if (!tab) return
@@ -772,7 +775,7 @@ export default function Browser () {
         const entry: NavEntry = r.kind === 'hyper'
           ? { kind: 'hyper', url: r.url, driveType: known ?? 'hyperdrive', ns: persist.driveNsFor(r.url), detect: !known }
           : { kind: 'web', url: r.url }
-        navTo(id, entry, true)
+        navTo(id, entry, true, undefined, first)
       }
       // A Persona's message link typed or pasted in the address bar opens Messages to write to them.
       if (routeLink(rawInput.trim()).to === 'messages') return openScreen({ name: 'messages', link: rawInput.trim() })
@@ -1228,11 +1231,12 @@ export default function Browser () {
 
   const focusAddressOnReturn = useRef(false)
 
-  // A URL from another Device's tabs (the tab grid) opens in a new tab here, and so does a link a page
-  // opens in a new window (`openerId`: the new tab goes next to that page's, and back from its first
-  // page returns there). navTo reads tabsRef, so the new tab goes in there first; its setTabs update
-  // runs after the one that adds the tab.
-  const openInNewTab = useCallback((url: string, openerId?: string) => {
+  // A URL from another Device's tabs (the tab grid) or the AI's answer opens in a new tab here, and so
+  // does a link a page opens in a new window. The new tab goes next to the one that was on screen
+  // (`openerId`), starts on the page itself, not on a new tab page under it, and back from that first
+  // page closes it and shows the tab you came from. navTo reads tabsRef, so the new tab goes in there
+  // first; its setTabs update runs after the one that adds the tab.
+  const openInNewTab = useCallback((url: string, openerId: string | undefined = activeIdRef.current) => {
     const tb: Tab = { ...blankTab(), ...(openerId ? { openerId } : {}) }
     const add = (list: Tab[]) => {
       const at = openerId ? list.findIndex((x) => x.id === openerId) : -1
@@ -1241,7 +1245,7 @@ export default function Browser () {
     tabsRef.current = add(tabsRef.current)
     setTabs(add)
     setActiveId(tb.id)
-    navigate(tb.id, url)
+    navigate(tb.id, url, true)
   }, [navigate])
 
   // "Open in new tab" from a link's menu: the tab goes next to this one and loads when first shown;
@@ -1284,7 +1288,8 @@ export default function Browser () {
       id = tb.id
     }
     patch(id, { fromApp: true })
-    navigate(id, address)
+    // The page is the tab's first: back from it returns to the app, never to an empty new tab.
+    navigate(id, address, true)
   }, [navigate, patch, closeFind])
   useEffect(() => {
     if (!tabsRestored || !incoming.length) return

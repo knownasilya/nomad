@@ -2,7 +2,7 @@
 // tab's history holds every page you were on, so back always returns to where you came from.
 
 import { describe, it, expect } from 'vitest'
-import { pushScreen, closeScreen, sameUrl, loadEntry, pageLoaded, planStep, backAction } from '../../mobile/lib/navStack.ts'
+import { pushScreen, closeScreen, sameUrl, loadEntry, startEntry, pageLoaded, planStep, backAction } from '../../mobile/lib/navStack.ts'
 
 const blank = () => ({ stack: [{ kind: 'home', session: 0 }], sp: 0, session: 0, settled: true, pendingStep: false })
 const web = (url, extra = {}) => ({ kind: 'web', url, ...extra })
@@ -151,6 +151,33 @@ describe('a tab history', () => {
 })
 
 // Android's WebView says where it is in its own history (`index`): the tab follows that, not the URL.
+describe('a tab opened straight to a page', () => {
+  // A link a page opened in a new tab, a link from another app: the tab starts on the page, so back
+  // from it leaves the tab instead of showing an empty new tab page.
+  it('starts on the page, with no new tab page under it', () => {
+    const h = startEntry(blank(), web('https://b.com/'), 3)
+    expect(urls(h)).toEqual(['https://b.com/'])
+    expect(h.sp).toBe(0)
+    expect(h.session).toBe(3)
+    expect(h.settled).toBe(false)
+    expect(planStep(h, -1, false)).toEqual({ type: 'none' })
+  })
+
+  it('still steps back through the pages followed in it', () => {
+    let h = startEntry(blank(), web('https://b.com/'), 3)
+    h = { ...h, ...pageLoaded(h, 'https://b.com/', { canGoBack: false, canGoForward: false, index: 0 }) }
+    h = { ...h, ...pageLoaded(h, 'https://b.com/next', { canGoBack: true, canGoForward: false, index: 1 }) }
+    expect(urls(h)).toEqual(['https://b.com/', 'https://b.com/next'])
+    expect(planStep(h, -1, true)).toEqual({ type: 'native', sp: 0 })
+    expect(planStep({ ...h, sp: 0 }, -1, false)).toEqual({ type: 'none' })
+  })
+
+  it('drops a place the entry had in an older WebView', () => {
+    const h = startEntry(blank(), web('https://b.com/', { wi: 4, session: 1 }), 3)
+    expect(h.stack[0]).toEqual({ kind: 'web', url: 'https://b.com/', session: 3 })
+  })
+})
+
 describe('a tab history that follows the WebView', () => {
   const at = (index, canGoBack = index > 0, canGoForward = false) => ({ canGoBack, canGoForward, index })
   const opened = () => {
