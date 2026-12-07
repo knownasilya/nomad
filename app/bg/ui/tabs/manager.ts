@@ -281,8 +281,9 @@ export class Tab extends EventEmitter {
           stack = this.layout.stacks[this.layout.stacks.length - 1];
         }
 
+        // The tab shows the page's saved title until the page has loaded its own.
         if (defer) pane.defer(paneSnapshot.url, paneSnapshot.title);
-        else pane.loadURL(paneSnapshot.url, quiet ? { quiet } : undefined);
+        else pane.loadURL(paneSnapshot.url, { quiet, title: paneSnapshot.title });
       }
     }
     if (this.panes[0]) this.setActivePane(this.panes[0]);

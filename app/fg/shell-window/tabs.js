@@ -204,7 +204,12 @@ class ShellWindowTabs extends LitElement {
     // no spinner for a restored tab loading in the background at startup
     const showSpinner = tab.isLoading && !tab.isQuietLoading;
     const showFavicon = Boolean(
-      showSpinner || tab.isPinned || faviconUrl || tab.url.startsWith('nomad:')
+      showSpinner ||
+      tab.isPinned ||
+      faviconUrl ||
+      tab.url.startsWith('nomad:') ||
+      // a restored tab that hasn't loaded yet: the site's saved favicon, beside its saved title
+      tab.isDeferred
     );
     const group = tab.groupId ? (this.groups || []).find((g) => g.id === tab.groupId) : null;
     const cls = classMap({

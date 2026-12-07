@@ -211,7 +211,8 @@ function parseAssetUrl(str) {
   var url;
   try {
     let urlp = new URL(match[3]);
-    url = urlp.protocol + '//' + urlp.hostname + urlp.pathname;
+    // host keeps the port, as it was when the favicon was saved (a dev server on localhost:3000)
+    url = urlp.protocol + '//' + urlp.host + urlp.pathname;
   } catch (e) {
     url = match[3];
   }

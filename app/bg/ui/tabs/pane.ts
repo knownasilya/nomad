@@ -35,6 +35,7 @@ import * as personas from '../personas';
 import { acceptUrlFor } from '../../hyper/invites';
 import { parseInviteUrl } from '../../../../shared/drive-invites.mjs';
 import fsAPI from '../../web-apis/bg/fs';
+import { savedTitle, isPageOwnTitle } from './saved-title';
 
 const ERR_ABORTED = -3;
 const ERR_CONNECTION_REFUSED = -102;
@@ -98,6 +99,9 @@ const STATE_VARS = [
   // 'isPinned', tab sends this
   'isBookmarked',
   'isLoading',
+  // a restored tab that hasn't loaded yet (it loads when first shown): the tab strip shows the
+  // site's saved favicon for it
+  'isDeferred',
   // a restored tab's first load at startup: the tab strip shows no spinner for it
   'isQuietLoading',
   'isReceivingAssets',
@@ -137,8 +141,15 @@ export class Pane extends EventEmitter {
   // webview state
   /** URL being loaded, if any. */
   declare loadingURL: string | null;
-  /** { url, title } a restored pane loads when first shown, if it hasn't yet. */
-  declare deferred: { url: string; title?: string } | null;
+  /** { url } a restored pane loads when first shown, if it hasn't yet. */
+  declare deferred: { url: string } | null;
+  /**
+   * The title the page had last time (saved session or history), shown until the page gives its
+   * own or finishes loading (saved-title.ts).
+   */
+  declare pendingTitle: string;
+  /** The history lookup for pendingTitle in flight, if any (lookUpTitle). */
+  declare titleLookup: { url: string } | null;
   declare isLoading: boolean;
   /** A load the user didn't start (session restore). */
   declare isQuietLoading: boolean;
@@ -220,7 +231,9 @@ export class Pane extends EventEmitter {
 
     // webview state
     this.loadingURL = null; // URL being loaded, if any
-    this.deferred = null; // { url, title } a restored pane loads when first shown, if it hasn't yet
+    this.deferred = null; // { url } a restored pane loads when first shown, if it hasn't yet
+    this.pendingTitle = ''; // the page's last known title, until it loads (saved-title.ts)
+    this.titleLookup = null;
     this.isLoading = false; // is the pane loading?
     this.isQuietLoading = false; // is this load one the user didn't start (session restore)?
     this.isReceivingAssets = false; // has the webview started receiving assets in the current load-cycle?
@@ -333,7 +346,7 @@ export class Pane extends EventEmitter {
   }
 
   get title() {
-    if (this.deferred) return this.deferred.title || '';
+    if (this.deferred || this.pendingTitle) return this.pendingTitle;
     var title = this.webContents.getTitle();
     if ((!title || toOrigin(title) === this.origin) && this.driveInfo?.title) {
       // fallback to the index.json title field if the page doesnt provide a title
@@ -500,8 +513,18 @@ export class Pane extends EventEmitter {
   loadURL(url, opts = undefined) {
     // `quiet` is for loads the user didn't start, like restoring the last session: the tab strip
     // leaves out the spinner until the load ends. Any later loadURL or reload shows it again.
-    const { quiet, ...loadOpts } = opts || {};
-    this.deferred = null;
+    // `title` is the page's title from last time (a reopened tab), shown until the page has its own.
+    const { quiet, title, ...loadOpts } = opts || {};
+    if (this.deferred) {
+      // waking a restored pane: it keeps the title it was restored with (or is looking up)
+      this.deferred = null;
+    } else {
+      // A new tab on a page the user has been to looks like that page while it loads.
+      const isFresh = !this.webContents.getURL();
+      this.pendingTitle = savedTitle(title, url);
+      this.titleLookup = null;
+      if (!this.pendingTitle && isFresh) this.lookUpTitle(url);
+    }
     this.isQuietLoading = Boolean(quiet);
     // hyper://<name>/ is a shortcut to what the user named (hyper/names.ts): the tab goes to the
     // real address, so the drive keeps one origin and no page can resolve a name for itself.
@@ -513,15 +536,37 @@ export class Pane extends EventEmitter {
     );
   }
 
+  // The title `url` had the last time it was open, from history, for a pane still waiting for it.
+  lookUpTitle(url) {
+    if (!url || /^(nomad|about|data|blob|javascript):/.test(url)) return;
+    const lookup = (this.titleLookup = { url });
+    historyDb
+      .getTitle(0, url)
+      .then((title) => {
+        // Only if the pane is still waiting for this page and nothing gave it a title meanwhile.
+        if (this.titleLookup !== lookup || this.pendingTitle) return;
+        this.titleLookup = null;
+        const t = savedTitle(title, url);
+        if (!t || !this.webContents || this.webContents.isDestroyed()) return;
+        this.pendingTitle = t;
+        this.emitUpdateState();
+      })
+      .catch(() => {});
+  }
+
   reload() {
     if (this.deferred) return this.wake();
     this.isQuietLoading = false;
     this.webContents.reload();
   }
 
-  // Keep `url` to load when the pane is first shown, with the title it had when it was saved.
+  // Keep `url` to load when the pane is first shown, with the title it had when it was saved (or,
+  // if the session didn't keep one, the title history has for it). The tab shows that title until
+  // the page, once loaded, gives its own.
   defer(url, title = '') {
-    this.deferred = { url, title: typeof title === 'string' ? title : '' };
+    this.deferred = { url };
+    this.pendingTitle = savedTitle(title, url);
+    if (!this.pendingTitle) this.lookUpTitle(url);
   }
 
   // Load a deferred pane now. It's being shown, so its load gets the usual spinner.
@@ -998,6 +1043,9 @@ export class Pane extends EventEmitter {
   }
 
   onDidStopLoading() {
+    // The page has loaded, so its own title (or its address, if it has none) is the one to show.
+    this.pendingTitle = '';
+    this.titleLookup = null;
     this.updateHistory();
 
     // update state
@@ -1072,8 +1120,12 @@ export class Pane extends EventEmitter {
     this.tab.emitPaneUpdateState();
   }
 
-  onPageTitleUpdated(e, title) {
+  onPageTitleUpdated(e, title, explicitSet) {
     if (this.browserWindow && this.browserWindow.isDestroyed()) return;
+    if (isPageOwnTitle(title, explicitSet, this.url)) {
+      this.pendingTitle = '';
+      this.titleLookup = null;
+    }
     this.emitUpdateState();
   }
 
