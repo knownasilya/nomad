@@ -2,6 +2,20 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+## [1.57.0](https://github.com/knownasilya/nomad/compare/v1.56.0...v1.57.0) (2026-12-07)
+
+
+### Features
+
+* **phone:** log in to sites with a Persona from the phone's tabs ([7ad4324](https://github.com/knownasilya/nomad/commit/7ad4324cac30d6541e8e31e39f9aa163dd37563e))
+* **tabs:** restored and reopened tabs keep their title and favicon while they load ([f6c1325](https://github.com/knownasilya/nomad/commit/f6c1325bf26c5410d349ab061ed125ee294d67d2))
+
+
+### Bug Fixes
+
+* **mobile:** close the computer-update strip once Update is tapped ([ae6c58c](https://github.com/knownasilya/nomad/commit/ae6c58c0501a524db670629f7820227c720b34fe))
+* **pins:** name bookmark records without hypercore-crypto's hash() ([4450c18](https://github.com/knownasilya/nomad/commit/4450c18775bf231d10b14b49489e9210652e47f0))
+
 ## [1.56.0](https://github.com/knownasilya/nomad/compare/v1.55.0...v1.56.0) (2026-12-06)
 
 
