@@ -25,11 +25,34 @@ export const events = new EventEmitter();
 const REFRESH_MS = 300;
 const RETRY_MS = 5000; // between first reads that found nothing yet (the drive's 'update' also retries)
 
-// spaceId → { loaded, pins: [{ href, title }], writable, base, timer, loading }
-const spaces = new Map();
-// (entries also carry `writing`, the last write's promise)
+export interface Pin {
+  href: string;
+  title: string;
+}
+// What this Device knows of one Space's pins.
+interface Entry {
+  loaded: boolean;
+  pins: Pin[];
+  writable: boolean;
+  base: any; // the drive's Autobase, watched for 'update'
+  onUpdate?: () => void;
+  timer: ReturnType<typeof setTimeout> | null;
+  loading: Promise<void> | null;
+  writing?: Promise<void>; // the last write
+  triedAt?: number;
+}
+// A bookmark record in the Space's drive (filesystem/bookmarks.ts writes the same shape).
+interface BookmarkRecord {
+  type: string;
+  href: string;
+  title: string;
+  createdAt: string;
+  folder?: string;
+}
 
-function entry(spaceId) {
+const spaces = new Map<number, Entry>();
+
+function entry(spaceId: number): Entry {
   let e = spaces.get(spaceId);
   if (!e) {
     e = { loaded: false, pins: [], writable: true, base: null, timer: null, loading: null };
@@ -39,18 +62,18 @@ function entry(spaceId) {
 }
 
 // The drive a Space keeps its pins and bookmarks in, and whether this Device can change it.
-// (filesystem/bookmarks.js reads and writes a Space's bookmarks there too.)
-export async function spaceDrive(spaceId) {
+// (filesystem/bookmarks.ts reads and writes a Space's bookmarks there too.)
+export async function spaceDrive(spaceId: number) {
   return driveOf(spaceId);
 }
 
 // The Space's pin list as the drive has it now (not the cache).
-export async function readSpacePins(spaceId) {
+export async function readSpacePins(spaceId: number): Promise<string[]> {
   const d = await driveOf(spaceId);
   return d ? readPins(d.sess) : [];
 }
 
-async function driveOf(spaceId) {
+async function driveOf(spaceId: number): Promise<{ sess: any; writable: boolean } | null> {
   const space = spacesDb.getCachedAll().find((s) => s.id === spaceId);
   if (!space) return null;
   if (space.root_drive_url) {
@@ -75,12 +98,12 @@ async function readBookmarks(sess) {
   return out;
 }
 
-async function readPins(sess) {
+async function readPins(sess): Promise<string[]> {
   const buf = await autobases.readContent(sess, sp.PINS_PATH);
   return buf ? sp.parsePins(b4a.toString(buf)) : [];
 }
 
-function watch(e, sess, spaceId) {
+function watch(e: Entry, sess, spaceId: number) {
   const base = sess?.base;
   if (!base || base === e.base) return;
   const onUpdate = () => scheduleRefresh(spaceId);
@@ -90,18 +113,18 @@ function watch(e, sess, spaceId) {
   base.on('update', onUpdate);
 }
 
-function scheduleRefresh(spaceId) {
+function scheduleRefresh(spaceId: number) {
   const e = entry(spaceId);
   clearTimeout(e.timer);
   e.timer = setTimeout(() => refresh(spaceId), REFRESH_MS);
 }
 
-function samePins(a, b) {
+function samePins(a: Pin[], b: Pin[]) {
   return a.length === b.length && a.every((p, i) => p.href === b[i].href && p.title === b[i].title);
 }
 
 // Read a Space's pins again; 'changed' when they differ (or on the first read).
-export async function refresh(spaceId) {
+export async function refresh(spaceId: number): Promise<void> {
   const e = entry(spaceId);
   if (e.loading) return e.loading;
   e.loading = (async () => {
@@ -129,7 +152,7 @@ export async function refresh(spaceId) {
 }
 
 // The pins of a Space as far as they are known ([] until the first read, which this starts).
-export function forSpace(spaceId) {
+export function forSpace(spaceId: number): Pin[] {
   const e = entry(spaceId);
   if (!e.loaded && !e.loading && Date.now() - (e.triedAt || 0) > RETRY_MS) {
     e.triedAt = Date.now();
@@ -138,18 +161,22 @@ export function forSpace(spaceId) {
   return e.pins;
 }
 
-export function isLoaded(spaceId) {
+export function isLoaded(spaceId: number) {
   return entry(spaceId).loaded;
 }
 
-export function canWrite(spaceId) {
+export function canWrite(spaceId: number) {
   return entry(spaceId).writable;
 }
 
 // Write a Space's pin list, after showing it here at once (so the tile doesn't flicker while the
 // write is on its way). `titles` names new pins.
 // One write at a time per Space, so two quick changes don't read the same list.
-function write(spaceId, fn, titles = {}) {
+function write(
+  spaceId: number,
+  fn: (pins: string[]) => string[],
+  titles: Record<string, string> = {}
+) {
   const e = entry(spaceId);
   const run = (e.writing || Promise.resolve())
     .catch(() => {})
@@ -158,7 +185,11 @@ function write(spaceId, fn, titles = {}) {
   return run;
 }
 
-async function doWrite(spaceId, fn, titles) {
+async function doWrite(
+  spaceId: number,
+  fn: (pins: string[]) => string[],
+  titles: Record<string, string>
+) {
   const e = entry(spaceId);
   const d = await driveOf(spaceId);
   if (!d) throw new Error('No such Space');
@@ -178,7 +209,7 @@ async function doWrite(spaceId, fn, titles) {
   for (const href of next) {
     if (current.includes(href) || have.has(href)) continue;
     const slug = bookmarkSlug(href); // the phone's bookmark name
-    const rec = {
+    const rec: BookmarkRecord = {
       type: 'nomad/bookmark',
       href,
       title: titles[href] || sp.fallbackTitle(href),
@@ -190,24 +221,24 @@ async function doWrite(spaceId, fn, titles) {
   scheduleRefresh(spaceId);
 }
 
-export function pin(spaceId, url, title, at) {
+export function pin(spaceId: number, url: string, title?: string, at?: number) {
   const href = sp.normalizePinUrl(url);
   if (!sp.isPinnable(href)) return Promise.reject(new Error('This page can’t be pinned'));
   return write(spaceId, (pins) => sp.withPin(pins, href, at), { [href]: (title || '').trim() });
 }
 
-export function unpin(spaceId, url) {
+export function unpin(spaceId: number, url: string) {
   return write(spaceId, (pins) => sp.withoutPin(pins, url));
 }
 
-export function move(spaceId, url, to) {
+export function move(spaceId: number, url: string, to: number) {
   return write(spaceId, (pins) => sp.movePin(pins, url, to));
 }
 
 // Add several pages at once (pinned tabs found before the pins were read).
 // `pages`: [{ url, title }].
-export function pinAll(spaceId, pages) {
-  const titles = {};
+export function pinAll(spaceId: number, pages: { url: string; title?: string }[]) {
+  const titles: Record<string, string> = {};
   for (const p of pages) {
     const h = sp.normalizePinUrl(p.url);
     if (sp.isPinnable(h)) titles[h] = (p.title || '').trim();
@@ -220,7 +251,10 @@ export function pinAll(spaceId, pages) {
 // Bookmark pages in a Space's drive (the Arc import's folders, arc-import.js), in the record the
 // phone and the new tab page read, with the `folder` they came from. A page the Space already has
 // a bookmark for is left as it is. `pages`: [{ href, title, folder? }]. -> how many were added.
-export async function addBookmarks(spaceId, pages) {
+export async function addBookmarks(
+  spaceId: number,
+  pages: { href: string; title?: string; folder?: string }[]
+): Promise<number> {
   const d = await driveOf(spaceId);
   if (!d) throw new Error('No such Space');
   if (!d.writable) throw new Error('You can view this Space, but not change it');
@@ -231,7 +265,7 @@ export async function addBookmarks(spaceId, pages) {
     if (!sp.isPinnable(href) || have.has(href)) continue;
     have.add(href);
     const slug = bookmarkSlug(href);
-    const rec = {
+    const rec: BookmarkRecord = {
       type: 'nomad/bookmark',
       href,
       title: String(p.title || '').trim() || sp.fallbackTitle(href),

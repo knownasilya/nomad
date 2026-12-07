@@ -114,7 +114,7 @@ function trackWc(wc: WebContents) {
   });
   // session.webRequest.onCompleted does not fire for custom protocols (nomad://).
   // Set trust directly on navigation commit for nomad:// pages.
-  // For hyper:// pages, trust is set directly by the protocol handler (see protocols/hyper.js).
+  // For hyper:// pages, trust is set directly by the protocol handler (see protocols/hyper.ts).
   wc.on('did-navigate', (e, url) => {
     if (wcInfos[id] && wcInfos[id].trust === TRUST.UNKNOWN && url.startsWith('nomad://')) {
       wcInfos[id].trust = TRUST.TRUSTED;

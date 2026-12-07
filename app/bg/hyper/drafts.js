@@ -244,7 +244,7 @@ function selected(path, paths) {
 // --- Preview registry + serve overlay (ADR-0012 Phase 2) --------------------
 // Rendering the merged Draft is toggled per **Drive** (keyed by hex Drive key): while a Drive is being
 // previewed, any of THIS Device's tabs showing it render Draft-over-base, and its own runtime nomad.fs
-// reads merge too. Purely local — the serve path (bg/protocols/hyper.js) never runs for peers and the
+// reads merge too. Purely local — the serve path (bg/protocols/hyper.ts) never runs for peers and the
 // Draft never replicates, so the published view is unaffected. Keyed by Drive (not webContents)
 // because the stream-protocol request doesn't reliably carry a webContentsId. previewNode() returns
 // the base record for any path with no staged entry, so previewing a Drive with no Draft is a no-op.

@@ -1,4 +1,3 @@
-// @ts-nocheck
 /**
  * Prompts
  *
@@ -9,9 +8,10 @@
  */
 
 import path from 'path';
-import { BrowserView } from 'electron';
+import { BrowserView, type BrowserWindow, type WebContents } from 'electron';
 import * as rpc from 'pauls-electron-rpc';
 import * as tabManager from '../tabs/manager';
+import type { Tab } from '../tabs/manager';
 import promptsRPCManifest from '../../rpc-manifests/prompts';
 import { findWebContentsParentWindow } from '../../lib/electron';
 import { getAddedWindowSettings } from '../windows';
@@ -21,14 +21,21 @@ import * as setupFlow from '../setup-flow';
 // =
 
 const MARGIN_SIZE = 10;
-var views = {}; // map of {[tab.id] => BrowserView}
+// A prompt's view, with the prompt it shows and the tab that owns it.
+type PromptView = BrowserView & { promptName?: string; tab?: Tab };
+interface Size {
+  width?: number;
+  height?: number;
+}
+
+var views: Record<string, PromptView> = {}; // map of {[tab.id] => BrowserView}
 
 // exported api
 // =
 
-export function setup(parentWindow) {}
+export function setup(parentWindow: BrowserWindow) {}
 
-export function destroy(parentWindow) {
+export function destroy(parentWindow: BrowserWindow) {
   // destroy all under this window
   for (let tab of tabManager.getAll(parentWindow)) {
     if (tab.id in views) {
@@ -38,7 +45,7 @@ export function destroy(parentWindow) {
   }
 }
 
-export function reposition(parentWindow) {
+export function reposition(parentWindow: BrowserWindow) {
   // reposition all under this window
   for (let tab of tabManager.getAll(parentWindow)) {
     if (tab.id in views) {
@@ -47,7 +54,11 @@ export function reposition(parentWindow) {
   }
 }
 
-export async function create(webContents, promptName, params = {}) {
+export async function create(
+  webContents: WebContents,
+  promptName: string,
+  params: Record<string, any> = {}
+) {
   var parentWindow = findWebContentsParentWindow(webContents);
   var tab = tabManager.getActive(parentWindow);
 
@@ -71,7 +82,7 @@ export async function create(webContents, promptName, params = {}) {
   }
 
   // create the view
-  var view = (views[tab.id] = new BrowserView({
+  var view: PromptView = (views[tab.id] = new BrowserView({
     webPreferences: {
       defaultEncoding: 'utf-8',
       contextIsolation: false,
@@ -94,11 +105,11 @@ export async function create(webContents, promptName, params = {}) {
   return view;
 }
 
-export function get(tab) {
+export function get(tab: Tab) {
   return views[tab.id];
 }
 
-export function show(tab) {
+export function show(tab: Tab) {
   if (tab.id in views) {
     var view = views[tab.id];
     if (tab.browserWindow) {
@@ -108,7 +119,7 @@ export function show(tab) {
   }
 }
 
-export function hide(tab) {
+export function hide(tab: Tab) {
   if (tab.id in views) {
     if (tab.browserWindow) {
       tab.browserWindow.removeBrowserView(views[tab.id]);
@@ -116,7 +127,7 @@ export function hide(tab) {
   }
 }
 
-export function close(tab) {
+export function close(tab: Tab) {
   if (tab && tab.id in views) {
     var view = views[tab.id];
     if (tab.browserWindow) {
@@ -130,7 +141,7 @@ export function close(tab) {
 // finds the tab that owns a prompt view's webContents -- prompt views aren't tab panes, so
 // tabManager.findTab() (which searches panes) can't locate them; the `tab` stashed on the view
 // at creation time is the source of truth
-function findTabByPromptWebContents(webContents) {
+function findTabByPromptWebContents(webContents: WebContents): Tab | undefined {
   for (let tabId in views) {
     if (views[tabId].webContents === webContents) {
       return views[tabId].tab;
@@ -160,17 +171,17 @@ rpc.exportAPI('background-process-prompts', promptsRPCManifest, {
 // internal methods
 // =
 
-function getDefaultWidth(view) {
+function getDefaultWidth(view: PromptView) {
   if (view.promptName === 'toast') return 220;
   return 380;
 }
 
-function getDefaultHeight(view) {
+function getDefaultHeight(view: PromptView) {
   if (view.promptName === 'toast') return 42;
   return 80;
 }
 
-function setBounds(view, tab, { width, height } = {}) {
+function setBounds(view: PromptView, tab: Tab, { width, height }: Size = {}) {
   var parentBounds = tab.browserWindow.getContentBounds();
   width = Math.min(width || getDefaultWidth(view), parentBounds.width - 20);
   height = Math.min(height || getDefaultHeight(view), parentBounds.height - 20);

@@ -333,7 +333,7 @@ export default class DriveManager {
     // drive root, a directory-like trailing-slash path, or an extensionless path) so client-side
     // routes like /posts/<slug>/ render through the app instead of dead-ending on the
     // directory's raw index.md. This mirrors the desktop protocol handler's condition
-    // (bg/protocols/hyper.js: filepath === '/' || hasTrailingSlash || !filepath.includes('.')).
+    // (bg/protocols/hyper.ts: filepath === '/' || hasTrailingSlash || !filepath.includes('.')).
     // Sub-resources (/.ui/app.js, *.json, images) carry an extension and fall through to the exact-
     // file read below, so the SPA still loads its own assets. The SPA reads its route from
     // location.pathname — HyperView gives the WebView the served URL as its baseUrl, so location
@@ -638,7 +638,7 @@ export default class DriveManager {
   }
 
   // Pinned shortcuts: the hrefs in /nomad/pins.json, a JSON array in the same Root Drive — the file
-  // desktop's new tab page reads (app/bg/filesystem/pins.js). A pin shows on desktop only when a
+  // desktop's new tab page reads (app/bg/filesystem/pins.ts). A pin shows on desktop only when a
   // bookmark with that href exists too, so pinning also needs a bookmark (the caller adds it).
   async listPins (rootDriveKey, ns = null) {
     const entry = await this.open(DRIVE_AUTOBASE, rootDriveKey, () => {}, ns)

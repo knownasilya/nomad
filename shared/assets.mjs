@@ -201,7 +201,7 @@ export function hasSource(kind) {
 // navigation, and this policy, so it reaches nothing outside the file. Its scripts run, so a page
 // the AI drew from components (app/lib/genui/page.mjs) works, as do its inline styles, fonts and
 // pictures as data: or blob: URLs. The one host it may load from is OpenStreetMap's tiles, for a
-// Map. Desktop serves it as the header of nomad://assets/html-frame (bg/protocols/nomad.js); the
+// Map. Desktop serves it as the header of nomad://assets/html-frame (bg/protocols/nomad.ts); the
 // phone puts it first in the page (withPreviewCsp).
 export const HTML_PREVIEW_CSP = [
   "default-src 'none'",

@@ -112,7 +112,7 @@ or `nomad://` URL; for a page in a Drive it's the page's folder. A solo Vault th
 ### 1.4 Highlights (ADR-0020)
 
 Text the user marked on a web or hyper:// page, one set per user. Rules and helpers in
-`shared/highlights.mjs`; desktop reads and writes them in `app/bg/ui/highlights.js`.
+`shared/highlights.mjs`; desktop reads and writes them in `app/bg/ui/highlights.ts`.
 
 | Path | Payload (JSON, stored inline) |
 |------|--------------|
@@ -237,7 +237,7 @@ What the fan-out used to do: for each `rootDriveKey` in `/.vault/spaces/*`, appe
 > this desktop created or opened before keeps opening on the root store; such a drive can't be
 > granted to a joined desktop yet. The desktop asks for its key with a Writer grant (below): on its
 > own for each Space Root Drive it has open, and from **Edit on this device** in the site-info panel
-> for any other drive. `app/bg/hyper/drive-writers.js` grants, and revokes the keys of removed Devices.
+> for any other drive. `app/bg/hyper/drive-writers.ts` grants, and revokes the keys of removed Devices.
 >
 > **Proposed fix for the phone (ADR-0026):** a phone already opens a drive it didn't create in a
 > per-drive namespace with its own `local` core. It asks for that key with a Vault record

@@ -1,17 +1,44 @@
-// @ts-nocheck
-import { BrowserWindow } from 'electron';
+import { BrowserWindow, type Rectangle } from 'electron';
 import EventEmitter from 'events';
 import { debounce } from '../../lib/async';
 import { defaultPageState } from './default-state';
 
 const SNAPSHOT_PATH = 'shell-window-state.json';
-var lastRecordedPositioning = {};
+var lastRecordedPositioning: Partial<Rectangle> = {};
+
+// One window's saved state: its bounds, its tabs (`pages`, each a Tab.getSessionSnapshot()) and
+// groups, and whatever else windows.ts keeps on it.
+export interface WindowState extends Partial<Rectangle> {
+  pages?: any[];
+  groups?: any[];
+  isAlwaysOnTop?: boolean;
+  [key: string]: any;
+}
+
+export interface SessionSnapshot {
+  windows: WindowState[];
+  closedWindows: WindowState[];
+  backgroundTabs: any[];
+  cleanExit: boolean;
+}
+
+// The jetpack fs-jetpack directory windows.ts passes in (only write is used here).
+interface UserDataDir {
+  write(path: string, data: unknown, opts?: { atomic?: boolean }): void;
+}
+
+type WindowRef = number | { id: number };
 
 // exported api
 // =
 
 export default class SessionWatcher {
-  static get emptySnapshot() {
+  declare userDataDir: UserDataDir;
+  declare snapshot: SessionSnapshot;
+  declare recording: boolean;
+  declare watchers: Record<number, WindowWatcher>;
+
+  static get emptySnapshot(): SessionSnapshot {
     return {
       windows: [],
       // Tabs of recently-closed windows (most-recent first, capped), kept so a soft close never
@@ -26,7 +53,7 @@ export default class SessionWatcher {
     };
   }
 
-  constructor(userDataDir) {
+  constructor(userDataDir: UserDataDir) {
     this.userDataDir = userDataDir;
     this.snapshot = SessionWatcher.emptySnapshot;
     this.recording = true;
@@ -40,19 +67,19 @@ export default class SessionWatcher {
     this.recording = false;
   }
 
-  updateBackgroundTabs(tabs) {
+  updateBackgroundTabs(tabs: { getSessionSnapshot(): any }[]) {
     this.snapshot.backgroundTabs = tabs.map((tab) => tab.getSessionSnapshot());
     this.writeSnapshot();
   }
 
-  watchWindow(win, initialState) {
+  watchWindow(win: BrowserWindow, initialState: WindowState) {
     const winId = win.id;
     let state = initialState;
     this.snapshot.windows.push(state);
     let watcher = new WindowWatcher(win, initialState);
     this.watchers[winId] = watcher;
 
-    watcher.on('change', (nextState) => {
+    watcher.on('change', (nextState: WindowState) => {
       if (this.recording) {
         let { windows } = this.snapshot;
         let i = windows.indexOf(state);
@@ -84,34 +111,28 @@ export default class SessionWatcher {
     this.userDataDir.write(SNAPSHOT_PATH, this.snapshot, { atomic: true });
   }
 
-  getState(winId) {
-    if (winId && typeof winId === 'object') {
-      // window object
-      winId = winId.id;
-    }
+  getState(win: WindowRef): WindowState {
+    const winId = typeof win === 'object' && win ? win.id : (win as number);
     return this.watchers[winId].snapshot;
   }
 
-  updateState(winId, state) {
-    if (winId && typeof winId === 'object') {
-      // window object
-      winId = winId.id;
-    }
+  updateState(win: WindowRef, state: Partial<WindowState>) {
+    const winId = typeof win === 'object' && win ? win.id : (win as number);
     return this.watchers[winId].update(state);
   }
 
-  getBackgroundTabsState() {
+  getBackgroundTabsState(): any[] {
     return this.snapshot.backgroundTabs || [];
   }
 
-  popLastClosedWindow() {
+  popLastClosedWindow(): WindowState | undefined {
     const state = (this.snapshot.closedWindows || []).shift();
     if (state) this.writeSnapshot();
     return state;
   }
 }
 
-export function getLastRecordedPositioning() {
+export function getLastRecordedPositioning(): Partial<Rectangle> {
   return lastRecordedPositioning;
 }
 
@@ -119,7 +140,10 @@ export function getLastRecordedPositioning() {
 // =
 
 class WindowWatcher extends EventEmitter {
-  constructor(win, initialState) {
+  declare snapshot: WindowState;
+  declare winId: number;
+
+  constructor(win: BrowserWindow, initialState: WindowState) {
     super();
     this.handleClosed = this.handleClosed.bind(this);
     this.handlePagesUpdated = this.handlePagesUpdated.bind(this);
@@ -140,7 +164,7 @@ class WindowWatcher extends EventEmitter {
     return BrowserWindow.fromId(this.winId);
   }
 
-  update(state) {
+  update(state: Partial<WindowState>) {
     for (let k in state) {
       this.snapshot[k] = state[k];
     }
@@ -155,7 +179,7 @@ class WindowWatcher extends EventEmitter {
     this.emit('remove');
   }
 
-  handlePagesUpdated(payload) {
+  handlePagesUpdated(payload: any[] | { pages?: any[]; groups?: any[] } | null) {
     const pages = Array.isArray(payload) ? payload : payload?.pages || [];
     const groups = Array.isArray(payload) ? [] : payload?.groups || [];
     if (
@@ -174,7 +198,7 @@ class WindowWatcher extends EventEmitter {
     this.emit('change', this.snapshot);
   }
 
-  handleAlwaysOnTopChanged(e, isAlwaysOnTop) {
+  handleAlwaysOnTopChanged(e: Electron.Event, isAlwaysOnTop: boolean) {
     this.snapshot.isAlwaysOnTop = isAlwaysOnTop;
     this.emit('change', this.snapshot);
   }

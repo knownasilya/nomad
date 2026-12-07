@@ -11,7 +11,7 @@ pages per Space, on every Device, drawn on desktop as icon tiles like the phone'
 Arc's favorites).
 
 The rules are `shared/pins.mjs` (tests `tests/unit/pins.test.js`); desktop keeps them in
-`app/bg/ui/space-pins.js`, binds tabs in `app/bg/ui/tabs/manager.ts`, and draws them in
+`app/bg/ui/space-pins.ts`, binds tabs in `app/bg/ui/tabs/manager.ts`, and draws them in
 `app/fg/shell-window/sidebar.js` and `tabs.js`.
 
 ## Decision

@@ -160,7 +160,7 @@ pick is the grant, so `fs.ts` skips the private-drive guard for it), and is kept
 `<userData>/capabilities.json` until the user removes it in site-info (Permissions → Shared with this
 site, internal `nomad.sharedFiles`) or the page deletes it. Every capability is read-only:
 `fs-router.ts` swaps it for its target, `fs.ts` `_capCheck` checks the call and the path, `getInfo`
-hides the key, and Drafts are never read through one. The serve path (`bg/protocols/hyper.js`
+hides the key, and Drafts are never read through one. The serve path (`bg/protocols/hyper.ts`
 `serveCapFile`) serves a scoped or private one as plain sandboxed files only.
 
 ### Draft Mode (ADR-0012)
@@ -172,13 +172,13 @@ lives in `app/bg/hyper/drafts.js` (desktop) and `mobile/backend/lib/drafts.mjs` 
 (`bg/fs.js`) routes writes→stage / content-reads→merge when Draft Mode is on (or `{ draft:true }` is
 passed), and adds `beginDraft`/`endDraft`/`draftStatus`/`publishDraft`/`discardDraft`/`watchDraft`/
 `setDraftPreview`. Reads stay on the published view unless `{ draft:true }`; the serve path
-(`bg/protocols/hyper.js`) previews the merge **only** for the author's own tab (never for peers — the
+(`bg/protocols/hyper.ts`) previews the merge **only** for the author's own tab (never for peers — the
 Draft never replicates). The rendered-preview toggle is a **pen-nib icon in the location bar** (`fg/shell-window/navbar/location.js`,
 left of the peers/share button → `bg.views.toggleDraftPreview` → `bg/ui/tabs/manager.ts`), shown when
 the tab's Drive has a Draft (`pane.hasDraft`). It flips a **per-Drive** preview flag
 (`drafts.setPreview`/`isPreview`, keyed by hex Drive key — NOT webContentsId, which the stream-protocol
 request doesn't reliably carry) and reloads. Two things then merge while a Drive is previewed: the serve
-path (`bg/protocols/hyper.js`, `drafts.isPreview(driveKey)`) for directly-served files, AND **`nomad.fs`
+path (`bg/protocols/hyper.ts`, `drafts.isPreview(driveKey)`) for directly-served files, AND **`nomad.fs`
 reads at runtime** (`bg/fs.js` treats `drafts.isPreview(baseKey)` like `{draft:true}`) so a drive app
 rendered in the tab reads its own merged content. Because it's per-Drive, the editor/explorer pass an
 explicit `{ draft:false }` when their own Draft Mode is off so a preview flag can't leak into their
@@ -219,7 +219,7 @@ replication fails with `DECODING_ERROR`.
 amendment). The built-in **`nomad://reader`** (`app/userland/reader/`) subscribes via
 `walled.garden/follows` and aggregates posts across both drive backends. Feed recognition sets `ident.feed`
 (see above), surfaced as a "Subscribe in Reader" button in `userland/site-info/js/com/identity.js`. New
-internal apps register in `bg/protocols/nomad.js` (pass `{ fallbackToIndexHTML: true }` for SPA routing) and
+internal apps register in `bg/protocols/nomad.ts` (pass `{ fallbackToIndexHTML: true }` for SPA routing) and
 get a menu entry in `fg/shell-menus/browser.js`. See `docs/adr/0008` and `0009`.
 
 ### Reader and Notes data lives in the Vault (ADR-0017)
@@ -557,7 +557,7 @@ DHT-testnet mirror test).
 Right-click selected text on an http(s) or hyper:// page: Copy Link to Highlight, Highlight, or
 Highlight and Add Note. A Highlight is a Vault record (`/.vault/highlights/<page>/<id>.json`, rules in
 `shared/highlights.mjs`) that names its text with a text directive (`#:~:text=`), made and found with
-`text-fragments-polyfill`. `app/bg/ui/highlights.js` stores them, builds the menu items, and opens a
+`text-fragments-polyfill`. `app/bg/ui/highlights.ts` stores them, builds the menu items, and opens a
 Note in a new tab; `app/fg/webview-preload/highlights.js` draws them with the CSS Custom Highlight
 API plus a note button in a closed shadow root. bg reads the selection by calling
 `window.__nomadHighlights` in the preload's isolated world (Electron's world 999); keep anything that
@@ -576,7 +576,7 @@ gives every page an empty list. A Note is an ordinary Note; `?write` on
 A Mod is the user's own change to a site, like Arc's: a name, an on/off switch, preset styles
 (dark, sepia, …), CSS selectors to hide, custom CSS and custom JavaScript. Records are Vault
 records (`/.vault/mods/<id>.json`, rules and presets in `shared/mods.mjs`), kept in memory by
-`app/bg/ui/mods.js`. A Mod for `example.com` covers every host under it, on http(s) and
+`app/bg/ui/mods.ts`. A Mod for `example.com` covers every host under it, on http(s) and
 hyper://, never nomad:// or `hyper://private/`. `app/fg/webview-preload/mods.js` applies them:
 a **synchronous** `nomad-mods:page` IPC as the page starts (styles before first paint), CSS via
 `webFrame.insertCSS` swapped in place on `nomad-mods:changed`, scripts once per load in the main
@@ -621,7 +621,7 @@ nomad://history → Tabs From Other Devices (`nomad.vault.listDeviceTabs`). The 
 A Space's pinned pages are `/nomad/pins.json` in its Root Drive (its Space Library when shared), the
 file the phone's home shortcuts and the new tab page already use. Desktop draws them as icon tiles at
 the top of the sidebar (`fg/shell-window/sidebar.js`; closed pins also show in the top bar,
-`tabs.js`). `app/bg/ui/space-pins.js` keeps them per Space and watches the drive; a pinned tab is
+`tabs.js`). `app/bg/ui/space-pins.ts` keeps them per Space and watches the drive; a pinned tab is
 bound to its pin by `pinUrl`, and `reconcileSpacePins` in `bg/ui/tabs/manager.ts` unpins, binds and
 adopts tabs when the pins change. Rules: `shared/pins.mjs` (tests `tests/unit/pins.test.js`). Pin
 through `togglePinned` / `spacePins`, never by setting `tab.isPinned` alone, or the pin won't sync.
@@ -640,7 +640,7 @@ bookmark is in it (no folder records). Rules are `shared/bookmark-folders.mjs` (
 `folderView`, `moveFolderPlan`, `removeFolderPlan`, which moves a removed folder's contents up), with a
 byte-for-byte copy at `app-stdlib/js/bookmark-folders.js` for pages and a typed one at
 `mobile/lib/bookmarkFolders.ts`; `tests/unit/bookmark-folders.test.js` runs all three. Desktop bookmarks
-are per Space (`bg/filesystem/bookmarks.js` finds the caller's Space; `listIn`/`addIn`/`moveFolderIn`…
+are per Space (`bg/filesystem/bookmarks.ts` finds the caller's Space; `listIn`/`addIn`/`moveFolderIn`…
 for bg), in the Space's Root Drive like the phone's. My Library → Bookmarks browses, renames, moves (drag
 and drop) and removes folders; the phone's My Library browses them.
 
@@ -785,7 +785,7 @@ their own `<nomad-genui framed>` where the layout places HomeCards(). Each Space
 Vault (`/.vault/home/spaces/<space>/layout.json` and `cards/<id>.json`), or, for a shared Space, one
 for everyone in it in its Space Library (`/home/layout.json`, `/home/cards/`), which only its owners
 and editors change (ADR-0048 amendment). Go through `spaceLibrary.records(space, 'home' | 'homeCards')`
-(`bg/ui/home-layout.js` does), never straight to the Vault; the layout keeps the one it replaced.
+(`bg/ui/home-layout.ts` does), never straight to the Vault; the layout keeps the one it replaced.
 A Job with the `home` grant (`writes.home`) keeps one card of its own in its Space's home page with
 `setJobCard` (a Job-only capability; the card's `job: { id, title, at }`, `makeJobCard` and
 `withJobState` in `shared/home-layout.mjs`); removing the card takes the grant away, and losing the
@@ -795,7 +795,7 @@ A Space's own board can place `HomeList("Chores")` (a checklist Note ticked and 
 Set up a home gives a household `householdLayout()`. The AI's dashboard tools take an optional
 `space` (a Space's name) so the sidebar or another program over the loopback MCP can work on any
 Space's home page. Rules: `shared/home-layout.mjs`
-(tests `tests/unit/home-layout.test.js`); I/O: `app/bg/ui/home-layout.js`, which parses every
+(tests `tests/unit/home-layout.test.js`); I/O: `app/bg/ui/home-layout.ts`, which parses every
 program before keeping it. `nomad.vault.homeDashboard` returns `layout` and `cards` and takes
 `limits` (a layout's `HomeNotes(10)`).
 

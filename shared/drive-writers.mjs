@@ -11,7 +11,7 @@
 // `drive` is the Drive's key, `writerKey` the asking Device's writer key for that Drive (the `local`
 // core of the Drive's own namespace on that Device, ADR-0026 §1), `device` its Vault Device key and
 // `name` its name. The Device that adds the Writer sets `grantedBy` (its Device key) and
-// `grantedAt`. Pure: no imports. Used by app/bg/hyper/drive-writers.js (and the phone later).
+// `grantedAt`. Pure: no imports. Used by app/bg/hyper/drive-writers.ts (and the phone later).
 
 export const DRIVE_WRITERS_PREFIX = '/.vault/drive-writers/';
 export const GRANT_TYPE = 'nomad/drive-writer';

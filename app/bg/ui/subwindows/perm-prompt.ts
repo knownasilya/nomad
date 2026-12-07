@@ -1,4 +1,3 @@
-// @ts-nocheck
 /**
  * Perm Prompt
  *
@@ -12,6 +11,7 @@ import path from 'path';
 import { BrowserWindow, BrowserView } from 'electron';
 import * as rpc from 'pauls-electron-rpc';
 import * as tabManager from '../tabs/manager';
+import type { Tab } from '../tabs/manager';
 import permPromptRPCManifest from '../../rpc-manifests/perm-prompt';
 import { findWebContentsParentWindow } from '../../lib/electron';
 
@@ -19,14 +19,19 @@ import { findWebContentsParentWindow } from '../../lib/electron';
 // =
 
 const MARGIN_SIZE = 10;
-var views = {}; // map of {[tab.id] => BrowserView}
+interface Size {
+  width?: number;
+  height?: number;
+}
+
+var views: Record<string, BrowserView> = {}; // map of {[tab.id] => BrowserView}
 
 // exported api
 // =
 
-export function setup(parentWindow) {}
+export function setup(parentWindow: BrowserWindow) {}
 
-export function destroy(parentWindow) {
+export function destroy(parentWindow: BrowserWindow) {
   // destroy all under this window
   for (let tab of tabManager.getAll(parentWindow)) {
     if (tab.id in views) {
@@ -36,7 +41,7 @@ export function destroy(parentWindow) {
   }
 }
 
-export function reposition(parentWindow) {
+export function reposition(parentWindow: BrowserWindow) {
   // reposition all under this window
   for (let tab of tabManager.getAll(parentWindow)) {
     if (tab.id in views) {
@@ -45,7 +50,11 @@ export function reposition(parentWindow) {
   }
 }
 
-export async function create(parentWindow, tab, params) {
+export async function create(
+  parentWindow: BrowserWindow,
+  tab: Tab,
+  params: Record<string, any>
+): Promise<any> {
   // make sure a prompt window doesnt already exist
   if (tab.id in views) {
     return false; // abort
@@ -72,7 +81,7 @@ export async function create(parentWindow, tab, params) {
   view.webContents.focus();
 
   // run the prompt flow
-  var decision = false;
+  var decision: any = false;
   try {
     decision = await view.webContents.executeJavaScript(`runPrompt(${JSON.stringify(params)})`);
   } catch (e) {
@@ -86,11 +95,11 @@ export async function create(parentWindow, tab, params) {
   return decision;
 }
 
-export function get(tab) {
+export function get(tab: Tab) {
   return views[tab.id];
 }
 
-export function show(tab) {
+export function show(tab: Tab) {
   if (tab.id in views) {
     if (tab.browserWindow) {
       tab.browserWindow.addBrowserView(views[tab.id]);
@@ -98,7 +107,7 @@ export function show(tab) {
   }
 }
 
-export function hide(tab) {
+export function hide(tab: Tab) {
   if (tab.id in views) {
     if (tab.browserWindow) {
       tab.browserWindow.removeBrowserView(views[tab.id]);
@@ -106,7 +115,7 @@ export function hide(tab) {
   }
 }
 
-export function close(tab) {
+export function close(tab: Tab) {
   if (tab.id in views) {
     views[tab.id].webContents.destroy();
     delete views[tab.id];
@@ -133,7 +142,7 @@ rpc.exportAPI('background-process-perm-prompt', permPromptRPCManifest, {
 // internal methods
 // =
 
-function setBounds(view, parentWindow, { width, height } = {}) {
+function setBounds(view: BrowserView, parentWindow: BrowserWindow, { width, height }: Size = {}) {
   width = width || 300;
   height = height || 118;
   view.setBounds({

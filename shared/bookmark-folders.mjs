@@ -10,7 +10,7 @@
 // is nothing to keep for an empty one. Moving or renaming a folder rewrites the `folder` of every
 // bookmark in or under it; removing one moves its bookmarks up to its parent.
 //
-// Desktop's bg (app/bg/filesystem/bookmarks.js) and the Arc import (shared/arc-import.mjs) import
+// Desktop's bg (app/bg/filesystem/bookmarks.ts) and the Arc import (shared/arc-import.mjs) import
 // this file. My Library → Bookmarks uses app/userland/app-stdlib/js/bookmark-folders.js, a byte-for-
 // byte copy (nomad:// pages can't reach shared/), and the phone mobile/lib/bookmarkFolders.ts, a
 // typed copy. tests/unit/bookmark-folders.test.js checks the first copy is the same file and runs

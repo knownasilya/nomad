@@ -29,8 +29,7 @@ export const events = new EventEmitter();
 let cache = new Map(); // id -> record
 let watchedBase = null;
 let timer = null;
-/** @type {Promise<any>} */
-let writes = Promise.resolve(); // one write at a time, so quick picks don't overwrite each other
+let writes: Promise<unknown> = Promise.resolve(); // one write at a time, so quick picks don't overwrite each other
 
 export function setup() {
   refresh();
@@ -112,18 +111,18 @@ export function list() {
   return bst.sortMods([...cache.values()]).sort((a, b) => a.site.localeCompare(b.site));
 }
 
-export function get(id) {
+export function get(id: string) {
   return cache.get(id) || null;
 }
 
 // The page's Mods, on or off, oldest first.
-export function forUrl(url) {
+export function forUrl(url: string) {
   return bst.modsFor(url, [...cache.values()]);
 }
 
 // For the location bar: null on a page Mods can't change, else how many Mods the site has and
 // how many are on.
-export function stateFor(url) {
+export function stateFor(url: string) {
   if (!bst.pageHost(url)) return null;
   const all = forUrl(url);
   return { count: all.length, on: all.filter((b) => b.enabled).length };
@@ -135,8 +134,18 @@ function payloadFor(url) {
 
 // Save a Mod: a new one (no id, or an id not stored yet) or changes to one. Fields left out keep
 // their values. Writes go one at a time, each on the latest record.
-/** @param {{ id?: string, name?: string, site?: string, enabled?: boolean, presets?: string[], hide?: string[], css?: string, js?: string }} fields */
-export function save(fields) {
+export interface ModFields {
+  id?: string;
+  name?: string;
+  site?: string;
+  enabled?: boolean;
+  presets?: string[];
+  hide?: string[];
+  css?: string;
+  js?: string;
+}
+
+export function save(fields: ModFields) {
   const run = writes.then(async () => {
     const id = fields.id || bst.newModId();
     const prev = cache.get(id) || null;
@@ -150,7 +159,7 @@ export function save(fields) {
   return run;
 }
 
-export function remove(id) {
+export function remove(id: string) {
   const run = writes.then(async () => {
     await vault.delAppRecord(bst.modPath(id));
     if (cache.delete(id)) events.emit('changed');
@@ -181,7 +190,7 @@ async function addHidden(url, modId, selector) {
 // =
 
 // What the menu shows for the page in `wc`.
-export function menuState(wc) {
+export function menuState(wc: Electron.WebContents) {
   const url = wc?.getURL() || '';
   const site = bst.siteOf(url);
   if (!site) return { site: null, mods: [], presets: [] };
@@ -207,7 +216,7 @@ export function menuState(wc) {
 
 // Turn a Mod on or off. Its CSS comes and goes in place; a script can't be taken back from a
 // page, so turning off a Mod with JavaScript reloads the tab.
-export async function setEnabled(wc, id, enabled) {
+export async function setEnabled(wc: Electron.WebContents, id: string, enabled: boolean) {
   const b = cache.get(id);
   if (!b || !bst.matchesSite(b.site, wc.getURL())) return;
   await save({ id, enabled: !!enabled });
@@ -215,7 +224,7 @@ export async function setEnabled(wc, id, enabled) {
 }
 
 // A preset from the menu: off in every Mod on the site that has it, or on in the quick target.
-export async function togglePreset(wc, presetId) {
+export async function togglePreset(wc: Electron.WebContents, presetId: string) {
   const url = wc.getURL();
   if (!bst.presetById(presetId)) return;
   const having = forUrl(url).filter((b) => b.enabled && b.presets.includes(presetId));
@@ -230,7 +239,11 @@ export async function togglePreset(wc, presetId) {
 
 // Start picking elements to hide. `modId` is the Mod they go to (null: the page's first one
 // that is on, made when needed); `at` is a point to start from, the right-click's.
-export async function startPicking(wc, modId = null, at = null) {
+export async function startPicking(
+  wc: Electron.WebContents,
+  modId: string | null = null,
+  at: { x: number; y: number } | null = null
+) {
   if (!wc || wc.isDestroyed() || !bst.pageHost(wc.getURL())) return;
   const b = modId ? cache.get(modId) : null;
   wc.focus();
@@ -240,7 +253,14 @@ export async function startPicking(wc, modId = null, at = null) {
 
 // My Library → Mods, filtered to the site, with one Mod open when `id` is given, or a new
 // one for the site when `isNew`.
-export function openEditor(wc, { site = null, id = null, isNew = false } = {}) {
+export function openEditor(
+  wc: Electron.WebContents,
+  {
+    site = null,
+    id = null,
+    isNew = false,
+  }: { site?: string | null; id?: string | null; isNew?: boolean } = {}
+) {
   const win = tabManager.findContainingWindow(wc);
   if (!win) return;
   const q = new URLSearchParams();
@@ -248,14 +268,13 @@ export function openEditor(wc, { site = null, id = null, isNew = false } = {}) {
   if (id) q.set('id', id);
   if (isNew) q.set('new', '1');
   const tab = tabManager.findTab(wc);
-  /** @type {any} create() types its options from its defaults, which name every option */
   const opts = { setActive: true, adjacentActive: true, spaceId: tab?.spaceId };
   const query = q.toString();
   tabManager.create(win, `nomad://library/mods${query ? '?' + query : ''}`, opts);
 }
 
 // The page context menu: pick elements to hide, starting from the one right-clicked.
-export function menuItems(wc, props) {
+export function menuItems(wc: Electron.WebContents, props: Electron.ContextMenuParams) {
   if (!bst.pageHost(props.pageURL) || (props.frame && props.frame.parent)) return [];
   return [
     {
@@ -267,7 +286,7 @@ export function menuItems(wc, props) {
 
 // The tab context menu: a new Mod for the tab's site, and its Mods to turn on or off, any
 // number at once. Empty on a page Mods can't change.
-export function tabMenuItems(wc) {
+export function tabMenuItems(wc: Electron.WebContents) {
   const url = wc && !wc.isDestroyed() ? wc.getURL() : '';
   const site = bst.siteOf(url);
   if (!site) return [];

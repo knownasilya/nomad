@@ -291,7 +291,7 @@ export default {
 
   async removeDevice(deviceKey) {
     await vault.removeDevice(deviceKey);
-    // Take its writer keys off the Drives this Device writes (bg/hyper/drive-writers.js).
+    // Take its writer keys off the Drives this Device writes (bg/hyper/drive-writers.ts).
     driveWriters.sync().catch(() => {});
   },
 
@@ -774,7 +774,7 @@ export default {
     return names.remove(name, inSpace ? await callerSpace(this) : null);
   },
 
-  // Mods (bg/ui/mods.js): My Library → Mods.
+  // Mods (bg/ui/mods.ts): My Library → Mods.
   async listMods() {
     return {
       mods: mods.list(),

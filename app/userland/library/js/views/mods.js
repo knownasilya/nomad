@@ -7,7 +7,7 @@ import * as toast from 'nomad://app-stdlib/js/com/toast.js';
 import { setItemTitle } from '../lib/page-title.js';
 import modsCSS from '../../css/views/mods.css.js';
 
-// The user's Mods (bg/ui/mods.js, ADR-0023): their own changes to a site, like Arc's. Each has
+// The user's Mods (bg/ui/mods.ts, ADR-0023): their own changes to a site, like Arc's. Each has
 // a name, an on/off switch, preset styles, elements to hide, custom CSS and custom JavaScript. One
 // set per user in the Vault, so they sync to linked Devices. The magic-wand button in the location
 // bar switches a site's Mods and picks elements to hide; this is where they're written.

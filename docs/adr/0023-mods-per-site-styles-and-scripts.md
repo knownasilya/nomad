@@ -7,7 +7,7 @@ to a site and holds any of: **preset styles** (dark mode, sepia, grayscale, no a
 images), **elements to hide** (CSS selectors, picked with the element picker or typed), **custom CSS**, and
 **custom JavaScript**. Each has a name and an on/off switch the user flips from the tab. A site can
 have several ("Dark", "Distraction-free", "Auto-expand comments"). The rules are in
-`shared/mods.mjs`; the browser side is `app/bg/ui/mods.js`; the page side is
+`shared/mods.mjs`; the browser side is `app/bg/ui/mods.ts`; the page side is
 `app/fg/webview-preload/mods.js`.
 
 ## Decision
@@ -22,7 +22,7 @@ have several ("Dark", "Distraction-free", "Auto-expand comments"). The rules are
    (`example.com` covers `www.` and `docs.example.com`), over http, https and hyper://. Not nomad://
    pages, not `hyper://private/`, not frames. Arc matches by domain the same way; per-path Mods
    weren't worth the extra UI.
-3. **bg keeps them in memory; the preload applies them.** `bg/ui/mods.js` holds every Mod, as
+3. **bg keeps them in memory; the preload applies them.** `bg/ui/mods.ts` holds every Mod, as
    `names.js` does, refreshed on the Vault's updates. The preload asks for its page's
    `{ css, scripts }` with a **synchronous** IPC as the page starts, so styles are in before the
    first paint (a dark-mode Mod never flashes white). CSS goes in with `webFrame.insertCSS` and is

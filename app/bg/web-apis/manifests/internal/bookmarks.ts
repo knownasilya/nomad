@@ -1,5 +1,5 @@
 // The bookmarks of the caller's Space (a tab's own, or the window's active Space for the shell),
-// each { bookmarkUrl, href, title, folder, pinned }: app/bg/filesystem/bookmarks.js. Folders are
+// each { bookmarkUrl, href, title, folder, pinned }: app/bg/filesystem/bookmarks.ts. Folders are
 // paths ("Work/Docs", shared/bookmark-folders.mjs).
 export default {
   list: 'promise', // -> [bookmark]

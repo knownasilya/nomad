@@ -610,7 +610,7 @@ export class Pane extends EventEmitter {
     this.hide();
     this.stopLiveReloading();
     // destroy() is Electron's own but not in its typings (close() runs the page's unload).
-    (this.browserView.webContents as Electron.WebContents & { destroy(): void }).destroy();
+    this.browserView.webContents.destroy();
     this.emit('destroyed');
   }
 
@@ -857,7 +857,7 @@ export class Pane extends EventEmitter {
 
   async fetchIsBookmarked(noEmit = false) {
     var wasBookmarked = this.isBookmarked;
-    // The bookmarks of this tab's Space (filesystem/bookmarks.js).
+    // The bookmarks of this tab's Space (filesystem/bookmarks.ts).
     this.isBookmarked = !!(await bookmarks
       .getIn(this.tab?.spaceId || 1, this.url)
       .catch(() => null));

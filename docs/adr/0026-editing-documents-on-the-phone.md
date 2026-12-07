@@ -5,7 +5,7 @@ Three spikes (below) must pass before *Accepted*.
 
 *Partly built (2026-11-03).* §1 and §2 are built for other purposes: desktop opens a drive it didn't
 create in its own namespace and answers Writer grants (`shared/drive-writers.mjs`,
-`app/bg/hyper/drive-writers.js`, ADR-0029 step 2), and the phone asks for its key on Space Root
+`app/bg/hyper/drive-writers.ts`, ADR-0029 step 2), and the phone asks for its key on Space Root
 Drives and Space Libraries (the amendment under §2). Phases 1–4, the part that edits a Document on
 the phone (`nomad.fs.watch`, `nomad.peersockets`, **Edit on this phone**, the template picker), are
 not built, and none of the spikes has run.
@@ -94,7 +94,7 @@ That desktop change is out of scope here.
 
 *Amendment (ADR-0029 step 2):* desktop now does both. It opens a drive it has never opened in
 `autobase:<key>` (`_storeFor` in `autobases.js`), asks with these records from the site-info
-panel (**Edit on this device**), and grants them (`app/bg/hyper/drive-writers.js`). It asks for
+panel (**Edit on this device**), and grants them (`app/bg/hyper/drive-writers.ts`). It asks for
 each Space Root Drive on its own, since every Device of the user should write those. Its Vault sync
 also handles revoking: a record whose `device` is no longer listed is taken off any drive the
 syncing desktop writes, so it doesn't matter which app removed the Device. A drive this desktop

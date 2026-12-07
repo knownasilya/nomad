@@ -31,7 +31,7 @@ class BookmarkMenu extends LitElement {
   }
 
   async init(params) {
-    // The window's Space's bookmarks and folders (filesystem/bookmarks.js).
+    // The window's Space's bookmarks and folders (filesystem/bookmarks.ts).
     bg.bookmarks
       .folders()
       .then((list) => (this.folders = list || []))

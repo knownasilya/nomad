@@ -233,7 +233,7 @@ UI and the nomad.dev page say so in those words.
 ### 9. Where the user reads and writes
 
 - **Desktop:** a new internal app, `nomad://messages` (`app/userland/messages/`, registered in
-  `bg/protocols/nomad.js` with `fallbackToIndexHTML`, in the browser menu): Conversations on the left
+  `bg/protocols/nomad.ts` with `fallbackToIndexHTML`, in the browser menu): Conversations on the left
   grouped by Persona, Requests as a tab with a count, a plain text composer. It talks to a new
   internal API `nomad.inbox` (`internalOnly`, like `nomad.personas`). site-info on a Profile Drive
   gets **Message**, which opens a new Conversation from the tab's Persona. My Library → Personas gets

@@ -39,7 +39,7 @@ const router = createFsRouter({
   isRootUrl: filesystem.isRootUrl,
   getDriveConfig: filesystem.getDriveConfig,
   fromURLToKey: drives.fromURLToKey,
-  // Per-space `private` resolution, mirroring the protocol handler (bg/protocols/hyper.js).
+  // Per-space `private` resolution, mirroring the protocol handler (bg/protocols/hyper.ts).
   spaceRootKeyForSender: async (ctx) => {
     if (!ctx?.sender?.id) return null;
     const spaceId = filesystem.getSpaceIdForWebContents(ctx.sender.id);

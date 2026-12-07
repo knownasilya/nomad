@@ -15,7 +15,7 @@ super-peer that indexes **manifests only**, and a built-in `nomad://search` clie
 - UI — the "List this drive publicly for search" editor in `userland/site-info/js/com/identity.js`.
 - Crawler — `app/tools/crawler.mjs` (standalone) + `app/tools/crawler-index.mjs` (index core, tested
   by `tests/unit/crawler-index.test.js`).
-- Search client — `app/userland/search/` + registration/`SEARCH_CSP` in `bg/protocols/nomad.js`.
+- Search client — `app/userland/search/` + registration/`SEARCH_CSP` in `bg/protocols/nomad.ts`.
 
 ## Decision
 

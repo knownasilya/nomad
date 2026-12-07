@@ -957,7 +957,7 @@ function noPreview(a, f, why) {
   ])
 }
 
-// An HTML file in a frame with no origin (bg/protocols/nomad.js serves nomad://assets/html-frame
+// An HTML file in a frame with no origin (bg/protocols/nomad.ts serves nomad://assets/html-frame
 // with HTML_PREVIEW_CSP and `sandbox allow-scripts`). The frame says when it is ready, and gets the
 // page's text to write in; it says so again each time it loads (the viewer moves it on a render).
 const frames = new Map() // node -> stop listening

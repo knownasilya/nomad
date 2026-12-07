@@ -1,4 +1,3 @@
-// @ts-nocheck
 /**
  * Location Bar
  *
@@ -9,7 +8,7 @@
  */
 import path from 'path';
 import Events from 'events';
-import { BrowserWindow, BrowserView } from 'electron';
+import { BrowserWindow, BrowserView, type Rectangle, type WebContents } from 'electron';
 import * as rpc from 'pauls-electron-rpc';
 import locationBarRPCManifest from '../../rpc-manifests/location-bar';
 import * as tabManager from '../tabs/manager';
@@ -20,12 +19,19 @@ import * as settingsDb from '../../dbs/settings';
 
 const MARGIN_SIZE = 10;
 var events = new Events();
-var views = {}; // map of {[parentWindow.id] => BrowserView}
+interface LocationBarOpts {
+  bounds: Rectangle;
+  [key: string]: any;
+}
+// The location bar's dropdown view, where it was opened and whether it shows.
+type LocationBarView = BrowserView & { opts?: LocationBarOpts; isVisible?: boolean };
+
+var views: Record<number, LocationBarView> = {}; // map of {[parentWindow.id] => BrowserView}
 
 // exported api
 // =
 
-export function setup(parentWindow) {
+export function setup(parentWindow: BrowserWindow) {
   var id = parentWindow.id;
   var view = (views[id] = new BrowserView({
     webPreferences: {
@@ -47,22 +53,22 @@ export function setup(parentWindow) {
   });
 }
 
-export function destroy(parentWindow) {
+export function destroy(parentWindow: BrowserWindow) {
   if (get(parentWindow)) {
     get(parentWindow).webContents.destroy();
     delete views[parentWindow.id];
   }
 }
 
-export function get(parentWindow) {
+export function get(parentWindow: BrowserWindow): LocationBarView | undefined {
   return views[parentWindow.id];
 }
 
-export function reposition(parentWindow) {
+export function reposition(parentWindow: BrowserWindow) {
   // noop
 }
 
-export async function show(parentWindow, opts) {
+export async function show(parentWindow: BrowserWindow, opts: LocationBarOpts) {
   var view = get(parentWindow);
   if (view) {
     view.opts = opts;
@@ -84,7 +90,7 @@ export async function show(parentWindow, opts) {
   }
 }
 
-export function hide(parentWindow) {
+export function hide(parentWindow: BrowserWindow) {
   var view = get(parentWindow);
   if (view) {
     view.webContents.executeJavaScript(`invisibilityCloak(); undefined`);
@@ -98,7 +104,7 @@ export function hide(parentWindow) {
   }
 }
 
-export async function runCmd(parentWindow, cmd, opts) {
+export async function runCmd(parentWindow: BrowserWindow, cmd: string, opts?: LocationBarOpts) {
   var view = get(parentWindow);
   if (view) {
     if (!view.isVisible) {
@@ -155,7 +161,7 @@ rpc.exportAPI('background-process-location-bar', locationBarRPCManifest, {
 // internal methods
 // =
 
-function getParentWindow(sender) {
+function getParentWindow(sender: WebContents) {
   for (let win of BrowserWindow.getAllWindows()) {
     if (win.webContents === sender) return win;
     for (let view of win.getBrowserViews()) {

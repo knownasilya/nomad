@@ -1,4 +1,3 @@
-// @ts-nocheck
 /**
  * Shell Menus
  *
@@ -13,7 +12,7 @@
 
 import path from 'path';
 import Events from 'events';
-import { BrowserView } from 'electron';
+import { BrowserView, type BrowserWindow, type Rectangle } from 'electron';
 import * as rpc from 'pauls-electron-rpc';
 import { createShellWindow } from '../windows';
 import * as tabManager from '../tabs/manager';
@@ -35,15 +34,50 @@ const MARGIN_SIZE = 10;
 const PALETTE_WIDTH = 620;
 const PALETTE_HEIGHT = 460;
 const PALETTE_RECENT_VISITS = 300; // this Space's newest visits, filtered as you type
-const IS_RIGHT_ALIGNED = ['browser', 'bookmark', 'peers', 'share', 'site', 'donate', 'spaces', 'draft', 'mods', 'persona'];
+const IS_RIGHT_ALIGNED = [
+  'browser',
+  'bookmark',
+  'peers',
+  'share',
+  'site',
+  'donate',
+  'spaces',
+  'draft',
+  'mods',
+  'persona',
+];
 var events = new Events();
-var views = {}; // map of {[parentWindow.id] => BrowserView}
-var reopenGuards = {}; // map of {[parentWindow.id] => createReopenGuard()}
+interface Size {
+  width: number;
+  height: number;
+}
+interface MenuBounds {
+  top?: number;
+  left?: number;
+  right?: number;
+  [key: string]: any;
+}
+interface MenuOpts {
+  bounds?: MenuBounds;
+  params?: Record<string, any>;
+}
+// The menu window's view and the menu it shows.
+type MenuView = BrowserView & {
+  menuId?: string;
+  toggleKey?: string;
+  boundsOpt?: MenuBounds;
+  currentDimensions?: Size | null;
+  isVisible?: boolean;
+  stopOutsidePress?: (() => void) | null;
+};
+
+var views: Record<number, MenuView> = {}; // map of {[parentWindow.id] => BrowserView}
+var reopenGuards: Record<number, ReturnType<typeof createReopenGuard>> = {}; // map of {[parentWindow.id] => createReopenGuard()}
 
 // exported api
 // =
 
-export function setup(parentWindow) {
+export function setup(parentWindow: BrowserWindow) {
   var view = (views[parentWindow.id] = new BrowserView({
     webPreferences: {
       defaultEncoding: 'utf-8',
@@ -57,7 +91,7 @@ export function setup(parentWindow) {
   view.webContents.loadURL('nomad://shell-menus/');
 }
 
-export function destroy(parentWindow) {
+export function destroy(parentWindow: BrowserWindow) {
   if (get(parentWindow)) {
     get(parentWindow).stopOutsidePress?.();
     get(parentWindow).webContents.destroy();
@@ -65,14 +99,14 @@ export function destroy(parentWindow) {
   }
 }
 
-export function get(parentWindow) {
+export function get(parentWindow: BrowserWindow): MenuView | undefined {
   return views[parentWindow.id];
 }
 
-export function reposition(parentWindow) {
+export function reposition(parentWindow: BrowserWindow) {
   var view = get(parentWindow);
   if (view) {
-    const setBounds = (b) => {
+    const setBounds = (b: Rectangle) => {
       if (view.currentDimensions) {
         Object.assign(b, view.currentDimensions);
       } else {
@@ -84,7 +118,7 @@ export function reposition(parentWindow) {
     if (view.menuId === 'command-palette') {
       // Centered near the top of the window, over the page (fg/shell-menus/command-palette.js)
       const parentBounds = parentWindow.getContentBounds();
-      const b = { width: PALETTE_WIDTH, height: PALETTE_HEIGHT };
+      const b: Size = { width: PALETTE_WIDTH, height: PALETTE_HEIGHT };
       if (view.currentDimensions) Object.assign(b, view.currentDimensions);
       else adjustDimensions(b);
       b.width = Math.min(b.width, Math.max(320, parentBounds.width - 40));
@@ -193,7 +227,7 @@ export function reposition(parentWindow) {
   }
 }
 
-export async function toggle(parentWindow, menuId, opts) {
+export async function toggle(parentWindow: BrowserWindow, menuId: string, opts?: MenuOpts) {
   var view = get(parentWindow);
   if (view) {
     if (view.isVisible) {
@@ -207,7 +241,7 @@ export async function toggle(parentWindow, menuId, opts) {
   }
 }
 
-export async function update(parentWindow, opts) {
+export async function update(parentWindow: BrowserWindow, opts?: MenuOpts) {
   var view = get(parentWindow);
   if (view && view.isVisible) {
     view.boundsOpt = opts && opts.bounds ? opts.bounds : view.boundsOpt;
@@ -217,7 +251,7 @@ export async function update(parentWindow, opts) {
   }
 }
 
-export async function show(parentWindow, menuId, opts) {
+export async function show(parentWindow: BrowserWindow, menuId: string, opts?: MenuOpts) {
   var view = get(parentWindow);
   if (view) {
     view.menuId = menuId;
@@ -247,7 +281,7 @@ export async function show(parentWindow, menuId, opts) {
 
 // `byPress`: closed by a press outside it or by its blur, so a toggle of the same menu right after
 // is the click of that press (see popup-close.mjs).
-export function hide(parentWindow, { byPress = false } = {}) {
+export function hide(parentWindow: BrowserWindow, { byPress = false }: { byPress?: boolean } = {}) {
   var view = get(parentWindow);
   if (view) {
     view.stopOutsidePress?.();
@@ -351,7 +385,9 @@ rpc.exportAPI('background-process-shell-menus', shellMenusRPCManifest, {
       // no Vault yet
     }
     return {
-      space: space ? { id: space.id, name: space.name, color: space.color, icon: space.icon } : null,
+      space: space
+        ? { id: space.id, name: space.name, color: space.color, icon: space.icon }
+        : null,
       names: nameRecords.map((r) => ({ name: r.name, url: r.url, title: r.title || '' })),
       tabs,
       recent: (recent || []).map((v) => ({ url: v.url, title: v.title, ts: v.ts })),
@@ -382,7 +418,7 @@ rpc.exportAPI('background-process-shell-menus', shellMenusRPCManifest, {
 
   // Open an address from the palette: in a new tab in the current Space, or in this tab when it's
   // the new tab page or `here` is set (Shift+Enter).
-  async openFromPalette(url, opts = {}) {
+  async openFromPalette(url: string, opts: { here?: boolean } = {}) {
     var win = findWebContentsParentWindow(this.sender);
     hide(win);
     if (!win || !url || typeof url !== 'string') return;
@@ -399,17 +435,17 @@ rpc.exportAPI('background-process-shell-menus', shellMenusRPCManifest, {
 // internal methods
 // =
 
-function guard(parentWindow) {
+function guard(parentWindow: BrowserWindow) {
   return (reopenGuards[parentWindow.id] = reopenGuards[parentWindow.id] || createReopenGuard());
 }
 
 // One menu id opens from several buttons (the Persona menu: location bar, Spaces button, sidebar),
 // each with its own bounds, so the button is part of the key.
-function toggleKey(menuId, opts) {
+function toggleKey(menuId: string, opts?: MenuOpts) {
   return `${menuId}:${JSON.stringify(opts?.bounds || null)}`;
 }
 
-function adjustPosition(bounds, view, parentWindow) {
+function adjustPosition(bounds: Rectangle, view: MenuView, parentWindow: BrowserWindow) {
   if (view.boundsOpt?.left !== undefined) {
     // Explicit position provided (e.g. sidebar spaces button) — use as-is.
     return;
@@ -422,7 +458,7 @@ function adjustPosition(bounds, view, parentWindow) {
   }
 }
 
-function adjustDimensions(bounds) {
+function adjustDimensions(bounds: Size) {
   bounds.width = bounds.width + MARGIN_SIZE * 2;
   bounds.height = bounds.height + MARGIN_SIZE;
 }

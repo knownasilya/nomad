@@ -5,7 +5,7 @@
 The user can select text on a web or hyper:// page and **highlight** it, **copy a link** to it, or
 **leave a note** about it. The page shows its Highlights each time it loads; a Highlight with a Note
 gets a small note button at its end, which opens the Note in a new tab. The rules are in
-`shared/highlights.mjs`; the browser side is `app/bg/ui/highlights.js`; the page side is
+`shared/highlights.mjs`; the browser side is `app/bg/ui/highlights.ts`; the page side is
 `app/fg/webview-preload/highlights.js`.
 
 ## Decision

@@ -422,7 +422,7 @@ export async function registerSpace(space, rootDriveKey) {
 }
 
 // Publish one local Space to the Vault index, so the user's other Devices pick it up. Each of them
-// then asks to write the Space's Root Drive with its own key for it (bg/hyper/drive-writers.js,
+// then asks to write the Space's Root Drive with its own key for it (bg/hyper/drive-writers.ts,
 // ADR-0026 amendment), never with its Vault key (see _neverAddVaultKeys). An existing record gets
 // the Space's current name, icon and color. Does nothing without a writable Vault: an unpaired
 // Device keeps its Spaces local, and making a Space must not make a Vault. Returns true when it
@@ -477,7 +477,7 @@ export async function runPendingSpaceRootMove() {
 // A Space's Root Drive got a new key on this Device (setup recreates an unusable root drive).
 // Index the Space under the new key and leave the old record as a `movedTo` pointer, so paired
 // Devices repoint their copy of the Space instead of adding a second one. Writers of the old Root
-// Drive are not Writers of the new one: each Device asks for the new one (bg/hyper/drive-writers.js).
+// Drive are not Writers of the new one: each Device asks for the new one (bg/hyper/drive-writers.ts).
 export async function moveSpaceRoot(fromKey, toKey) {
   const sess = await getVault();
   if (!sess) return;
@@ -524,7 +524,7 @@ export async function moveSpaceRoot(fromKey, toKey) {
 // Set up a home, on a Vault with two or more other Devices. tests/unit/vault-key-writers.test.js.
 
 // Add a Device: make its key a Writer of the Vault, then record human-readable metadata. It asks
-// for each Root Drive on its own (bg/hyper/drive-writers.js), never with this key
+// for each Root Drive on its own (bg/hyper/drive-writers.ts), never with this key
 // (_neverAddVaultKeys). The Autobase oplog (addWriter) is the security boundary; the device record
 // is for naming/management.
 export async function addDevice(

@@ -15,15 +15,15 @@ export async function setup() {
   await write([]);
 }
 
-export async function getCurrent() {
+export async function getCurrent(): Promise<string[]> {
   return read();
 }
 
-export async function isPinned(url) {
+export async function isPinned(url: string): Promise<boolean> {
   return (await read()).includes(url);
 }
 
-export async function add(url) {
+export async function add(url: string) {
   var data = await read();
   if (!data.includes(url)) {
     data.push(url);
@@ -31,7 +31,7 @@ export async function add(url) {
   }
 }
 
-export async function remove(url) {
+export async function remove(url: string) {
   var data = await read();
   var index = data.indexOf(url);
   if (index === -1) return;
@@ -42,8 +42,8 @@ export async function remove(url) {
 // internal methods
 // =
 
-async function read() {
-  var data;
+async function read(): Promise<string[]> {
+  var data: unknown[];
   try {
     const buf = await autobases.readContent(filesystem.get(), '/nomad/pins.json');
     data = buf ? JSON.parse(b4a.toString(buf)) : [];
@@ -53,7 +53,7 @@ async function read() {
   return data.filter((b) => b && typeof b === 'string').map((v) => normalizeUrl(v));
 }
 
-async function write(data) {
+async function write(data: unknown[]) {
   data = data && Array.isArray(data) ? data : [];
   data = data.filter((b) => b && typeof b === 'string');
   await autobases.putInline(

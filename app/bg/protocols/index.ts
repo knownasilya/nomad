@@ -7,14 +7,14 @@ import * as hyperProtocol from './hyper';
 const logger = logLib.child({ category: 'browser', subcategory: 'protocols' });
 
 // Track which partitions have already been registered so we don't double-register
-const registered = new Set();
+const registered = new Set<string>();
 
 /**
  * Register nomad://, asset://, and hyper:// on a non-default session partition.
  * Safe to call multiple times for the same partition (idempotent).
- * @param {string} partition  e.g. 'persist:space-2'
+ * `partition` is e.g. 'persist:space-2'.
  */
-export function registerForPartition(partition) {
+export function registerForPartition(partition: string) {
   if (!partition || registered.has(partition)) return;
   const sess = session.fromPartition(partition);
   // Register each scheme independently so a failure in one doesn't prevent the

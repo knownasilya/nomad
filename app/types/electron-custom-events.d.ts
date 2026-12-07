@@ -7,6 +7,16 @@ declare namespace Electron {
     removeListener(event: `custom-${string}`, listener: (...args: any[]) => void): this;
   }
   interface BrowserWindow {
+    on(event: `custom-${string}`, listener: (...args: any[]) => void): this;
     once(event: `custom-${string}`, listener: (...args: any[]) => void): this;
+    removeListener(event: `custom-${string}`, listener: (...args: any[]) => void): this;
+  }
+}
+
+// WebContents.destroy() is in Electron (it tears down a view's page at once, unlike close(), which
+// runs beforeunload), but its typings leave it out. The views Nomad owns call it.
+declare namespace Electron {
+  interface WebContents {
+    destroy(): void;
   }
 }

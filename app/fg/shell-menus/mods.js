@@ -5,7 +5,7 @@ import commonCSS from './common.css';
 
 // Mods menu (ADR-0023), opened from the Mods item in the site menu (the location bar's arrow). Lists the site's
 // Mods with a switch each, quick preset styles, and the element picker. Acts on the ACTIVE tab's page
-// through bg.views (bg/ui/mods.js); edits happen in My Library → Mods.
+// through bg.views (bg/ui/mods.ts); edits happen in My Library → Mods.
 class ModsMenu extends LitElement {
   static get properties() {
     return {

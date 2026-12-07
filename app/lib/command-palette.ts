@@ -1,7 +1,7 @@
 // The Cmd/Ctrl+K command palette (fg/shell-menus/command-palette.js): one box that opens an
 // address, switches to an open tab, reopens a recent page, or opens one of Nomad's own pages.
 // Everything it lists is the current Space's: its tabs in this window and the history visited in it
-// (bg/ui/subwindows/shell-menus.js `getPalette` / `searchPaletteHistory`). No DOM here, so
+// (bg/ui/subwindows/shell-menus.ts `getPalette` / `searchPaletteHistory`). No DOM here, so
 // tests/unit/command-palette.test.js runs it as it is.
 //
 // Matching is the rule Notes and Reader use (app-stdlib/js/search-match.js): every word typed, in

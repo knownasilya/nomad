@@ -544,7 +544,7 @@ async function doImport(wc, url, filePaths) {
       });
     }
   } finally {
-    prompts.close((prompt as any).tab);
+    prompts.close(prompt.tab);
   }
 
   return { numImported };

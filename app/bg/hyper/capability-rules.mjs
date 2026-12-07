@@ -1,7 +1,7 @@
 // Rules for capability URLs (nomad.capabilities): `hyper://<token>.cap/…` stands in for a drive, or
 // for one file or folder in it, without naming the drive's key. Pure, no Electron, so it is
 // unit-tested (tests/unit/capability-rules.test.js). The in-memory store and the file on disk are
-// capabilities.js; nomad.fs (bg/web-apis/bg/fs.ts) and the serve path (bg/protocols/hyper.js) ask
+// capabilities.js; nomad.fs (bg/web-apis/bg/fs.ts) and the serve path (bg/protocols/hyper.ts) ask
 // these rules before they read through one.
 //
 // A target is { key, version?, path, picked? }:

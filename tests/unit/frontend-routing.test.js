@@ -1,7 +1,7 @@
 // Tests for shared/frontend-routing.mjs — the index.json `fallback` convention (ADR-0015).
 //
 // These two helpers are the shared contract between the desktop protocol handler
-// (bg/protocols/hyper.js, both the Hyperdrive and Autobase serve paths) and the mobile gateway
+// (bg/protocols/hyper.ts, both the Hyperdrive and Autobase serve paths) and the mobile gateway
 // (mobile/backend/lib/http-gateway.mjs + drive-manager.mjs):
 //   - manifestFallback: which manifest values enable fallback routing at all
 //   - isDocumentNavigation: which requests count as a page navigation (only those may fall back;

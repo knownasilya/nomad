@@ -1,7 +1,7 @@
 /*
 Highlights (webview preload, isolated world). ADR-0020.
 
-Draws the user's Highlights on the page. bg/ui/highlights.js keeps them in the Vault and answers
+Draws the user's Highlights on the page. bg/ui/highlights.ts keeps them in the Vault and answers
 'nomad-highlights:list' with this page's: [{ id, text, hasNote }], where `text` is a text directive
 (the part of a link after '#:~:text='). Each is found with the matcher Chromium's text fragments
 follow (text-fragments-polyfill) and marked with the CSS Custom Highlight API, so the page's DOM is

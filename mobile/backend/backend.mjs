@@ -1247,7 +1247,7 @@ async function handleAddVaultSpace ({ reqId, rootDriveKey, name, icon, color }) 
 // should write it. Desktop's pairing fan-out adds this phone's Vault key, but the phone opens a Root
 // Drive it didn't create in that drive's own namespace (ADR-0026 §1), whose key nobody added, so a
 // Space synced from desktop stayed read-only here. Ask the user's Devices for that key, as desktop
-// does for its own (askForSpaceRoots in app/bg/hyper/drive-writers.js); a computer that writes the
+// does for its own (askForSpaceRoots in app/bg/hyper/drive-writers.ts); a computer that writes the
 // drive adds it. `ns` set means this phone created the Space and already writes it.
 const ROOT_ASK_EVERY = 60000
 const ROOT_GRANT_WAIT = 6000 // under the UI's 12 s request timeout

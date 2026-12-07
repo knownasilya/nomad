@@ -155,7 +155,7 @@ export const setup = async function (opts: { userDataPath: string; homePath?: st
     // Other indexes nomad://search asks besides the built-in crawler: [{ id, name, url, enabled }].
     // Synced like crawler_enabled.
     search_sources: [],
-    // View > Hide Highlights: no page draws the user's Highlights (bg/ui/highlights.js).
+    // View > Hide Highlights: no page draws the user's Highlights (bg/ui/highlights.ts).
     highlights_hidden: 0,
     // Air Traffic Control: ordered list of { id, pattern, spaceId, enabled } rules that send a
     // new tab's URL to a specific Space instead of the window's active one (bg/ui/tabs/manager.ts).

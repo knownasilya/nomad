@@ -10,7 +10,7 @@
 // `site` is a host without "www." (example.com). A Mod applies to that host and every host under
 // it (www.example.com, docs.example.com), over http, https and hyper://.
 //
-// Pure: no imports. Used by app/bg/ui/mods.js, the webview preload, and the shell menu.
+// Pure: no imports. Used by app/bg/ui/mods.ts, the webview preload, and the shell menu.
 
 export const MODS_PREFIX = '/.vault/mods/';
 export const MOD_TYPE = 'nomad/mod';
