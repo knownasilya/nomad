@@ -359,6 +359,24 @@ event on the chat stream, the terminal runs the line where the user sees it, and
 wait for the user's yes, and which are refused is `webterm/js/lib/ai-run.js` (tests
 `tests/unit/webterm.test.js`); a command that changes the drive must stay in its ask list.
 
+### The Linux machine (ADR-0050, experimental)
+
+Off until `linux_machine` is on (Settings → Experimental, `settings/js/views/experimental.js`, internal
+`nomad.machines`). `app/bg/machines/` runs [unkernel](https://docs.unkernel.dev/) (a Linux kernel
+compiled to WebAssembly, with Alpine) in a utility process: `index.ts` is the host (boots on the first
+command, stops after 10 idle minutes), `machine-worker.ts` the process (bundled to
+`machine-worker.build.js`), `runtime.ts` the download, `drive-fs.ts` a drive's files for a mount, and
+`rules.ts` the pure rules (tests `tests/unit/machines.test.js`). The unkernel package carries a GPL-2.0
+kernel, so it is **downloaded when the user turns the setting on**, one pinned release checked against
+the hashes in `rules.ts` (`RUNTIME`, `DISTRO`), into `<userData>/machines/`; never add it to
+`package.json`. The only door is the drive terminal's `linux {line}` (`webterm/js/builtins/linux.js`):
+the whole line goes to the machine's shell (`WHOLE_LINE` in `lib/line.js`), with the terminal's drive
+mounted at `/drives/<key8>` for that run, through the asking page's own fs access. It never mounts
+`hyper://private/` or a capability, hides `/.data/nomad/`, and has no network unless
+`linux_machine_net` is on (then public addresses only, `netVerdict`). The terminal's AI may run
+`linux` only after the user's yes (it is in `CHANGE` in `lib/ai-run.js`); keep it out of the sidebar,
+Jobs and the phone until it has ADR-0037's per-host asks.
+
 ### Links to the user's things in AI answers
 
 When the user's AI makes or changes something, it links it in its answer (`Links:` in

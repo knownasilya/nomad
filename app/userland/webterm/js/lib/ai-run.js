@@ -26,7 +26,9 @@ export const LOOK = new Set([
   'help',
 ]);
 
-export const CHANGE = new Set(['write', 'touch', 'mkdir', 'mv', 'cp', 'rm', 'ln', 'meta', 'restore']);
+// `linux` runs a real program in the Linux machine (experimental), which can change the drive and,
+// when the user let it, reach the internet: it always waits for the user's yes.
+export const CHANGE = new Set(['write', 'touch', 'mkdir', 'mv', 'cp', 'rm', 'ln', 'meta', 'restore', 'linux']);
 
 // Flags that turn a looking command into one that opens something.
 const OPENS = { versions: /(^|\s)(-o|--open)(\s|=|$)/ };

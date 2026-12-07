@@ -9,6 +9,7 @@ import { formatBytes, formatWhen, globToRegExp, grepLines, grepPattern, isTextPa
 import { diffLines, hunks, stats, unified } from '../lib/diff.js';
 import * as termModule from './term.js';
 export { ai } from './ai.js';
+export { linux } from './linux.js';
 
 export const term = termModule;
 

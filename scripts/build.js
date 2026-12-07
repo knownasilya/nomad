@@ -40,6 +40,9 @@ function bundleApplication() {
     // same reason: search-execute.mjs imports repo-root shared/ modules (home-live, home-layout), and
     // an unbundled worker in a packaged build exits (1) on load (1.50.0 to 1.50.4).
     bundle(p(appDir, 'bg/ai/execute-worker.mjs'), p(appDir, 'bg/ai/execute-worker.build.js')),
+    // The Linux machine's process (bg/machines/index.ts forks it, ADR-0050). It imports the unkernel
+    // runtime from <userData> when it boots, so the bundle carries only our own code.
+    bundle(p(appDir, 'bg/machines/machine-worker.ts'), p(appDir, 'bg/machines/machine-worker.build.js')),
     bundle(p(fgDir, 'webview-preload/index.js'), p(fgDir, 'webview-preload/index.build.js'), {
       browserify: true,
     }),

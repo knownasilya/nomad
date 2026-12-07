@@ -49,6 +49,7 @@ import * as aiSkills from './bg/ai/skills';
 import * as pageControl from './bg/ui/page-control';
 import * as openTabs from './bg/ui/open-tabs';
 import * as remoteUpdate from './bg/remote-update';
+import * as machines from './bg/machines';
 import * as inbox from './bg/hyper/inbox';
 import { createQuitTeardown } from './bg/quit-teardown.mjs';
 import * as vouches from './bg/ui/vouches';
@@ -224,6 +225,7 @@ app.on('ready', async function () {
   openTabs.setup();
   // The user's phone can ask this computer to update and restart (Settings → Auto Updater).
   remoteUpdate.setup();
+  machines.init();
   // When the user last used this computer, told to their other Devices, so a notification shows
   // only on the one they're using (shared/device-activity.mjs).
   deviceActivity.setup();
