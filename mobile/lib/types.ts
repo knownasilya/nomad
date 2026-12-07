@@ -203,6 +203,62 @@ export const PAGE_BG_JS = `(function(){
   true;
 })();`
 
+// nomad.session (ADR-0031) for a page in a tab: a drive page (before NOMAD_SHIM, which puts it on
+// window.nomad) and a web page (WEB_NOMAD_SHIM). Each call posts { type: 'nomad-session' } and the app
+// answers through __nomadSessionResolve; the app works out the page's site from the tab, never from
+// what the page sends (lib/usePersonaLogin.ts). 'change' events come in through
+// __nomadSessionChange once the page listens. Errors carry desktop's names (UserDeniedError, TypeError).
+export const SESSION_SHIM = `(function(){
+  if (window.__nomadSession) return;
+  var pending = {}, seq = 0;
+  function call(method, opts){
+    return new Promise(function(resolve, reject){
+      var id = 's' + (++seq);
+      pending[id] = { resolve: resolve, reject: reject };
+      try {
+        window.ReactNativeWebView.postMessage(JSON.stringify({ type: 'nomad-session', payload: { id: id, method: method, opts: opts || {} } }));
+      } catch (e) { delete pending[id]; reject(e); }
+    });
+  }
+  window.__nomadSessionResolve = function(id, result){
+    var p = pending[id]; if (!p) return; delete pending[id];
+    if (result && result.ok) return p.resolve(result.value === undefined ? null : result.value);
+    var e = (result && result.name === 'TypeError') ? new TypeError(result.error) : new Error((result && result.error) || 'nomad.session error');
+    if (result && result.name && result.name !== 'TypeError') e.name = result.name;
+    p.reject(e);
+  };
+  var target = typeof EventTarget === 'function' ? new EventTarget() : null;
+  var listening = false;
+  window.__nomadSessionChange = function(session){
+    if (!target) return;
+    var ev = new Event('change');
+    ev.session = session || null;
+    target.dispatchEvent(ev);
+  };
+  window.__nomadSession = {
+    requestLogin: function(opts){ return call('requestLogin', opts && typeof opts === 'object' ? { perms: opts.perms, maxAge: opts.maxAge } : {}); },
+    getCurrent: function(){ return call('getCurrent'); },
+    revoke: function(){ return call('revoke').then(function(){}); },
+    addEventListener: function(type, fn, o){
+      if (!target) return;
+      target.addEventListener(type, fn, o);
+      if (type === 'change' && !listening) { listening = true; call('watch').catch(function(){}); }
+    },
+    removeEventListener: function(type, fn, o){ if (target) target.removeEventListener(type, fn, o); },
+    dispatchEvent: function(ev){ return target ? target.dispatchEvent(ev) : false; }
+  };
+  true;
+})();`
+
+// A web page (http/https) in a tab gets nomad.session, as on desktop, where every site can ask the
+// user to log in with a Persona. Nothing else of window.nomad: the drive APIs stay on drive pages.
+export const WEB_NOMAD_SHIM = SESSION_SHIM + `(function(){
+  if (!window.nomad && window.__nomadSession) {
+    window.nomad = { session: window.__nomadSession };
+  }
+  true;
+})();`
+
 // Injected into drive WebViews so in-page `nomad.fs.*` calls (used by app frontends like the blog
 // template) work on mobile. Exposes the SAME `nomad.fs` surface as desktop (ADR-0010) — the method
 // list is the canonical shared/fs-manifest.mjs — over a postMessage bridge to the Bare backend
@@ -395,15 +451,8 @@ export const NOMAD_SHIM = `(function(){
     markdown: {
       toHTML: function(md){ return rpcApi('markdown', 'toHTML', null, [md]); }
     },
-    // nomad.session (ADR-0031) isn't on the phone yet: no Session, and a login is declined the way
-    // a "no" is, so a page shows its logged-out state instead of breaking.
-    session: {
-      requestLogin: function(){ var e = new Error('Logging in with a Persona works on your computer for now'); e.name = 'UserDeniedError'; return Promise.reject(e); },
-      getCurrent: function(){ return Promise.resolve(null); },
-      revoke: function(){ return Promise.resolve(); },
-      addEventListener: function(){},
-      removeEventListener: function(){}
-    }
+    // nomad.session (ADR-0031): SESSION_SHIM, injected just before this.
+    session: window.__nomadSession
   };
   // schemas/markdown live on their own api names, so they use a small variant.
   function rpcApi(api, method, url, args){

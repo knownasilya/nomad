@@ -44,12 +44,14 @@ import type { HyperRender } from '../components/HyperView'
 import { useBackend, type SpaceJoin, type AiPromptRequest, type AiPromptAnswer, type DriveSearch } from '../lib/useBackend'
 import { aiPromptText } from '../lib/aiPrompts'
 import AiPromptSheet, { type AiPrompt } from '../components/AiPromptSheet'
+import PersonaLogin from '../components/PersonaLogin'
 import { useJobNotifications } from '../lib/useJobNotifications'
 import { useMessageNotifications } from '../lib/useMessageNotifications'
 import { useInviteJoins } from '../lib/useInviteJoins'
 import { useCalendarReminders } from '../lib/useCalendarReminders'
 import { useDeviceActivity } from '../lib/deviceActivity'
 import { usePersonaOnboarding } from '../lib/usePersonaOnboarding'
+import { usePersonaLogin } from '../lib/usePersonaLogin'
 import { syncHostingService } from '../lib/hostingService'
 import HostingSettings from '../components/HostingSettings'
 import { usePersistence, type SavedSite, type SavedDrive } from '../lib/usePersistence'
@@ -60,7 +62,7 @@ import { useNames, useNamesForUrl, mayBeName } from '../lib/useNames'
 import NameSheet from '../components/NameSheet'
 import { resolveAddress, isHyperUrl, shortKey, hyperKeyOf, type DriveType } from '../lib/hyperUrl'
 import { useTheme, radius, type Theme } from '../lib/theme'
-import { CONSOLE_SHIM, FAVICON_JS, THEME_COLOR_JS, PAGE_BG_JS, VIEW_SOURCE_JS, type ContentMsg, type StatusMsg, type ErrorMsg, type LogEntry } from '../lib/types'
+import { CONSOLE_SHIM, WEB_NOMAD_SHIM, FAVICON_JS, THEME_COLOR_JS, PAGE_BG_JS, VIEW_SOURCE_JS, type ContentMsg, type StatusMsg, type ErrorMsg, type LogEntry } from '../lib/types'
 import { publishTabs, setTabActions, type TabThumb } from '../lib/tabSwitcher'
 import { useShareOpenTabs, type DeviceTabsList, type SyncedSpace } from '../lib/openTabs'
 import { checkForUpdate, onUpdateState } from '../lib/updater'
@@ -539,6 +541,29 @@ export default function Browser () {
     ns: spacesApi.activeSpace.ns,
     onError: (message) => Alert.alert('Couldn’t save', message)
   })
+  // nomad.session for the pages in this Space's tabs (ADR-0031): the login sheet and the Sessions
+  // sites hold. The site is the tab's own address, never one the page sends.
+  const loginTabUrl = useCallback((tabId: string) => {
+    const tab = tabsRef.current.find((tb) => tb.id === tabId)
+    if (!tab || !tab.url) return null
+    // A drive by its hex key (the address may be typed in z32): a Session's origin names the key.
+    if (tab.kind === 'hyper') {
+      if (/^[0-9a-f]{64}$/.test(hyperKeyOf(tab.url))) return tab.url
+      return !tab.loading && tab.driveKey && /^[0-9a-f]{64}$/i.test(tab.driveKey) ? `hyper://${tab.driveKey.toLowerCase()}/` : null
+    }
+    return tab.kind === 'web' ? tab.url : null
+  }, [])
+  const injectInTab = useCallback((tabId: string, js: string) => { webviews.current[tabId]?.injectJavaScript(js) }, [])
+  const personaLogin = usePersonaLogin({
+    apps: backend.apps,
+    onVaultChange: backend.onVaultChange,
+    space: { rootDriveKey: spacesApi.activeSpace.rootDriveKey || null, name: spacesApi.activeSpace.name, color: spacesApi.activeSpace.color },
+    tabUrl: loginTabUrl,
+    activeId,
+    inject: injectInTab
+  })
+  const personaLoginRef = useRef(personaLogin)
+  personaLoginRef.current = personaLogin
   const favicons = useFavicons()
   const names = useNames(backend.apps, spacesApi.activeSpace.rootDriveKey || undefined)
   // The user's own name for the drive in the active tab: the address bar shows it in a green tag.
@@ -932,6 +957,8 @@ export default function Browser () {
         const tab = tabsRef.current.find((tb) => tb.id === tabId)
         if (tab && tab.kind !== 'home' && (tab.pageBg ?? null) !== color) patch(tab.id, { pageBg: color })
       }
+      // nomad.session from the page (SESSION_SHIM): getCurrent, revoke, 'change', and the login sheet.
+      else if (msg.type === 'nomad-session' && msg.payload && msg.payload.id) personaLoginRef.current.handle(tabId, msg.payload)
       else if (msg.type === 'nomad-rpc' && msg.payload && msg.payload.id) {
         const wv = webviews.current[tabId]
         backendRef.current.nomad(msg.payload).then((result) => {
@@ -2148,6 +2175,7 @@ export default function Browser () {
       onOpenLink={openAiLink}
     />
     <AiPromptSheet prompt={aiPrompt} onAnswer={answerAiPrompt} />
+    <PersonaLogin prompt={personaLogin.prompt} onAnswer={personaLogin.answer} onOpenPersonas={() => openScreen({ name: 'personas' })} />
     </>
   )
 }
@@ -2219,7 +2247,7 @@ function TabPane ({
       onShouldStartLoadWithRequest={onWebRequest}
       userAgent={tab.desktop ? DESKTOP_UA : BROWSER_UA}
       onMessage={(e) => onMessage(e.nativeEvent.data)}
-      injectedJavaScriptBeforeContentLoaded={CONSOLE_SHIM}
+      injectedJavaScriptBeforeContentLoaded={CONSOLE_SHIM + WEB_NOMAD_SHIM}
       injectedJavaScript={FEED_JS + FAVICON_JS + THEME_COLOR_JS + PAGE_BG_JS}
       onRenderProcessGone={onRendererGone}
       webviewDebuggingEnabled
