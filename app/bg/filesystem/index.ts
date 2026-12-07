@@ -38,11 +38,30 @@ const logger = logLib.get().child({ category: 'hyper', subcategory: 'filesystem'
  * @property {boolean} system
  */
 
+/** A drive in a Space's library (its Root Drive's `/drives.json`). */
+export interface DriveConfig {
+  key: string;
+  /** 'autobase' for an Autobase drive; a typeless entry is a Hyperdrive. */
+  type?: string;
+  tags?: string[];
+  forkOf?: { key?: string; label?: string };
+}
+
+export interface DriveIdent {
+  system: boolean;
+  internal: boolean;
+  profile: boolean;
+  feed: boolean;
+  person: boolean;
+  calendar: boolean;
+  listing?: { indexable: boolean; topics: string[]; keywords: string[] };
+}
+
 // globals
 var browsingProfile;
 var rootDrive;
-var drives = [];
-var spaceRootDrives = {}; // {[spaceId]: DriveSession}
+var drives: DriveConfig[] = [];
+var spaceRootDrives: Record<string, any> = {}; // {[spaceId]: DriveSession}
 var webContentsSpaceMap = new Map(); // {[webContentsId]: spaceId}
 
 // exported api
@@ -160,7 +179,9 @@ export async function setup() {
   // Paired Devices still follow the old key in the Vault. Point that record at the new one. This
   // runs in the background and must never fail setup.
   _moveDefaultSpaceRoot(staleRootUrl, browsingProfile.url)
-    .catch((e) => logger.warn('Could not move the default space in the vault', { error: e.toString() }))
+    .catch((e) =>
+      logger.warn('Could not move the default space in the vault', { error: e.toString() })
+    )
     .then(() => _recoverDriveList())
     .catch((e) => logger.warn('Could not recover the drive list', { error: e.toString() }));
 
@@ -211,7 +232,7 @@ export async function setup() {
   reconcileListedDrives().catch(() => {});
 }
 
-export function getDriveIdent(url) {
+export function getDriveIdent(url: string): DriveIdent {
   const system = isRootUrl(url);
   return { system, internal: system, profile: false, feed: false, person: false, calendar: false };
 }
@@ -294,8 +315,7 @@ export async function reconcileListedDrives() {
     const spaceIds = [1, ...spaces.map((s) => s.id).filter((id) => id !== 1)];
     const seen = new Set();
     for (const spaceId of spaceIds) {
-      const list =
-        spaceId === 1 ? listDrives() : await listDrivesForSpace(spaceId).catch(() => []);
+      const list = spaceId === 1 ? listDrives() : await listDrivesForSpace(spaceId).catch(() => []);
       for (const d of list) {
         if (!d.key || d.key === 'private' || seen.has(d.key)) continue;
         seen.add(d.key);
@@ -346,9 +366,12 @@ export async function getOrSetupSpaceDrive(space) {
   spaceRootDrives[space.id] = drive;
   // Now that the Space has a Root Drive, index it in the Vault so it shows up on the user's other
   // Devices. Does nothing on a Device that isn't paired.
-  vault
-    .publishSpace(updated)
-    .catch((e) => logger.warn('Could not publish space to the Vault', { spaceId: space.id, error: e.toString() }));
+  vault.publishSpace(updated).catch((e) =>
+    logger.warn('Could not publish space to the Vault', {
+      spaceId: space.id,
+      error: e.toString(),
+    })
+  );
   return drive;
 }
 
@@ -379,7 +402,7 @@ export function getSpaceIdForWebContents(wcId) {
   return webContentsSpaceMap.get(wcId);
 }
 
-var spaceDrivesMap = {};
+var spaceDrivesMap: Record<string, DriveConfig[]> = {};
 
 // The drive a Space keeps its Drive Registry (/drives.json) in: its Space Library when the Space is
 // shared (ADR-0029), else its Root Drive. `shared` is true for a Space Library, which is read even
@@ -397,7 +420,8 @@ async function _registryDrive(space) {
 spaceLibrary.events.on('changed', ({ space }) => {
   for (const s of spacesDb.getCachedAll() || []) {
     try {
-      if (s.root_drive_url && hyper.drives.fromURLToKey(s.root_drive_url) === space) delete spaceDrivesMap[s.id];
+      if (s.root_drive_url && hyper.drives.fromURLToKey(s.root_drive_url) === space)
+        delete spaceDrivesMap[s.id];
     } catch {}
   }
 });
@@ -405,16 +429,18 @@ spaceLibrary.events.on('changed', ({ space }) => {
 // What sharing the Space would move into its Space Library ("4 drives, 12 notes").
 export async function shareSpacePreview(spaceId) {
   const space = await spacesDb.get(spaceId);
-  if (!space || spaceId === 1) throw new Error('Your Personal Space can’t be shared. Share another Space');
+  if (!space || spaceId === 1)
+    throw new Error('Your Personal Space can’t be shared. Share another Space');
   const root = await getOrSetupSpaceDrive(space);
   return spaceLibrary.preview(await hyper.drives.fromURLToKey(space.root_drive_url, true), root);
 }
 
 // Share a Space (ADR-0029 §2). Not the Personal Space, which holds the user's own things.
 /** @param {number} spaceId @param {{ name?: string }} [opts] */
-export async function shareSpace(spaceId, { name } = {}) {
+export async function shareSpace(spaceId, { name }: { name?: string } = {}) {
   const space = await spacesDb.get(spaceId);
-  if (!space || spaceId === 1) throw new Error('Your Personal Space can’t be shared. Share another Space');
+  if (!space || spaceId === 1)
+    throw new Error('Your Personal Space can’t be shared. Share another Space');
   const root = await getOrSetupSpaceDrive(space);
   await vault.ensureVault();
   await vault.publishSpace(space);
@@ -427,7 +453,7 @@ export async function shareSpace(spaceId, { name } = {}) {
 // Join a shared Space with a code: ask, wait for an owner to approve, then make the Space here with
 // its own new Root Drive, pointed at the Space Library. Returns the new local Space.
 /** @param {string} code @param {{ name?: string }} [opts] */
-export async function joinSpace(code, { name } = {}) {
+export async function joinSpace(code, { name }: { name?: string } = {}) {
   await vault.ensureVault();
   const { library, memberId, index } = await spaceLibrary.join(code, { name });
   const existing = (await vault.listSpaces()).find((s) => s.library === library && !s.movedTo);
@@ -467,7 +493,11 @@ export async function deleteSpace(spaceId) {
   delete spaceDrivesMap[spaceId];
 }
 
-export async function configDriveForSpace(url, opts = {}, spaceId = 1) {
+export async function configDriveForSpace(
+  url,
+  opts: { tags?: string[]; forkOf?: DriveConfig['forkOf'] } = {},
+  spaceId = 1
+) {
   if (spaceId === 1) return configDrive(url, opts);
   const space = await spacesDb.get(spaceId);
   if (!space) return configDrive(url, opts);
@@ -491,7 +521,7 @@ export async function configDriveForSpace(url, opts = {}, spaceId = 1) {
     }
     const spaceDrives = spaceDrivesMap[spaceId];
     if (!spaceDrives.find((d) => d.key === key)) {
-      const driveCfg = { key };
+      const driveCfg: DriveConfig = { key };
       // Record the type for Autobase drives — a typeless entry is treated as a Hyperdrive
       // by fs routing and hosting, which decode-errors on an Autobase core.
       if (autobases.getCollaborativeDrive(key)) driveCfg.type = 'autobase';
@@ -516,7 +546,10 @@ export function listDrives({ includeSystem } = { includeSystem: false }) {
 }
 
 /** @param {number} spaceId @param {{ includeSystem?: boolean }} [opts] */
-export async function listDrivesForSpace(spaceId, { includeSystem } = {}) {
+export async function listDrivesForSpace(
+  spaceId,
+  { includeSystem }: { includeSystem?: boolean } = {}
+) {
   if (!spaceId || spaceId === 1) return listDrives({ includeSystem });
 
   // null sentinel = non-writable space drive; fall back to global list without re-checking
@@ -555,15 +588,20 @@ export function getDriveConfig(key) {
   return listDrives().find((d) => d.key === key);
 }
 
-/** @param {string} url @param {{ forkOf?: string, tags?: string[] }} [opts] */
-export async function configDrive(url, { forkOf, tags } = {}) {
+export async function configDrive(
+  url: string,
+  { forkOf, tags }: { forkOf?: DriveConfig['forkOf']; tags?: string[] } = {}
+) {
   // An Autobase drive must be registered with its type marker — opening it as a Hyperdrive
   // hangs, and a typeless registry entry makes fs routing + hosting treat it as a Hyperdrive
   // forever after (DECODING_ERROR spam, empty listings). The "Host This Hyperdrive" toggle
   // can be hit on any drive, so route here rather than trusting the caller.
   {
     const k = await hyper.drives.fromURLToKey(url, true);
-    if (autobases.getCollaborativeDrive(k) || drives.find((d) => d.key === k)?.type === 'autobase') {
+    if (
+      autobases.getCollaborativeDrive(k) ||
+      drives.find((d) => d.key === k)?.type === 'autobase'
+    ) {
       return configAutobaseDrive(url, { tags });
     }
   }
@@ -573,7 +611,7 @@ export async function configDrive(url, { forkOf, tags } = {}) {
     var driveCfg = drives.find((d) => d.key === key);
     if (!driveCfg) {
       let drive = await hyper.drives.getOrLoadDrive(url);
-      let indexMeta = {};
+      let indexMeta: { forkOf?: unknown } = {};
       try {
         const buf = await drive.drive.get('/index.json');
         if (buf) indexMeta = JSON.parse(b4a.toString(buf));
@@ -649,8 +687,7 @@ export async function noteAutobaseDrive(key) {
   }
 }
 
-/** @param {string} url @param {{ tags?: string[] }} [opts] */
-export async function configAutobaseDrive(url, { tags } = {}) {
+export async function configAutobaseDrive(url: string, { tags }: { tags?: string[] } = {}) {
   var release = await lock('filesystem:drives');
   try {
     var key = await hyper.drives.fromURLToKey(url, true);
@@ -797,7 +834,9 @@ async function _moveDefaultSpaceRoot(staleRootUrl, rootUrl) {
 async function _recoverDriveList() {
   if (drives.length) return;
   const rootKey = rootDrive.keyStr;
-  const fromKeys = (await vault.listSpaces()).filter((s) => s.movedTo === rootKey).map((s) => s.rootDriveKey);
+  const fromKeys = (await vault.listSpaces())
+    .filter((s) => s.movedTo === rootKey)
+    .map((s) => s.rootDriveKey);
   let list = [];
   for (const key of fromKeys) {
     list = await _readOldDriveList(key);
@@ -813,8 +852,12 @@ async function _recoverDriveList() {
     }
     const vaultKey = await vault.getVaultKey();
     if (vaultKey) skip.add(vaultKey);
-    const rows = await db.all(`SELECT key FROM archives_meta WHERE type = 'autobase' AND isOwner = 1`);
-    list = rows.filter((r) => r.key && !skip.has(r.key)).map((r) => ({ key: r.key, type: 'autobase' }));
+    const rows = await db.all(
+      `SELECT key FROM archives_meta WHERE type = 'autobase' AND isOwner = 1`
+    );
+    list = rows
+      .filter((r) => r.key && !skip.has(r.key))
+      .map((r) => ({ key: r.key, type: 'autobase' }));
     logger.info('Rebuilding drive list from local drive history', { count: list.length });
   }
   if (!list.length) return;
@@ -834,7 +877,9 @@ async function _recoverDriveList() {
 // limit: opening a key as the wrong type can hang.
 async function _readOldDriveList(key) {
   const withTimeout = (p) =>
-    Promise.race([p, new Promise((resolve) => setTimeout(() => resolve(null), 20000))]).catch(() => null);
+    Promise.race([p, new Promise((resolve) => setTimeout(() => resolve(null), 20000))]).catch(
+      () => null
+    );
   const parse = (buf) => {
     try {
       const list = JSON.parse(b4a.toString(buf)).drives;

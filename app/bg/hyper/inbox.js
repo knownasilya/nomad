@@ -3,7 +3,7 @@
 // The Persona Inbox on desktop (ADR-0036): direct messages to the user's Personas. The rules are
 // shared/inbox.mjs and the mailbox / outbox / checks are shared/inbox-engine.mjs, the same code the
 // phone runs. This module gives the engine what it needs here: the swarm's HyperDHT node, the Vault's
-// app records, the Personas (bg/ui/personas.js) and OS notifications.
+// app records, the Personas (bg/ui/personas.ts) and OS notifications.
 //
 // Who calls in: nomad.inbox (web-apis/bg/inbox.ts) for nomad://messages, My Library → Personas and
 // site-info. No page API reads or sends messages (§7.1), and the AI has no capability for them (§7.6).

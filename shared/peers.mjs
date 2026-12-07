@@ -3,7 +3,7 @@
 // it, so the user's Devices and the people in their shared Spaces sync through it while laptops
 // sleep and phones are in pockets. It never writes: it is no drive's Writer and not the Vault's.
 //
-// The rules here are shared by desktop (app/bg/hyper/vault.js addPeer, the Devices page), the phone
+// The rules here are shared by desktop (app/bg/hyper/vault.ts addPeer, the Devices page), the phone
 // (mobile/backend, the Devices screen) and the Peer itself (peer/holdings.mjs). Tests:
 // tests/unit/peers.test.js.
 //

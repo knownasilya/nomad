@@ -1,4 +1,3 @@
-// @ts-nocheck
 import path from 'path';
 import fs from 'fs';
 import { app, dialog, shell } from 'electron';
@@ -13,7 +12,9 @@ import { openOrFocusDownloadsPage, findTab, remove as removeTab } from './tabs/m
 
 // downloads list
 // - shared across all windows
-var downloads = [];
+// Electron's DownloadItems with our own fields (id, isHandled, downloadSpeed), and captures of
+// finished ones (capture()).
+var downloads: any[] = [];
 
 // used for rpc
 var downloadsEvents = new EventEmitter();
@@ -34,7 +35,14 @@ export const WEBAPI = {
   showInFolder,
 };
 
-export function registerListener(win, opts = {}) {
+interface ListenerOpts {
+  saveAs?: string;
+  suppressNewDownloadEvent?: boolean;
+  unregisterWhenDone?: boolean;
+  trusted?: boolean;
+}
+
+export function registerListener(win, opts: ListenerOpts = {}) {
   const listener = async (e, item, wc) => {
     // dont touch if already being handled
     // - if `opts.saveAs` is being used, there may be multiple active event handlers
@@ -88,7 +96,7 @@ export function registerListener(win, opts = {}) {
 
     item.on('done', (e, state) => {
       // inform users of error conditions
-      var overrides = false;
+      var overrides: any = false;
       if (state === 'interrupted') {
         // this can sometimes happen because the link is a data: URI
         // in that case, we can manually parse and save it
@@ -139,7 +147,7 @@ export function registerListener(win, opts = {}) {
   win.on('close', () => win.webContents.session.removeListener('will-download', listener));
 }
 
-export function download(win, wc, url, opts) {
+export function download(win, wc, url: string, opts?: ListenerOpts) {
   // register for onetime use of the download system
   opts = Object.assign({}, opts, { unregisterWhenDone: true, trusted: true });
   registerListener(win, opts);
@@ -190,7 +198,7 @@ function remove(id) {
 }
 
 function open(id) {
-  return new Promise((resolve, reject) => {
+  return new Promise<void>((resolve, reject) => {
     // find the download
     var download = downloads.find((d) => d.id == id);
     if (!download || download.state != 'completed') {
@@ -203,15 +211,16 @@ function open(id) {
         return reject();
       }
 
-      // open
-      shell.openItem(download.getSavePath());
-      resolve();
+      // open (shell.openItem left Electron in v9; openPath answers an error message or '')
+      shell
+        .openPath(download.getSavePath())
+        .then((error) => (error ? reject(new Error(error)) : resolve()));
     });
   });
 }
 
 function showInFolder(id) {
-  return new Promise((resolve, reject) => {
+  return new Promise<void>((resolve, reject) => {
     // find the download
     var download = downloads.find((d) => d.id == id);
     if (!download || download.state != 'completed') {
@@ -235,7 +244,7 @@ function showInFolder(id) {
 // =
 
 // reduce down to attributes
-function toJSON(item, overrides) {
+function toJSON(item, overrides?: any) {
   return {
     id: item.id,
     name: item.name,
@@ -249,7 +258,7 @@ function toJSON(item, overrides) {
 }
 
 // create a capture of the final state of an item
-function capture(item, overrides) {
+function capture(item, overrides?: any) {
   var savePath = item.getSavePath();
   var dlspeed = item.download;
   item = toJSON(item, overrides);

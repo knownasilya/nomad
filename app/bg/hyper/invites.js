@@ -3,7 +3,7 @@
 // Invite links on desktop (ADR-0040): making a Space's invite link, reading one a friend sent, and
 // taking one in from the OS (`nomad-invite:`) or a tab (an https://nomad.pages.dev/invite/ link).
 // The payload, its signature and the records are shared/invites.mjs; the Space side (the
-// blind-pairing invite, the Vault record, joins) is bg/hyper/space-library.js.
+// blind-pairing invite, the Vault record, joins) is bg/hyper/space-library.ts.
 //
 // Who calls in: nomad.vault (web-apis/bg/vault.ts) for My Library → Sharing; main.js for links
 // from the OS; ui/tabs/pane.ts for a tab that goes to an invite link. No page API makes, reads or

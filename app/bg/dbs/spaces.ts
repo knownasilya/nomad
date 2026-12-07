@@ -3,7 +3,7 @@ import * as db from './profile-data-db';
 import * as settingsDb from './settings';
 
 // Emits 'changed' after a Space is created, updated or removed, so the Vault can republish this
-// Device's Space list (hyper/vault.js publishOwnSpaces).
+// Device's Space list (hyper/vault.ts publishOwnSpaces).
 export const events = new EventEmitter();
 
 // types

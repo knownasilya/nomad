@@ -858,7 +858,7 @@ export class Tab extends EventEmitter {
 // =
 
 export async function setup() {
-  // A Space another Device added to the Vault (hyper/vault.js) appears in every window's Space list,
+  // A Space another Device added to the Vault (hyper/vault.ts) appears in every window's Space list,
   // and one it deleted (or left) goes, tabs and all.
   vault.events.on('spaces-synced', async (res) => {
     for (const { id } of res?.deleted || []) await dropSpace(id).catch(() => {});

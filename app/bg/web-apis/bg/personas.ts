@@ -1,5 +1,5 @@
 // nomad.personas (internal, nomad:// pages only): My Library → Personas and site-info's Session
-// section. The records and rules are in bg/ui/personas.js and shared/personas.mjs (ADR-0031).
+// section. The records and rules are in bg/ui/personas.ts and shared/personas.mjs (ADR-0031).
 
 import { EventEmitter } from 'events';
 import * as personas from '../../ui/personas';

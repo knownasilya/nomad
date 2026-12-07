@@ -1,4 +1,3 @@
-// @ts-nocheck
 import { app, Menu, clipboard, BrowserWindow, dialog } from 'electron';
 import path from 'path';
 import * as tabManager from './tabs/manager';
@@ -64,7 +63,7 @@ export default function registerContextMenu() {
       `);
 
       // helper to run a download prompt for media
-      const downloadPrompt = (field, ext) => async (item, win) => {
+      const downloadPrompt = (field: string, ext?: string) => async (item, win) => {
         var defaultPath = path.join(app.getPath('downloads'), path.basename(props[field]));
         if (ext && defaultPath.split('/').pop().indexOf('.') === -1) defaultPath += ext;
         var { filePath } = await dialog.showSaveDialog({
@@ -277,7 +276,9 @@ export default function registerContextMenu() {
       }
 
       // highlights (./highlights.js): asks the page what the click was on
-      const marks = isShell ? { items: [] } : await highlights.menuItems(webContents, props);
+      const marks: { copyLink?: any; items: any[] } = isShell
+        ? { items: [] }
+        : await highlights.menuItems(webContents, props);
 
       // clipboard
       if (props.isEditable) {
@@ -418,11 +419,10 @@ export default function registerContextMenu() {
   });
 }
 
-/**
- * @param {string} id
- * @param {{ tab?: any, webContents?: any }} opts
- */
-export function shouldShowMenuItem(id, { tab, webContents }) {
+export function shouldShowMenuItem(
+  id: string,
+  { tab, webContents }: { tab?: any; webContents?: any }
+) {
   switch (id) {
     case 'move-pane':
       return !!tab && tab.panes.length > 1;
@@ -431,11 +431,10 @@ export function shouldShowMenuItem(id, { tab, webContents }) {
   }
 }
 
-/**
- * @param {string} id
- * @param {{ tab?: any, webContents?: any, x?: number, y?: number }} opts
- */
-export function createMenuItem(id, { tab, webContents, x, y }) {
+export function createMenuItem(
+  id: string,
+  { tab, webContents, x, y }: { tab?: any; webContents?: any; x?: number; y?: number }
+) {
   switch (id) {
     case 'back':
       return {

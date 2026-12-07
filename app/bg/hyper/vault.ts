@@ -1,4 +1,3 @@
-// @ts-nocheck
 //
 // The Vault: a single user's identity-level Collaborative Drive (Autobase) that indexes
 // their Spaces (by Root Drive key) and trusted Devices (by writer key). It is the root of
@@ -103,7 +102,7 @@ export function hasVault() {
 
 // Returns the writable Vault session, creating + persisting it if this Device has none yet.
 // Idempotent: a second caller during creation reuses the persisted key.
-export async function ensureVault({ profileUrl } = {}) {
+export async function ensureVault({ profileUrl }: { profileUrl?: string } = {}) {
   const existing = await getVaultKey();
   if (existing) return autobases.getOrLoadCollaborativeDrive(existing, VAULT_OPEN);
   return createVault({ profileUrl });
@@ -193,7 +192,9 @@ function _watchCarry(sess) {
       .then((done) => {
         if (done && base) base.removeListener('update', tryCarry);
       })
-      .catch((e) => logger.warn('Could not copy data from the old vault yet', { error: e.toString() }));
+      .catch((e) =>
+        logger.warn('Could not copy data from the old vault yet', { error: e.toString() })
+      );
   if (base) base.on('update', tryCarry);
   tryCarry();
 }
@@ -222,7 +223,15 @@ async function _carry() {
   // A Space's Assets are files, not records: copied as they are, the new Vault's blob core holding
   // the bytes. One the new Vault has already stays.
   const have = new Set((await autobases.listRecords(to, SPACE_LIB_PREFIX)).map((r) => r.path));
-  copied += (await autobases.copyFiles(old, SPACE_LIB_PREFIX, to, SPACE_LIB_PREFIX, (p) => _isAssetPath(p) && !have.has(p))).length;
+  copied += (
+    await autobases.copyFiles(
+      old,
+      SPACE_LIB_PREFIX,
+      to,
+      SPACE_LIB_PREFIX,
+      (p) => _isAssetPath(p) && !have.has(p)
+    )
+  ).length;
   await settingsDb.set(CARRY_FROM_SETTING, '');
   autobases.unloadCollaborativeDrive(from);
   logger.info('Copied data from the old vault', { from, copied });
@@ -234,7 +243,9 @@ async function _carry() {
 async function _carryRecord(sess, path, value) {
   const have = await autobases.readJson(sess, path);
   if (have) {
-    const isNote = path.startsWith(NOTES_PREFIX) || (path.startsWith(SPACE_LIB_PREFIX) && path.includes('/notes/'));
+    const isNote =
+      path.startsWith(NOTES_PREFIX) ||
+      (path.startsWith(SPACE_LIB_PREFIX) && path.includes('/notes/'));
     if (isNote && value?.updatedAt > have.updatedAt) {
       await _putRecord(sess, path, value);
       return true;
@@ -251,7 +262,7 @@ async function _carryRecord(sess, path, value) {
   return true;
 }
 
-async function createVault({ profileUrl } = {}) {
+async function createVault({ profileUrl }: { profileUrl?: string } = {}) {
   const sess = await autobases.createCollaborativeDrive({
     type: 'nomad/vault',
     version: VAULT_VERSION,
@@ -368,7 +379,9 @@ export async function removeSpace(rootDriveKey) {
 async function _writableVault() {
   const sess = await ensureVault();
   if (!sess.writable) {
-    throw new Error('This device can’t write to your Vault yet. Keep your other device online until it syncs, then try again.');
+    throw new Error(
+      'This device can’t write to your Vault yet. Keep your other device online until it syncs, then try again.'
+    );
   }
   return sess;
 }
@@ -424,8 +437,18 @@ export async function publishSpace(space) {
   const existing = await _readRecord(sess, path);
   if (existing?.movedTo || isDeletedSpace(existing)) return false;
   if (existing) {
-    if (existing.name === space.name && existing.icon === space.icon && existing.color === space.color) return false;
-    await _putRecord(sess, path, { ...existing, name: space.name, icon: space.icon, color: space.color });
+    if (
+      existing.name === space.name &&
+      existing.icon === space.icon &&
+      existing.color === space.color
+    )
+      return false;
+    await _putRecord(sess, path, {
+      ...existing,
+      name: space.name,
+      icon: space.icon,
+      color: space.color,
+    });
     logger.info('Updated space in vault', { spaceId: space.id, rootDriveKey });
     return true;
   }
@@ -460,11 +483,19 @@ export async function moveSpaceRoot(fromKey, toKey) {
   if (!sess) return;
   const old = await _readRecord(sess, `${SPACES_PREFIX}${fromKey}.json`);
   if (!old || old.movedTo) {
-    logger.info('No space root to move in vault', { fromKey, toKey, found: !!old, movedTo: old?.movedTo });
+    logger.info('No space root to move in vault', {
+      fromKey,
+      toKey,
+      found: !!old,
+      movedTo: old?.movedTo,
+    });
     return;
   }
   await _putRecord(sess, `${SPACES_PREFIX}${toKey}.json`, { ...old, rootDriveKey: toKey });
-  await _putRecord(sess, `${SPACES_PREFIX}${fromKey}.json`, { rootDriveKey: fromKey, movedTo: toKey });
+  await _putRecord(sess, `${SPACES_PREFIX}${fromKey}.json`, {
+    rootDriveKey: fromKey,
+    movedTo: toKey,
+  });
   // The Space's Reader subscriptions (ADR-0017), its own Notes and Names (ADR-0029) and its home
   // page (ADR-0048) are keyed by its Root Drive key: move them too.
   for (const prefix of [READER_PREFIX, SPACE_LIB_PREFIX, HOME_SPACES_PREFIX]) {
@@ -475,7 +506,12 @@ export async function moveSpaceRoot(fromKey, toKey) {
     }
   }
   // Its Assets are files (shared/assets.mjs): they move as they are.
-  await autobases.copyFiles(sess, `${SPACE_LIB_PREFIX}${fromKey}/assets/`, sess, `${SPACE_LIB_PREFIX}${toKey}/assets/`);
+  await autobases.copyFiles(
+    sess,
+    `${SPACE_LIB_PREFIX}${fromKey}/assets/`,
+    sess,
+    `${SPACE_LIB_PREFIX}${toKey}/assets/`
+  );
   logger.info('Moved space root in vault', { fromKey, toKey });
 }
 
@@ -491,7 +527,10 @@ export async function moveSpaceRoot(fromKey, toKey) {
 // for each Root Drive on its own (bg/hyper/drive-writers.js), never with this key
 // (_neverAddVaultKeys). The Autobase oplog (addWriter) is the security boundary; the device record
 // is for naming/management.
-export async function addDevice(deviceKey, { name, platform } = {}) {
+export async function addDevice(
+  deviceKey: string,
+  { name, platform }: { name?: string; platform?: string } = {}
+) {
   const sess = await ensureVault();
   logger.info('addDevice: appending addWriter', { deviceKey });
   await sess.base.append({ addWriter: deviceKey });
@@ -513,7 +552,10 @@ export async function addDevice(deviceKey, { name, platform } = {}) {
 // Idempotent and cheap: a module flag + an existence check short-circuit once the record is written,
 // and it never re-adds a writer (the owner already is one). Safe to call on every status poll.
 let _ownDeviceRegistered = false;
-export async function registerOwnDevice({ name, platform } = {}) {
+export async function registerOwnDevice({
+  name,
+  platform,
+}: { name?: string; platform?: string } = {}) {
   if (_ownDeviceRegistered) return;
   const sess = await getVault();
   if (!sess) return;
@@ -586,7 +628,9 @@ export function watchOwnSpaces() {
   spacesDb.events.on('changed', () => {
     clearTimeout(_publishTimer);
     _publishTimer = setTimeout(() => {
-      publishOwnSpaces().catch((e) => logger.warn('publishOwnSpaces failed', { error: e.toString() }));
+      publishOwnSpaces().catch((e) =>
+        logger.warn('publishOwnSpaces failed', { error: e.toString() })
+      );
     }, 1000);
   });
 }
@@ -636,25 +680,34 @@ export async function listPeers() {
   return (await _readPrefix(sess, peerRules.PEERS_PREFIX)).filter(peerRules.isPeer);
 }
 
-export async function addPeer(peerKey, { name } = {}) {
+export async function addPeer(peerKey: string, { name }: { name?: string } = {}) {
   const sess = await ensureVault();
   const path = peerRules.peerPath(peerKey);
   const prev = await _readRecord(sess, path);
   const own = sess.base?.local?.key ? b4a.toString(sess.base.local.key, 'hex') : null;
-  const rec = peerRules.makePeer({ key: peerKey, name, kind: 'own', addedBy: own }, peerRules.isPeer(prev) ? prev : null);
+  const rec = peerRules.makePeer(
+    { key: peerKey, name, kind: 'own', addedBy: own },
+    peerRules.isPeer(prev) ? prev : null
+  );
   await _putRecord(sess, path, rec);
   logger.info('Added always-on Peer to vault', { peerKey });
   return rec;
 }
 
 // Change a Peer's name or what it holds ({ name?, hold? }).
-export async function updatePeer(peerKey, { name, hold } = {}) {
+export async function updatePeer(
+  peerKey: string,
+  { name, hold }: { name?: string; hold?: any } = {}
+) {
   const sess = await getVault();
   if (!sess) throw new Error('No vault on this device');
   const path = peerRules.peerPath(peerKey);
   const prev = await _readRecord(sess, path);
   if (!peerRules.isPeer(prev)) throw new Error('That Peer was removed');
-  const rec = peerRules.makePeer({ key: peerKey, name: name ?? prev.name, hold: hold ?? prev.hold }, prev);
+  const rec = peerRules.makePeer(
+    { key: peerKey, name: name ?? prev.name, hold: hold ?? prev.hold },
+    prev
+  );
   await _putRecord(sess, path, rec);
   return rec;
 }
@@ -717,7 +770,9 @@ export async function syncSpacesFromVault() {
   // A moved Root Drive: repoint the local copy of the Space so it doesn't turn into a second one.
   for (const vs of vaultSpaces) {
     if (!vs.movedTo || !haveKeys.has(vs.rootDriveKey) || haveKeys.has(vs.movedTo)) continue;
-    const space = local.find((s) => s.root_drive_url && drives.fromURLToKey(s.root_drive_url) === vs.rootDriveKey);
+    const space = local.find(
+      (s) => s.root_drive_url && drives.fromURLToKey(s.root_drive_url) === vs.rootDriveKey
+    );
     if (!space) continue;
     await spacesDb.update(space.id, { rootDriveUrl: `hyper://${vs.movedTo}/` });
     haveKeys.delete(vs.rootDriveKey);
@@ -784,7 +839,11 @@ export async function getSyncStatus() {
   }
   for (const vs of vaultSpaces) {
     if (!vs.rootDriveKey) continue;
-    const row = byKey.get(vs.rootDriveKey) || { name: vs.name, rootDriveKey: vs.rootDriveKey, here: false };
+    const row = byKey.get(vs.rootDriveKey) || {
+      name: vs.name,
+      rootDriveKey: vs.rootDriveKey,
+      here: false,
+    };
     row.inVault = true;
     if (vs.movedTo) row.movedTo = vs.movedTo;
     byKey.set(vs.rootDriveKey, row);
@@ -842,7 +901,10 @@ async function _driveStatus(sess) {
 // A Space's Assets in the Vault (`/.vault/space-lib/<space>/assets/…`, shared/assets.mjs): files,
 // which the record copies above would misread.
 function _isAssetPath(path) {
-  return path.startsWith(SPACE_LIB_PREFIX) && path.slice(SPACE_LIB_PREFIX.length).split('/')[1] === 'assets';
+  return (
+    path.startsWith(SPACE_LIB_PREFIX) &&
+    path.slice(SPACE_LIB_PREFIX.length).split('/')[1] === 'assets'
+  );
 }
 
 async function _putRecord(sess, path, obj) {

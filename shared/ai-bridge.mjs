@@ -1,7 +1,7 @@
 // nomad/shared/ai-bridge.mjs
 //
 // The canonical wire protocol for the AI Bridge (ADR-0013), shared byte-for-byte by BOTH
-// runtimes: the desktop app (app/bg/hyper/ai-bridge.js) and the mobile backend
+// runtimes: the desktop app (app/bg/hyper/ai-bridge.ts) and the mobile backend
 // (mobile/backend/lib/ai-bridge.mjs). Like fs-core.mjs this module has NO bare imports —
 // the app and mobile keep separate node_modules and run on two engines, so each side imports
 // this by relative path and injects its own already-resolved deps (`b4a`, and a

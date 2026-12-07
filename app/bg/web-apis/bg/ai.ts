@@ -515,7 +515,7 @@ function makeRemoteSender(driveUrl) {
   return { getURL: () => url, getURLOrigin: () => url };
 }
 
-// The AI Bridge (app/bg/hyper/ai-bridge.js) drives a remote turn by calling this directly with
+// The AI Bridge (app/bg/hyper/ai-bridge.ts) drives a remote turn by calling this directly with
 // a synthetic `sender` (whose getURL() returns the Client's driveUrl) and an `opts` carrying a
 // `signal` (fired by a CANCEL frame / channel close) and a `requestPermission` override (which
 // relays the modifyDrive consent prompt back to the Client). Events land on `emitter`

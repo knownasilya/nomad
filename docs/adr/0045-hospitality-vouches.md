@@ -226,7 +226,7 @@ on a Profile Drive's info sheet.
   desktop, phone and third parties agree on the bytes.
 - `app/lib/schemas/walled.garden/vouch.ts`, `vouch-index.ts` and `vouches.ts`, through the usual
   checklist (`index.ts`, regenerated editor types, `walled-garden-schemas.md` on nomad.dev).
-- `app/bg/ui/personas.js`: giving, the hash list, the guard check, renewal; `nomad.personas` gains
+- `app/bg/ui/personas.ts`: giving, the hash list, the guard check, renewal; `nomad.personas` gains
   `listVouches`, `giveVouch`, `renewVouch`, `withdrawVouch`, `acceptVouch`, `declineVouch`,
   `setVouchShown`.
 - `bg/web-apis/bg/session.ts` and `app/fg/modals/persona-login.js`: the `vouches` permission and its

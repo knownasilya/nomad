@@ -1,7 +1,7 @@
 //
 // Internal web API: nomad.vault — backs the Devices settings subpage. Available only to nomad://
-// pages (internalOnly). Delegates to hyper/vault.js (the Vault primitive) and
-// hyper/device-pairing.js (the blind-pairing handshake). See docs/multi-device-protocol.md.
+// pages (internalOnly). Delegates to hyper/vault.ts (the Vault primitive) and
+// hyper/device-pairing.ts (the blind-pairing handshake). See docs/multi-device-protocol.md.
 
 import os from 'os';
 import { app } from 'electron';
@@ -207,7 +207,7 @@ export default {
     return {
       hasVault: !!sess,
       // A solo Vault (no other Device joined it) can be left to join another Vault; its notes and
-      // subscriptions come along (hyper/vault.js adoptVault).
+      // subscriptions come along (hyper/vault.ts adoptVault).
       canJoin: await vault.isSolo(sess),
       thisDevice: await getThisDeviceInfo(),
       deviceCount: devices.length,
@@ -379,7 +379,7 @@ export default {
     return driveWriters.request(driveKeyOf(url), { note: typeof opts?.note === 'string' ? opts.note : '' });
   },
 
-  // Shared Spaces (bg/hyper/space-library.js, ADR-0029). Each acts on the caller's Space.
+  // Shared Spaces (bg/hyper/space-library.ts, ADR-0029). Each acts on the caller's Space.
   async getSpaceShare() {
     const spaceId = spaceIdOf(this);
     const space = await spacesDb.get(spaceId);
@@ -724,7 +724,7 @@ export default {
     return watcher;
   },
 
-  // Live editing of an open Note (bg/notes/live-notes.js, ADR-0041). `conn` is the page's own id
+  // Live editing of an open Note (bg/notes/live-notes.ts, ADR-0041). `conn` is the page's own id
   // for this connection. The stream's 'message' events are y-protocols messages ({ data: base64 })
   // and 'status' the session's; liveNoteSend sends the page's. Closing the stream leaves the Note.
   openLiveNote(id, conn) {

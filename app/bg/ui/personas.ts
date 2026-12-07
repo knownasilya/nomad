@@ -1,4 +1,3 @@
-// @ts-nocheck
 //
 // Personas and Sessions (ADR-0031). A Persona is one of the user's identities: a private label that
 // points at a Profile Drive (`walled.garden/person`). A Session is the login a site holds after the
@@ -43,11 +42,11 @@ const MAX_THUMB = 2 * 1024 * 1024;
 // another Device, and when a Profile Drive's check finishes.
 export const events = new EventEmitter();
 
-let personas = new Map(); // id -> record
+let personas = new Map<string, any>(); // id -> record
 let defaultId = null;
-let overrides = new Map(); // Space key -> Persona id
-let sessions = new Map(); // path -> record
-let profiles = new Map(); // Persona id -> { title, description, thumb, writable, state, reason, foreign? }
+let overrides = new Map<string, string>(); // Space key -> Persona id
+let sessions = new Map<string, any>(); // path -> record
+let profiles = new Map<string, any>(); // Persona id -> { title, description, thumb, writable, state, reason, foreign? }
 let hasVault = false;
 let vaultReady = false;
 let deviceKeys = [];
@@ -59,7 +58,7 @@ let watchedBase = null;
 let timer = null;
 let lastStamp = '';
 /** @type {Promise<any>} */
-let writes = Promise.resolve();
+let writes: Promise<unknown> = Promise.resolve();
 
 // Read the Vault now if setup() hasn't yet: the onboarding window (userland/setup) runs before it.
 export async function ensureLoaded() {
@@ -110,14 +109,14 @@ export async function refresh() {
 }
 
 function apply(recs, def, spaces, sessRecs, devices, asks = []) {
-  const nextPersonas = new Map(recs.filter(P.isPersona).map((r) => [r.id, r]));
+  const nextPersonas = new Map<string, any>(recs.filter(P.isPersona).map((r) => [r.id, r]));
   const nextDefault = def && def.type === P.DEFAULT_TYPE ? def.personaId || null : null;
-  const nextOverrides = new Map(
+  const nextOverrides = new Map<string, string>(
     spaces
       .filter((s) => s && s.rootDriveKey && !s.movedTo && s.persona)
       .map((s) => [s.rootDriveKey, s.persona])
   );
-  const nextSessions = new Map(
+  const nextSessions = new Map<string, any>(
     sessRecs
       .filter(P.isSession)
       .map((r) => [P.sessionPath(r.space, r.personaId, hashOrigin(r.origin)), r])
@@ -128,7 +127,14 @@ function apply(recs, def, spaces, sessRecs, devices, asks = []) {
     [...nextPersonas.values()].map((p) => [p.id, p.updatedAt]),
     nextDefault,
     [...nextOverrides],
-    [...nextSessions.values()].map((s) => [s.space, s.personaId, s.origin, s.id, s.perms, s.vouches]),
+    [...nextSessions.values()].map((s) => [
+      s.space,
+      s.personaId,
+      s.origin,
+      s.id,
+      s.perms,
+      s.vouches,
+    ]),
     vaultReady,
     deviceKeys,
     writerAsks.map((a) => [a.drive, a.writerKey, a.device, !!a.grantedBy]),
@@ -203,9 +209,7 @@ export async function checkProfile(persona) {
   let info;
   try {
     const key = P.driveKeyOf(persona.profileUrl);
-    const { sess, pending } = key
-      ? await profileLoader.open(key)
-      : { sess: null, pending: false };
+    const { sess, pending } = key ? await profileLoader.open(key) : { sess: null, pending: false };
     if (!sess) {
       info = { ...prev, ...P.profileState({ persona, vaultReady, loaded: false }) };
       // Still opening (a slow launch): say so, not that this Device hasn't got it.
@@ -430,7 +434,7 @@ export function listSessions() {
 // Writes
 // =
 
-function serial(fn) {
+function serial<T>(fn: () => Promise<T>): Promise<T> {
   const run = writes.then(fn);
   writes = run.catch(() => {});
   return run;
@@ -466,8 +470,19 @@ async function writeThumb(sess, dataUrl) {
 
 // A new Profile Drive with only /index.json (and a picture, when one is given), in the user's
 // Hyperdrives list.
-async function makeProfileDrive({ title, description, thumb }) {
-  const meta = { type: 'walled.garden/person', title: String(title || '').slice(0, 280) };
+async function makeProfileDrive({
+  title,
+  description,
+  thumb,
+}: {
+  title: string;
+  description?: string;
+  thumb?: string;
+}) {
+  const meta: { type: string; title: string; description?: string } = {
+    type: 'walled.garden/person',
+    title: String(title || '').slice(0, 280),
+  };
   if (description) meta.description = String(description).slice(0, 1000);
   const sess = await autobases.createCollaborativeDrive(meta);
   if (thumb) {
@@ -483,7 +498,17 @@ async function makeProfileDrive({ title, description, thumb }) {
 
 // Make a Persona: a new Profile Drive, or one of the user's own (this Device made it and it has no
 // other writers). The first Persona becomes the default.
-export function create({ label, title, description, thumb, profileUrl, email } = {}) {
+/** What the user gives for a Persona: `thumb` is a data: URL, `profileUrl` an existing Profile Drive. */
+export interface PersonaInput {
+  label?: string;
+  title?: string;
+  description?: string;
+  thumb?: string;
+  profileUrl?: string;
+  email?: string;
+}
+
+export function create({ label, title, description, thumb, profileUrl, email }: PersonaInput = {}) {
   return serial(async () => {
     const name = P.normalizeLabel(label);
     const mail = P.normalizeEmail(email); // check it before making a drive
@@ -541,7 +566,10 @@ export function create({ label, title, description, thumb, profileUrl, email } =
 
 // Rename a Persona or change its email (Vault record), and change its profile (name, description,
 // picture) where this Device can write the Profile Drive.
-export function update(id, { label, title, description, thumb, email } = {}) {
+export function update(
+  id: string,
+  { label, title, description, thumb, email }: Omit<PersonaInput, 'profileUrl'> = {}
+) {
   return serial(async () => {
     const prev = await vault.readAppRecord(P.personaPath(id));
     if (!P.isPersona(prev)) throw new Error('That Persona is gone');
@@ -558,7 +586,7 @@ export function update(id, { label, title, description, thumb, email } = {}) {
         throw new Error(
           'This device can’t change that profile yet. Keep the device that made it online for a minute so it can add this one, then try again.'
         );
-      const patch = {};
+      const patch: { title?: string; description?: string; thumb?: string } = {};
       if (title !== undefined) patch.title = String(title).trim().slice(0, 280) || rec.label;
       if (description !== undefined)
         patch.description = String(description).trim().slice(0, 1000) || undefined;
@@ -794,7 +822,7 @@ export async function confirmProfileWriter(sender, url, writerKey) {
   try {
     win = (sender && findWebContentsParentWindow(sender)) || BrowserWindow.getFocusedWindow();
   } catch {}
-  const opts = {
+  const opts: Electron.MessageBoxOptions = {
     type: 'warning',
     buttons: ['Cancel', 'Add a writer anyway'],
     defaultId: 0,
@@ -860,10 +888,16 @@ export async function readProfileFile(url, path) {
     sess.base.update().catch(() => {}),
     LOAD_TIMEOUT
   );
-  const manifest = await withTimeout(autobases.readJson(sess, '/index.json').catch(() => null), LOAD_TIMEOUT);
+  const manifest = await withTimeout(
+    autobases.readJson(sess, '/index.json').catch(() => null),
+    LOAD_TIMEOUT
+  );
   if (!manifest) return null;
   if (path === '/index.json') return { value: manifest };
-  const value = await withTimeout(autobases.readJson(sess, path).catch(() => null), LOAD_TIMEOUT);
+  const value = await withTimeout(
+    autobases.readJson(sess, path).catch(() => null),
+    LOAD_TIMEOUT
+  );
   return { value: value ?? null };
 }
 
@@ -876,7 +910,8 @@ export function writeProfileFile(id, path, obj) {
     const sess = await openProfile(p.profileUrl);
     if (!sess?.writable) return false;
     if (obj == null) {
-      if (await autobases.readJson(sess, path).catch(() => null)) await autobases.deletePath(sess, path);
+      if (await autobases.readJson(sess, path).catch(() => null))
+        await autobases.deletePath(sess, path);
     } else {
       await autobases.putInline(sess, path, JSON.stringify(obj, null, 2));
     }

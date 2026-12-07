@@ -16,7 +16,7 @@ the AI, and holds no secrets.
 ## Where things are today
 
 - **Hosting is a full mirror only for Hyperdrives.** `ensureHosting` (`app/bg/hyper/drives.ts`)
-  announces and downloads a drive in full, and re-downloads on every append. `bg/filesystem/index.js`
+  announces and downloads a drive in full, and re-downloads on every append. `bg/filesystem/index.ts`
   calls it only for `/drives.json` entries whose `type !== 'autobase'`. Autobase drives (every drive
   made since ADR-0010, the Vault, Space Libraries, Profile Drives) join the swarm when they are loaded
   (`_joinSwarm` in `autobases.js`) and replicate sparsely. Nothing downloads their writer and blobs

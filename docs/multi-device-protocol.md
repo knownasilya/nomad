@@ -10,7 +10,7 @@ The **Vault** is an Autobase, using the *exact same* shape as every Collaborativ
 apps. As of 2026-07-01 the view-open + reducer (and, since 2026-07-02, the blob/content helpers) are a
 single shared module, `nomad/shared/fs-core.mjs` (`createFsCore({ Hyperbee, b4a })` → `{ open, apply }`,
 plus `createBlobStore` / `createContentReader` / `makeMetadata`), imported by both
-`nomad/app/bg/hyper/autobases.js` and `nomad/mobile/backend/lib/drive-manager.mjs`
+`nomad/app/bg/hyper/autobases.ts` and `nomad/mobile/backend/lib/drive-manager.mjs`
 (`openAutobaseDrive`) — so `apply` and the wire format are defined once, not hand-synced (ADR-0010
 Phases 0–1).
 
@@ -128,7 +128,7 @@ along; a record already in the joined Vault wins.
 A Space shared with other people keeps its library in a **Space Library**: its own Autobase, with the
 Drive reducer and wire format (`shared/fs-core.mjs`), outside the Vault. Paths, record builders and
 role rules are in `shared/space-library.mjs`; desktop reads and writes it in
-`app/bg/hyper/space-library.js`, the phone in `mobile/backend/lib/space-library.mjs` and
+`app/bg/hyper/space-library.ts`, the phone in `mobile/backend/lib/space-library.mjs` and
 `vault-apps.mjs`. Every record is inline JSON.
 
 | Path (in the Space Library) | Payload |
@@ -232,7 +232,7 @@ What the fan-out used to do: for each `rootDriveKey` in `/.vault/spaces/*`, appe
 > reject on paired-into drives rather than hang.
 >
 > **Desktop (ADR-0029 step 2):** a drive this desktop has never opened opens in `autobase:<key>`
-> (`_storeFor` in `app/bg/hyper/autobases.js`), with a `local` core for that drive alone. The Vault
+> (`_storeFor` in `app/bg/hyper/autobases.ts`), with a `local` core for that drive alone. The Vault
 > stays on the root store. Autobase remembers the writer key of a drive's first open, so a drive
 > this desktop created or opened before keeps opening on the root store; such a drive can't be
 > granted to a joined desktop yet. The desktop asks for its key with a Writer grant (below): on its
@@ -289,7 +289,7 @@ does **not** travel through the Vault (that would bloat the signed oplog and rep
 chats); it rides a live **Protomux channel** (`nomad/ai-bridge`) on the shared Hyperswarm
 connection, the same pattern as the writer-request control channel (§ `nomad/autobase-control`).
 The wire format is defined once in the shared module `nomad/shared/ai-bridge.mjs` (deps injected,
-like `fs-core.mjs`) and imported by both `nomad/app/bg/hyper/ai-bridge.js` and (mobile) the Bare
+like `fs-core.mjs`) and imported by both `nomad/app/bg/hyper/ai-bridge.ts` and (mobile) the Bare
 backend. Cross-engine parity is guarded by `tests/unit/ai-bridge.test.js`.
 
 - **Channel id = the Vault key.** Only the user's own Devices know it and open the matching

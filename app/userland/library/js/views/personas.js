@@ -12,7 +12,7 @@ import personasCSS from '../../css/views/personas.css.js';
 // private label for a Profile Drive; a site sees the drive's name and picture only when the user lets
 // it in the login prompt. Here the user makes, renames and deletes Personas, picks the default and
 // each Space's own, and sees and ends the Sessions sites hold. Backed by nomad.personas
-// (bg/ui/personas.js); everything lives in the Vault, so it follows the user to their other devices.
+// (bg/ui/personas.ts); everything lives in the Vault, so it follows the user to their other devices.
 
 const blank = () => ({ isNew: true, label: '', title: '', description: '', email: '', thumb: '', thumbPreview: '', useDrive: false, profileUrl: '', error: '', busy: false });
 

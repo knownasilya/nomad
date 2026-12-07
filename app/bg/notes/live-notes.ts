@@ -1,4 +1,3 @@
-// @ts-nocheck
 //
 // Live Notes on desktop (ADR-0041): the sessions of the Notes open on this Device, the
 // nomad://notes pages that edit them, the AI writing into them, and the link that joins them with
@@ -87,7 +86,13 @@ function watchWhileOpen() {
   }
 }
 
-function hubOf({ getDeviceKey, canSave }) {
+function hubOf({
+  getDeviceKey,
+  canSave,
+}: {
+  getDeviceKey: () => string | null | Promise<string | null>;
+  canSave?: () => boolean;
+}) {
   return createLiveNotes({
     LiveNote,
     b4a,
@@ -104,7 +109,8 @@ function hubOf({ getDeviceKey, canSave }) {
 const notes = hubOf({ getDeviceKey: deviceKey });
 
 const randomHex = () => b4a.toString(crypto.randomBytes(32), 'hex');
-const linkOf = (opts) => createNoteLink({ swarm: daemon.getSwarm(), Protomux, c, b4a, randomHex, ...opts });
+const linkOf = (opts) =>
+  createNoteLink({ swarm: daemon.getSwarm(), Protomux, c, b4a, randomHex, ...opts });
 
 // A shared Space this Device can edit: its Library, this Device's writer key in it, and the keys of
 // the members who can edit.
@@ -177,9 +183,9 @@ export function install() {
       openIds: () => notes.openIds(),
       onPeer: (key, up) => notes.onPeer(key, up),
       onFrame: (key, f) =>
-        notes.onFrame(key, f).catch((err) =>
-          logger.warn('note-live frame failed', { error: String(err) })
-        ),
+        notes
+          .onFrame(key, f)
+          .catch((err) => logger.warn('note-live frame failed', { error: String(err) })),
       log: (...args) => logger.info(args.join(' ')),
     });
     notes.useLink(link);

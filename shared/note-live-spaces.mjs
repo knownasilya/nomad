@@ -15,7 +15,7 @@
 // (the lowest key that can save) is picked from the same keys by everyone in the session, whoever's
 // Device it is. The user's own Devices meet on S's link too, for S's Notes.
 //
-// Like the other shared modules it has no bare imports. Desktop (app/bg/notes/live-notes.js) and the
+// Like the other shared modules it has no bare imports. Desktop (app/bg/notes/live-notes.ts) and the
 // phone's backend (mobile/backend/lib/live-notes.mjs) run it. Tested in
 // tests/unit/note-live-spaces.test.js.
 

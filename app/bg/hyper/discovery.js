@@ -7,7 +7,7 @@
 // manifest-only index fields (title/description/topics/keywords). A Drive that is not listed is
 // exactly as unfindable as before — opt-in is the whole privacy story (ADR-0014 §4).
 //
-// This is the exact channel pattern as the AI Bridge (app/bg/hyper/ai-bridge.js) and the writer
+// This is the exact channel pattern as the AI Bridge (app/bg/hyper/ai-bridge.ts) and the writer
 // -request control channel in autobases.js: pair() once per mux, open proactively, never throw into
 // the swarm 'connection' emitter. See shared/listing-wire.mjs for the wire format.
 

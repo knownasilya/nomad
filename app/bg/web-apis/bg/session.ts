@@ -10,7 +10,7 @@
 //                                      Persona switched or deleted. The page decides what to do.
 //
 // There is no silent path: only the prompt makes a Session, and a trusted sender gets no shortcut
-// (a nomad:// page that needs a Persona uses nomad.personas). Records and rules: bg/ui/personas.js.
+// (a nomad:// page that needs a Persona uses nomad.personas). Records and rules: bg/ui/personas.ts.
 
 import emitStream from 'emit-stream';
 import { EventEmitter } from 'events';

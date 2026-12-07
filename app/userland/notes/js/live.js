@@ -1,5 +1,5 @@
 // The open Note's live session, as nomad://notes sees it (ADR-0041): a Yjs document kept in step
-// with the session in bg (bg/notes/live-notes.js) over nomad.vault.openLiveNote / liveNoteSend.
+// with the session in bg (bg/notes/live-notes.ts) over nomad.vault.openLiveNote / liveNoteSend.
 // The session joins the same Note open on the user's other Devices, and the AI types into it, so
 // the editor (bound with yCollab) shows their edits as they happen and their cursors.
 // The phone's editor (./mobile.js) uses the same client with its own transport, through React
