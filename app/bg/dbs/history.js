@@ -283,6 +283,27 @@ export const countSiteVisits = async function (profileId, site) {
 };
 
 /**
+ * The title a page had the last time it was visited, for a tab that shows it while the page loads
+ * (ui/tabs/saved-title.mjs). '' when it was never visited.
+ * @param {number} profileId
+ * @param {string} url
+ * @returns {Promise<string>}
+ */
+export const getTitle = async function (profileId, url) {
+  if (!url || typeof url !== 'string') return '';
+  var release = await lock('history-db');
+  try {
+    const row = await db.get(
+      'SELECT title FROM visits WHERE profileId = ? AND url = ? ORDER BY ts DESC LIMIT 1',
+      [profileId, url]
+    );
+    return (row && typeof row.title === 'string' && row.title) || '';
+  } finally {
+    release();
+  }
+};
+
+/**
  * @param {string} q
  * @returns {Promise<Array<VisitSearchResult>>}
  */
