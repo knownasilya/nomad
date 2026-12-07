@@ -118,6 +118,11 @@ const cssStr = css`
     word-break: break-word;
   }
 
+  /* A Linux program's output (builtins/linux.js): what it wrote to stderr is tinted. */
+  .linux-out .err {
+    color: var(--term-error);
+  }
+
   code {
     font: inherit;
   }

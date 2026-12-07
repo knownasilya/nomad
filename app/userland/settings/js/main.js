@@ -10,6 +10,7 @@ import './views/url-routing.js';
 import './views/blocking.js';
 import './views/security.js';
 import './views/devices.js';
+import './views/experimental.js';
 import './views/info.js';
 import './views/network.js';
 import './views/fs-audit-log.js';
@@ -30,6 +31,7 @@ const SUBVIEWS = [
   ['ai', 'fas fa-brain', 'AI'],
   ['security', 'fas fa-shield-alt', 'Security'],
   ['devices', 'fas fa-laptop', 'Devices'],
+  ['experimental', 'fas fa-flask', 'Experimental'],
   null,
   ['general-logs', 'fas fa-clipboard-list', 'General Logs'],
   ['network', 'fas fa-share-alt', 'Network Stats'],
@@ -132,6 +134,8 @@ class SettingsApp extends LitElement {
         return html`<security-settings-view loadable></security-settings-view>`;
       case 'devices':
         return html`<devices-view loadable></devices-view>`;
+      case 'experimental':
+        return html`<experimental-settings-view loadable></experimental-settings-view>`;
       case 'info':
         return html`<info-settings-view loadable></info-settings-view>`;
       case 'network':

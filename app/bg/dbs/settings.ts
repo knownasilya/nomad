@@ -49,6 +49,8 @@ const GLOBAL_SETTINGS = new Set([
   'crawler_enabled',
   'search_sources',
   'highlights_hidden',
+  'linux_machine',
+  'linux_machine_net',
   'url_routing_rules',
   'sync_open_tabs',
   'inbox_notify',
@@ -149,6 +151,9 @@ export const setup = async function (opts: { userDataPath: string; homePath?: st
     ai_reader_topics: 1,
     // The AI sorts Notes into topics (bg/web-apis/bg/note-topics.ts, ADR-0035).
     ai_note_topics: 1,
+    // The experimental Linux machine (ADR-0050): off, and with no network, until the user says so.
+    linux_machine: 0,
+    linux_machine_net: 0,
     // Run the discovery crawler that nomad://search queries (bg/hyper/crawler-host.js). Synced to
     // the user's other Devices through the Vault (bg/hyper/synced-settings.js).
     crawler_enabled: 1,

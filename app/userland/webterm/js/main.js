@@ -406,7 +406,7 @@ class WebTerm extends LitElement {
     this.histNav = null;
     this.menu = null;
     // `!!` and friends, but not in a question for the AI.
-    if (!/^\s*(ai|\?)(\s|$)/.test(input)) {
+    if (!/^\s*(ai|\?)(\s|$)/.test(input) && !line.takesWholeLine(input)) {
       try {
         const ex = hist.expandBang(input, this.history.slice(0, -1));
         input = ex.line;
@@ -658,6 +658,11 @@ class WebTerm extends LitElement {
         lastRun: () => this.lastRun,
         commands: () => this.commands,
         madeDirs: this.madeDirs,
+        // Text for the AI when a command draws its output itself (linux streams it).
+        collect: (text) => {
+          if (block.collect) block.collect.push(String(text));
+        },
+        update: () => this.requestUpdate(),
       },
       page: {
         goto(url, opts = {}) {

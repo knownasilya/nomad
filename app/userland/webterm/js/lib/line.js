@@ -51,9 +51,18 @@ export function wordRight(value, at) {
   return i;
 }
 
+// Commands that take the rest of the line as it is, `;`, `&&` and `>` included: a Linux shell reads
+// those itself.
+export const WHOLE_LINE = new Set(['linux']);
+
+export function takesWholeLine(input) {
+  return WHOLE_LINE.has(String(input || '').trim().split(/\s+/)[0]);
+}
+
 // Splits a line on `;` and `&&` outside quotes: [{ line, and }], where `and` says the command runs
 // only when the one before it worked. A backslash keeps the next character as it is.
 export function splitCommands(input) {
+  if (takesWholeLine(input)) return [{ line: input.trim(), and: false }];
   const out = [];
   let cur = '';
   let quote = null;
@@ -89,6 +98,7 @@ export function splitCommands(input) {
 
 // `cmd args > path` or `>> path` (outside quotes, at the end): { line, redirect: { path, append } }.
 export function splitRedirect(line) {
+  if (takesWholeLine(line)) return { line: line.trim(), redirect: null };
   let quote = null;
   for (let i = 0; i < line.length; i++) {
     const c = line[i];

@@ -13,6 +13,7 @@ import watchlistManifest from '../manifests/internal/watchlist';
 import vaultManifest from '../manifests/internal/vault';
 import secretsManifest from '../manifests/internal/secrets';
 import passkeysManifest from '../manifests/internal/passkeys';
+import machinesManifest from '../manifests/internal/machines';
 import browserImportManifest from '../manifests/internal/browser-import';
 import webmcpDevtoolsManifest from '../manifests/internal/webmcp';
 import aiChatsManifest from '../manifests/internal/ai-chats';
@@ -40,6 +41,7 @@ export const setup = function (rpc) {
   const vaultRPC = rpc.importAPI('vault', vaultManifest, opts);
   const secretsRPC = rpc.importAPI('secrets', secretsManifest, opts);
   const passkeysRPC = rpc.importAPI('passkeys', passkeysManifest, opts);
+  const machinesRPC = rpc.importAPI('machines', machinesManifest, opts);
   const browserImportRPC = rpc.importAPI('browser-import', browserImportManifest, opts);
   const webmcpRPC = rpc.importAPI('webmcp-devtools', webmcpDevtoolsManifest, opts);
   const aiChatsRPC = rpc.importAPI('ai-chats', aiChatsManifest, opts);
@@ -77,6 +79,12 @@ export const setup = function (rpc) {
   internal.secrets.watch = () => fromEventStream(secretsRPC.watch());
   internal.passkeys = Object.assign({}, passkeysRPC);
   internal.passkeys.watch = () => fromEventStream(passkeysRPC.watch());
+  // The experimental Linux machine (ADR-0050): Settings turns it on, the drive terminal runs in it.
+  internal.machines = Object.assign({}, machinesRPC);
+  internal.machines.watch = () => fromEventStream(machinesRPC.watch());
+  // run() gives an EventTarget: 'out' ({ stream, text }) while it runs, then 'done' ({ exitCode, … })
+  // or 'failed' ({ message }). close() stops the program.
+  internal.machines.run = (command, o) => fromEventStream(machinesRPC.run(command, o));
   internal.browserImport = Object.assign({}, browserImportRPC);
   internal.webmcp = Object.assign({}, webmcpRPC);
   internal.webmcp.watch = () => fromEventStream(webmcpRPC.watch());

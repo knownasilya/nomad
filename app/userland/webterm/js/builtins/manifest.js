@@ -9,6 +9,7 @@ export const GROUPS = [
   { id: 'versions', title: 'Versions' },
   { id: 'drive', title: 'Drives and pages' },
   { id: 'ai', title: 'AI' },
+  { id: 'linux', title: 'Linux (experimental)' },
   { id: 'terminal', title: 'Terminal' },
   { id: 'installed', title: 'Installed commands' },
 ];
@@ -325,6 +326,18 @@ export default {
         { name: 'open', abbr: 'o', help: 'Open this chat in the AI sidebar', boolean: true },
       ],
       examples: ['? what does this site do', 'ai add a dark mode to style.css', 'ai -n summarize posts/'],
+    },
+
+    // linux
+    {
+      name: 'linux',
+      group: 'linux',
+      raw: true,
+      help: 'Run a Linux program in this drive (turn it on in Settings, under Experimental)',
+      usage: 'linux {command}',
+      details:
+        'A small Alpine Linux that runs inside Nomad, with this drive as its folder. The whole line goes to its shell, so pipes, &&, ; and > work as they do there. It sees this drive and nothing else on your computer. Programs that draw a full screen (vim, top) don’t work here. Install more with sudo apk add, once you let it use the internet in Settings.',
+      examples: ['linux ls -la', 'linux wc -l *.md | sort -n', 'linux sudo apk add python3', 'linux python3 build.py > out.txt'],
     },
 
     // terminal

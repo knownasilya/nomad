@@ -1,0 +1,91 @@
+//
+// Internal web API: nomad.machines, the experimental Linux machine (bg/machines, ADR-0050).
+// nomad:// pages only. Settings turns it on and manages its files; only the drive terminal runs
+// commands, in the drive it is in, with that page's own access to the drive.
+
+import { EventEmitter } from 'events';
+import * as machines from '../../machines';
+import { driveMount, plainText } from '../../machines/rules';
+import fsAPI from './fs';
+import { createChatStream } from './ai';
+
+function from(ctx: any, re: RegExp, what: string) {
+  const url = ctx?.sender?.getURL?.() || '';
+  if (!re.test(url)) throw new Error(what);
+}
+
+const SETTINGS = /^nomad:\/\/settings(\/|$)/;
+const TERMINAL = /^nomad:\/\/webterm(\/|$)/;
+
+export default {
+  async status() {
+    return machines.status();
+  },
+
+  async setup() {
+    from(this, SETTINGS, 'Only Settings can set up the Linux machine');
+    await machines.setup();
+  },
+
+  async stop() {
+    from(this, SETTINGS, 'Only Settings can stop the Linux machine');
+    await machines.stop();
+  },
+
+  async reset() {
+    from(this, SETTINGS, 'Only Settings can reset the Linux machine');
+    await machines.reset();
+  },
+
+  async removeFiles() {
+    from(this, SETTINGS, 'Only Settings can delete the Linux machine’s files');
+    await machines.removeFiles();
+  },
+
+  run(command: string, opts: any = {}) {
+    const ctx = { sender: this.sender };
+    return createChatStream(async (emitter: EventEmitter, signal: AbortSignal) => {
+      from(ctx, TERMINAL, 'Only the drive terminal can run Linux commands');
+      const cwd = typeof opts?.cwd === 'string' ? opts.cwd.slice(0, 4000) : '';
+      const place = driveMount(cwd);
+      if ('error' in place) throw new Error(place.error);
+      const info = await fsAPI.getInfo.call(ctx, `hyper://${place.key}/`).catch(() => null);
+      const api: any = {};
+      for (const name of [
+        'stat',
+        'readdir',
+        'readFile',
+        'writeFile',
+        'unlink',
+        'rmdir',
+        'rename',
+      ]) {
+        api[name] = (...args: any[]) => (fsAPI as any)[name].call(ctx, ...args);
+      }
+      const decoders = {
+        stdout: new TextDecoder(),
+        stderr: new TextDecoder(),
+      };
+      const result = await machines.run({
+        command,
+        cwd,
+        api,
+        writable: !!(info && info.writable),
+        signal,
+        onData(stream, data) {
+          const text = plainText(decoders[stream].decode(data, { stream: true }));
+          if (text) emitter.emit('out', { stream, text });
+        },
+      });
+      emitter.emit('done', { ...result, readOnly: !(info && info.writable) });
+    });
+  },
+
+  watch() {
+    const emitter: any = new EventEmitter();
+    const changed = () => emitter.emit('changed', {});
+    machines.events.on('changed', changed);
+    emitter.close = () => machines.events.removeListener('changed', changed);
+    return emitter;
+  },
+};

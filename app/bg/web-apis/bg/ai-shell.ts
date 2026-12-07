@@ -13,6 +13,7 @@
 // gated to trusted senders, so it deliberately uses `this.sender` (the shell window itself, always
 // nomad://shell-window and so trusted) rather than the active tab's (usually untrusted) webContents.
 
+import * as machines from '../../machines';
 import { findWebContentsParentWindow } from '../../lib/electron';
 import { getActive, findTab } from '../../ui/tabs/manager';
 import {
@@ -119,7 +120,15 @@ function describeTab(pane, drive) {
 
 // The same assistant, answering in the drive terminal under the page. The terminal shows plain text
 // and Markdown, so no drawings; it can undo a change with `restore`.
-function describeTerminal(pane, drive, cwd) {
+// What the terminal's AI is told about the Linux machine (bg/machines): only when it is on and the
+// terminal is in a drive it could run in.
+async function linuxFor(drive) {
+  if (!drive || !drive.url || !drive.url.startsWith('hyper://')) return null;
+  const st = await machines.status().catch(() => null);
+  return st && st.enabled ? { on: true, net: !!st.net } : null;
+}
+
+function describeTerminal(pane, drive, cwd, linux: { on: boolean; net: boolean } | null = null) {
   const title = pane.title ? ` ("${pane.title}")` : '';
   const page =
     drive.url && drive.url.startsWith('hyper://')
@@ -133,7 +142,16 @@ function describeTerminal(pane, drive, cwd) {
     'instead of asking the user to. They see every command; one that changes the drive waits for their yes. ' +
     'Use writeDriveFile for a whole file\'s new content (name its `drive`). Answer for a terminal: short, ' +
     'plain Markdown, code in fenced blocks, no openui-lang drawings, no wide tables. A change can be undone ' +
-    'with `versions <file>` then `restore <file> <version>`; say so after you change something.'
+    'with `versions <file>` then `restore <file> <version>`; say so after you change something.' +
+    (linux && linux.on
+      ? ' The user turned on the experimental Linux machine: `linux <shell line>` runs a real program ' +
+        '(a small Alpine Linux, busybox tools; this drive is its working folder and the only thing it sees), ' +
+        'and the whole line goes to its shell, so pipes, && and > work there. Every `linux` line waits for ' +
+        'their yes, so put the work in one line. It is slow at heavy computing. ' +
+        (linux.net
+          ? 'It can reach the internet (`linux sudo apk add python3` installs a program).'
+          : 'It has no internet, so it can’t install programs; the user can allow that in Settings → Experimental.')
+      : '')
   );
 }
 
@@ -189,7 +207,7 @@ export default {
       });
 
       const drive = await resolveActiveDrive(pane);
-      let context = terminal ? describeTerminal(pane, drive, cwd) : describeTab(pane, drive);
+      let context = terminal ? describeTerminal(pane, drive, cwd, await linuxFor(drive))  : describeTab(pane, drive);
       if (isAgentHostApp(pane.url)) {
         const hostCtx = await callAgentHost(
           pane,

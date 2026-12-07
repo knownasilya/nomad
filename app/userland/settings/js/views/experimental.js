@@ -1,0 +1,337 @@
+import { LitElement, html, css } from 'lit';
+import generalCSS from '../../css/views/general.css.js';
+import * as toast from '../../../app-stdlib/js/com/toast.js';
+
+// Settings → Experimental: features that are off until the user turns them on. For now, the Linux
+// machine (ADR-0050): a small Linux that runs inside Nomad, for the drive terminal's `linux` command.
+
+const STATE_TEXT = {
+  off: 'Off',
+  missing: 'Not downloaded yet',
+  downloading: 'Downloading',
+  stopped: 'Ready',
+  starting: 'Starting',
+  running: 'Running',
+  error: 'Something went wrong',
+};
+
+function sizeText(bytes) {
+  if (!bytes) return 'nothing';
+  if (bytes < 1024 * 1024) return `${Math.max(1, Math.round(bytes / 1024))} KB`;
+  if (bytes < 1024 * 1024 * 1024)
+    return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  return `${(bytes / (1024 * 1024 * 1024)).toFixed(1)} GB`;
+}
+
+class ExperimentalSettingsView extends LitElement {
+  static get properties() {
+    return { machine: { type: Object }, busy: { type: String } };
+  }
+
+  static get styles() {
+    return [
+      generalCSS,
+      css`
+        .intro {
+          color: var(--text-color--light);
+          margin: 0 0 16px;
+          line-height: 1.5;
+        }
+        h2 .tag {
+          font-size: 11px;
+          font-weight: 500;
+          letter-spacing: 0.3px;
+          text-transform: uppercase;
+          padding: 2px 6px;
+          margin-left: 6px;
+          border-radius: 4px;
+          vertical-align: middle;
+          color: var(--text-color--light);
+          border: 1px solid var(--border-color--default);
+        }
+        label {
+          display: block;
+          margin: 10px 0;
+          line-height: 1.5;
+        }
+        label .hint {
+          display: block;
+          margin-left: 22px;
+          color: var(--text-color--light);
+        }
+        .status {
+          display: flex;
+          align-items: center;
+          gap: 8px;
+          margin: 14px 0 10px;
+          padding: 10px 12px;
+          border-radius: 4px;
+          background: var(--bg-color--secondary);
+          border: 1px solid var(--border-color--light);
+        }
+        .status .dot {
+          flex: none;
+          width: 8px;
+          height: 8px;
+          border-radius: 50%;
+          background: var(--text-color--pretty-light);
+        }
+        .status.running .dot,
+        .status.stopped .dot {
+          background: var(--green, #2ca24f);
+        }
+        .status.starting .dot,
+        .status.downloading .dot {
+          background: var(--blue);
+        }
+        .status.error .dot {
+          background: var(--red, #d93229);
+        }
+        .status .what {
+          flex: 1;
+          min-width: 0;
+        }
+        .status .what small {
+          display: block;
+          color: var(--text-color--light);
+        }
+        .actions {
+          display: flex;
+          flex-wrap: wrap;
+          gap: 8px;
+          margin: 10px 0 4px;
+        }
+        .how {
+          color: var(--text-color--light);
+          line-height: 1.5;
+          margin: 12px 0 2px;
+        }
+        code {
+          font-family: var(--code-font, monospace);
+          background: var(--bg-color--secondary);
+          border: 1px solid var(--border-color--light);
+          border-radius: 3px;
+          padding: 0 4px;
+        }
+      `,
+    ];
+  }
+
+  constructor() {
+    super();
+    this.machine = null;
+    this.busy = '';
+    this.watching = null;
+  }
+
+  async load() {
+    this.machine = await nomad.machines.status();
+    if (!this.watching) {
+      this.watching = nomad.machines.watch();
+      this.watching.addEventListener('changed', async () => {
+        this.machine = await nomad.machines.status();
+      });
+    }
+  }
+
+  disconnectedCallback() {
+    super.disconnectedCallback();
+    if (this.watching) this.watching.close();
+    this.watching = null;
+  }
+
+  render() {
+    const m = this.machine;
+    if (!m) return html``;
+    return html`
+      <link rel="stylesheet" href="nomad://assets/font-awesome.css" />
+      <p class="intro">
+        Things we are still trying out. They are off until you turn them on, may
+        change or go away, and can be turned off again here.
+      </p>
+      <div class="form-group">
+        <h2>Linux machine <span class="tag">Experimental</span></h2>
+        <label>
+          <input
+            type="checkbox"
+            ?checked=${m.enabled}
+            ?disabled=${!!this.busy}
+            @click=${this.onToggle}
+          />
+          Run Linux programs inside Nomad
+          <span class="hint"
+            >Adds a <code>linux</code> command to the drive terminal: a small
+            Alpine Linux that runs inside Nomad, with the drive you are in as
+            its folder. It can’t see the rest of this computer. Turning it on
+            downloads about 20 MB.</span
+          >
+        </label>
+        ${m.enabled ? this.renderOn(m) : this.renderOff(m)}
+      </div>
+    `;
+  }
+
+  renderOff(m) {
+    if (!m.diskBytes) return '';
+    return html`
+      <p class="how">
+        Its files are still on this computer (${sizeText(m.diskBytes)}).
+      </p>
+      <div class="actions">
+        <button
+          class="btn"
+          ?disabled=${!!this.busy}
+          @click=${this.onRemoveFiles}
+        >
+          <span class="fas fa-trash"></span> Delete its files
+        </button>
+      </div>
+    `;
+  }
+
+  renderOn(m) {
+    const pct =
+      m.progress && m.progress.total
+        ? ` ${Math.round((m.progress.loaded / m.progress.total) * 100)}%`
+        : '';
+    const detail =
+      m.state === 'error'
+        ? m.error
+        : m.state === 'running'
+          ? m.running
+            ? `${m.running} command${m.running === 1 ? '' : 's'} running`
+            : 'It stops by itself after 10 minutes without a command'
+          : m.state === 'stopped'
+            ? 'It starts with your first command'
+            : m.state === 'downloading'
+              ? 'From the npm registry and GitHub, checked before it runs'
+              : '';
+    return html`
+      <label>
+        <input
+          type="checkbox"
+          ?checked=${m.net}
+          ?disabled=${!!this.busy}
+          @click=${this.onToggleNet}
+        />
+        Let it use the internet
+        <span class="hint"
+          >Needed to install programs (<code>sudo apk add python3</code>) and to
+          download anything. It reaches public sites only, never this computer
+          or your home network. Anything a program can read in the drive it
+          could also send out, so leave this off for drives you keep
+          private.</span
+        >
+      </label>
+      <div class="status ${m.state}" role="status">
+        <span class="dot"></span>
+        <span class="what"
+          >${STATE_TEXT[m.state] || m.state}${m.state === 'downloading'
+            ? pct
+            : ''}
+          ${detail ? html`<small>${detail}</small>` : ''}</span
+        >
+        <span class="hint">Using ${sizeText(m.diskBytes)}</span>
+      </div>
+      <div class="actions">
+        ${m.state === 'missing' || m.state === 'error'
+          ? html`<button
+              class="btn primary"
+              ?disabled=${!!this.busy}
+              @click=${this.onSetup}
+            >
+              <span class="fas fa-download"></span> Download
+            </button>`
+          : ''}
+        ${m.state === 'running'
+          ? html`<button
+              class="btn"
+              ?disabled=${!!this.busy}
+              @click=${this.onStop}
+            >
+              <span class="fas fa-stop"></span> Stop
+            </button>`
+          : ''}
+        <button
+          class="btn"
+          ?disabled=${!!this.busy ||
+          m.state === 'downloading' ||
+          m.state === 'missing'}
+          @click=${this.onReset}
+          title="Removes the programs and files you added inside the machine. Your drives are not touched."
+        >
+          <span class="fas fa-undo"></span> Reset
+        </button>
+      </div>
+      <p class="how">
+        To use it, open a drive you can edit, press <code>~</code> (or Ctrl+\`)
+        for the terminal, and type <code>linux</code> before a command:
+        <code>linux ls -la</code>, <code>linux wc -l *.md</code>. Your AI can
+        run it too when you ask it from the terminal with <code>?</code>, after
+        your yes each time. Heavy number work is much slower than on the
+        computer itself.
+      </p>
+    `;
+  }
+
+  async act(name, fn, done) {
+    if (this.busy) return;
+    this.busy = name;
+    try {
+      await fn();
+      if (done) toast.create(done);
+    } catch (err) {
+      toast.create(err.message || String(err), 'error');
+    }
+    this.busy = '';
+    this.machine = await nomad.machines.status();
+  }
+
+  onToggle(e) {
+    const on = e.currentTarget.checked;
+    this.act('toggle', async () => {
+      await nomad.browser.setSetting('linux_machine', on ? 1 : 0);
+      this.machine = await nomad.machines.status();
+      if (on) await nomad.machines.setup();
+    });
+  }
+
+  onToggleNet(e) {
+    const on = e.currentTarget.checked;
+    this.act('net', () =>
+      nomad.browser.setSetting('linux_machine_net', on ? 1 : 0),
+    );
+  }
+
+  onSetup() {
+    this.act('setup', () => nomad.machines.setup());
+  }
+
+  onStop() {
+    this.act('stop', () => nomad.machines.stop(), 'The Linux machine stopped');
+  }
+
+  onReset() {
+    if (
+      !confirm(
+        'Reset the Linux machine? The programs and files you added inside it are removed. Your drives are not touched.',
+      )
+    )
+      return;
+    this.act(
+      'reset',
+      () => nomad.machines.reset(),
+      'The Linux machine was reset',
+    );
+  }
+
+  onRemoveFiles() {
+    this.act(
+      'remove',
+      () => nomad.machines.removeFiles(),
+      'Its files were deleted',
+    );
+  }
+}
+
+customElements.define('experimental-settings-view', ExperimentalSettingsView);
