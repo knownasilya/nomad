@@ -8,7 +8,7 @@
 
 import { EventEmitter } from 'events';
 import b4a from 'b4a';
-import crypto from 'hypercore-crypto';
+import { bookmarkSlug } from '../filesystem/bookmark-slug';
 import hyper from '../hyper/index';
 import * as autobases from '../hyper/autobases';
 import * as spaceLibrary from '../hyper/space-library';
@@ -177,7 +177,7 @@ async function doWrite(spaceId, fn, titles) {
   const have = new Set(bookmarks.map((b) => sp.normalizePinUrl(b.href)));
   for (const href of next) {
     if (current.includes(href) || have.has(href)) continue;
-    const slug = b4a.toString(crypto.hash(b4a.from(href)), 'hex'); // the phone's bookmark name
+    const slug = bookmarkSlug(href); // the phone's bookmark name
     const rec = {
       type: 'nomad/bookmark',
       href,
@@ -230,7 +230,7 @@ export async function addBookmarks(spaceId, pages) {
     const href = sp.normalizePinUrl(p?.href);
     if (!sp.isPinnable(href) || have.has(href)) continue;
     have.add(href);
-    const slug = b4a.toString(crypto.hash(b4a.from(href)), 'hex');
+    const slug = bookmarkSlug(href);
     const rec = {
       type: 'nomad/bookmark',
       href,
