@@ -1144,7 +1144,9 @@ The phone's navigation is a stack (`mobile/lib/navStack.ts`, tests in `tests/uni
   shown again (`wakeTab`). `pageLoaded` returns only history fields; `settlePage` spreads the page's
   own fields (address, title) after it.
 - Back from a tab's first page: a tab opened from a link in another tab (`openerId`) closes and
-  that tab shows again; one opened by another app closes and Android returns to the app.
+  that tab shows again; one opened by another app closes and Android returns to the app. Such a tab
+  starts on its page (`startEntry`, `navigate(id, url, true)`), never on a new tab page under it, or
+  back would show an empty tab first.
 - Inside a screen, back steps back through its own trail first: folders in FileExplorer, linked
   notes in Notes.
 - On the browser screen, back closes the AI panel, then the find bar, then steps the tab
