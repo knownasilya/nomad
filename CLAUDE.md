@@ -700,8 +700,12 @@ phone can run it) are `shared/space-chat.mjs` (tests `tests/unit/space-chat.test
 (`app/userland/chat/`). Each member shows as the Persona their Space uses (their `/people/` record);
 read marks are in their Vault; typing and online go over the `nomad/space-chat` Protomux channel
 (id a hash of the chat key, never stored). Direct messages are Persona Inbox Conversations drawn in
-the chat. Mentions and answers notify (`notify_chat`). No page API or AI capability reads it. The
-phone isn't built yet (ADR-0051 §9).
+the chat. Mentions and answers notify (`notify_chat`); the rule is the store's `alerts()`. No page API
+or AI capability reads it. The phone runs the same store (ADR-0051 amendment 2):
+`mobile/backend/lib/space-chat.mjs` over `RPC_APPS` `chat` (it asks for its key through the Vault
+drive-writers flow, and with a `member` grant when it writes the Library), `RPC_CHAT_EVENT` back to
+the UI, `mobile/components/Chat.tsx` (layout in `mobile/lib/chatView.ts`), and local notifications in
+`mobile/lib/useChatNotifications.ts`. Starting a chat, channels and the @Assistant stay on desktop.
 
 **@Assistant in the chat** (ADR-0051 amendment): a message naming @Assistant or @AI
 (`asksAssistant`) is never posted. It is a private Assistant Thread in the asker's Vault

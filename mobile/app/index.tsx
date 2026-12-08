@@ -22,6 +22,7 @@ import Assets from '../components/Assets'
 import Jobs from '../components/Jobs'
 import Personas from '../components/Personas'
 import Messages from '../components/Messages'
+import Chat, { type ChatAt } from '../components/Chat'
 import NewPersona from '../components/NewPersona'
 import ActionSheet from '../components/ActionSheet'
 import SiteIcon from '../components/SiteIcon'
@@ -47,6 +48,7 @@ import AiPromptSheet, { type AiPrompt } from '../components/AiPromptSheet'
 import PersonaLogin from '../components/PersonaLogin'
 import { useJobNotifications } from '../lib/useJobNotifications'
 import { useMessageNotifications } from '../lib/useMessageNotifications'
+import { useChatNotifications } from '../lib/useChatNotifications'
 import { useInviteJoins } from '../lib/useInviteJoins'
 import { useCalendarReminders } from '../lib/useCalendarReminders'
 import { useDeviceActivity } from '../lib/deviceActivity'
@@ -104,6 +106,7 @@ type Screen =
   | { name: 'jobs'; jobId?: string; runId?: string } // a tapped Job notification opens its run
   | { name: 'calendar'; day?: string } // day: YYYY-MM-DD to show, e.g. from a link in an AI answer
   | { name: 'messages'; personaId?: string; with?: string; link?: string } // a Conversation, or a message link to answer
+  | { name: 'chat'; at?: ChatAt } // a shared Space's chat; `at`: the channel or thread a notification named
   | { name: 'explorer'; drive: ExplorerDrive }
   | { name: 'versions'; drive: HistoryDrive; path?: string } // a drive's version history, or one file's
 type ScreenName = Screen['name']
@@ -342,6 +345,10 @@ export default function Browser () {
   const calendarScreen = screens.find((sc) => sc.name === 'calendar')
   const assetsScreen = screens.find((sc) => sc.name === 'assets')
   const messagesScreen = screens.find((sc) => sc.name === 'messages')
+  const chatScreen = screens.find((sc) => sc.name === 'chat')
+  // The chat's channel or thread on screen, so a notification for it doesn't show.
+  const chatLooking = useRef<ChatAt | null>(null)
+  const setChatLooking = useCallback((at: ChatAt | null) => { chatLooking.current = at }, [])
   // The sheets over the browser, and the AI panel.
   const [spacesOpen, setSpacesOpen] = useState(false)
   // An invite link opened from outside or followed in a tab (ADR-0040): the join form opens with it.
@@ -477,6 +484,7 @@ export default function Browser () {
   useJobNotifications(backend, ({ jobId, runId }) => openScreen({ name: 'jobs', jobId, runId }))
   // A notification for each new Message to a Persona (ADR-0036); a tap opens the Conversation.
   useMessageNotifications(backend, (c) => openScreen({ name: 'messages', personaId: c.personaId, with: c.with }))
+  useChatNotifications(backend, (at) => openScreen({ name: 'chat', at }), () => chatLooking.current)
   // Calendar reminders scheduled a week ahead; a tap opens that day.
   useCalendarReminders(backend, (day) => openScreen({ name: 'calendar', day }))
 
@@ -1886,6 +1894,7 @@ export default function Browser () {
             { label: 'Contacts', icon: 'address-book', onPress: () => openScreen({ name: 'contacts' }) },
             { label: 'Assets', icon: 'folder-open', onPress: () => openScreen({ name: 'assets' }) },
             { label: 'Messages', icon: 'comments', onPress: () => openScreen({ name: 'messages' }) },
+            { label: 'Chat', icon: 'hashtag', onPress: () => openScreen({ name: 'chat' }) },
             { label: 'AI Jobs', icon: 'clock', onPress: () => openScreen({ name: 'jobs' }) },
             { label: 'Personas', icon: 'id-badge', onPress: () => openScreen({ name: 'personas' }) }
           ],
@@ -2086,6 +2095,21 @@ export default function Browser () {
         onOpenDevices={() => openScreen({ name: 'devices' })}
         onOpenPersonas={() => openScreen({ name: 'personas' })}
         onOpenUrl={(url) => openFromScreens(url, undefined, screensRef.current.map((sc) => (sc.name === 'messages' ? { name: 'messages' } : sc)))}
+      />
+
+      <Chat
+        visible={!!chatScreen}
+        onClose={() => closeScreenNamed('chat')}
+        openAt={chatScreen?.name === 'chat' ? chatScreen.at : undefined}
+        activeSpace={spacesApi.activeSpace.rootDriveKey || null}
+        apps={backend.apps}
+        onVaultChange={backend.onVaultChange}
+        onChatEvent={backend.onChatEvent}
+        onLooking={setChatLooking}
+        onOpenDevices={() => openScreen({ name: 'devices' })}
+        onOpenMessages={() => openScreen({ name: 'messages' })}
+        onMessagePerson={(link) => openScreen({ name: 'messages', link })}
+        onOpenUrl={(url) => openFromScreens(url, undefined, screensRef.current.map((sc) => (sc.name === 'chat' ? { name: 'chat' } : sc)))}
       />
 
       <Personas

@@ -7,6 +7,7 @@ import { useTheme, type Theme } from '../lib/theme'
 import type { Backend } from '../lib/useBackend'
 import { useDesktopUpdates } from '../lib/deviceUpdates'
 import { useMessageNotifySetting } from '../lib/useMessageNotifications'
+import { useChatNotifySetting } from '../lib/useChatNotifications'
 import { useCalendarRemindSetting } from '../lib/useCalendarReminders'
 import { addSearchWidget, canAddSearchWidget } from '../lib/useSearchWidget'
 import browserIntents from '../modules/nomad-browser-intents'
@@ -35,6 +36,7 @@ export default function Settings ({ visible, onClose, onOpenDevices, onOpenHosti
   // The user's computers, so one on an older Nomad can be updated from here too.
   const computers = useDesktopUpdates(apps, visible)
   const [notifyMessages, setNotifyMessages] = useMessageNotifySetting()
+  const [notifyChat, setNotifyChat] = useChatNotifySetting()
   const [notifyCalendar, setNotifyCalendar] = useCalendarRemindSetting()
   // Android's launcher can add the home screen search widget for us (modules/nomad-search-widget).
   const canPinWidget = useMemo(() => canAddSearchWidget(), [])
@@ -90,6 +92,13 @@ export default function Settings ({ visible, onClose, onOpenDevices, onOpenHosti
               subtitle='A notification for each new message to your Personas. Message requests never notify.'
               value={notifyMessages}
               onValueChange={setNotifyMessages}
+            />
+            <SwitchRow
+              icon='hashtag'
+              title='Chat'
+              subtitle='When someone mentions you in a shared Space’s chat, or answers in a thread you wrote in.'
+              value={notifyChat}
+              onValueChange={setNotifyChat}
             />
             <SwitchRow
               icon='bell'

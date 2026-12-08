@@ -39,6 +39,7 @@ import { createAiChats } from './lib/ai-chats.mjs'
 import { createDriveHistory } from './lib/drive-history.mjs'
 import { createDriveSearch } from './lib/drive-search.mjs'
 import { createPhoneLiveNotes } from './lib/live-notes.mjs'
+import { createPhoneChat } from './lib/space-chat.mjs'
 import {
   RPC_OPEN,
   RPC_CLOSE,
@@ -78,6 +79,7 @@ import {
   RPC_AI_STEER_NOW,
   RPC_AI_EVENT,
   RPC_APPS,
+  RPC_CHAT_EVENT,
   RPC_APPS_RESULT,
   RPC_LOGS,
   RPC_LOGS_RESULT,
@@ -155,6 +157,7 @@ function vaultChanged () {
     send(RPC_VAULT_CHANGED, {})
     liveNotes.recordsChanged().catch(() => {})
     liveNotes.syncSpaces().catch(() => {})
+    chatRefreshSoon()
   }, 400)
 }
 
@@ -350,6 +353,48 @@ const liveNotes = createPhoneLiveNotes({
   libraryOf: (space) => libraryOf(space),
   emit: (event) => send(RPC_NOTE_LIVE_EVENT, event)
 })
+// Chat in a shared Space (ADR-0051 §9, lib/space-chat.mjs): each shared Space's chat is opened
+// once the Vault is here, so messages replicate and mention notifications reach this phone while
+// the app runs. A change, or someone typing, goes to the UI as RPC_CHAT_EVENT.
+const phoneChat = createPhoneChat({
+  getVault: () => vault,
+  manager,
+  emit: (event) => send(RPC_CHAT_EVENT, event),
+  personFor: (space) => chatPersonFor(space),
+  readProfileFile: async (url, path) => {
+    const entry = await openProfile(url, 4000)
+    return entry ? entry.reader.read(path).catch(() => null) : null
+  }
+})
+let chatRefreshTimer = null
+function chatRefreshSoon () {
+  if (chatRefreshTimer) return
+  chatRefreshTimer = setTimeout(() => {
+    chatRefreshTimer = null
+    if (vault) phoneChat.refreshAll().catch((e) => console.log('[space-chat] refreshAll', e?.message || e))
+  }, 3000)
+}
+
+// The Person this member shows as in a Space's chat: the Persona the Space uses (its Profile
+// Drive's title and picture, and the link that reaches its Inbox), or null.
+async function chatPersonFor (space) {
+  if (!vault) return null
+  const list = await vaultApps.listPersonas(vault, space)
+  const p = list.personas.find((x) => x.id === list.resolvedId)
+  if (!p) return null
+  const entry = await openProfile(p.profileUrl, 4000)
+  let manifest = null
+  const buf = entry ? await entry.reader.read('/index.json').catch(() => null) : null
+  try { manifest = buf ? JSON.parse(b4a.toString(buf)) : null } catch {}
+  const messageLink = await inbox.handle('link', { personaId: p.id }).catch(() => null)
+  return {
+    name: String(manifest?.title || '') || null,
+    profileUrl: p.profileUrl,
+    thumb: typeof manifest?.thumb === 'string' ? manifest.thumb : null,
+    messageLink: typeof messageLink === 'string' ? messageLink : null
+  }
+}
+
 // Set once we've seen THIS device's own record in the Vault index. If it later disappears while the
 // index still holds other records, this device was removed on another device — see handleVaultStatus.
 let ownDeviceSeen = false
@@ -880,7 +925,7 @@ async function handleApps ({ reqId, app, action, ...args }) {
       return
     }
     if (!vault) {
-      send(RPC_APPS_RESULT, { reqId, ok: false, noVault: true, message: app === 'names' ? 'Link this phone to use your names' : app === 'jobs' ? 'Link this phone to see your AI Jobs' : app === 'personas' ? 'Link this phone to see your Personas' : app === 'messages' ? 'Link this phone to your computer to use Messages' : app === 'vouches' ? 'Link this phone to your computer to see your vouches' : app === 'updates' || app === 'peers' ? 'Link this phone to your computer first' : app === 'spaces' ? 'Link this phone to your computer first. A shared Space joins all your devices.' : app === 'calendar' ? 'Link this phone to your computer to use the calendar' : app === 'contacts' ? 'Link this phone to your computer to keep your household’s contacts' : app === 'assets' ? 'Link this phone to your computer to keep your files in Assets' : 'Link this phone to use Reader and Notes' })
+      send(RPC_APPS_RESULT, { reqId, ok: false, noVault: true, message: app === 'names' ? 'Link this phone to use your names' : app === 'jobs' ? 'Link this phone to see your AI Jobs' : app === 'personas' ? 'Link this phone to see your Personas' : app === 'messages' ? 'Link this phone to your computer to use Messages' : app === 'chat' ? 'Link this phone to your computer to chat in your shared Spaces' : app === 'vouches' ? 'Link this phone to your computer to see your vouches' : app === 'updates' || app === 'peers' ? 'Link this phone to your computer first' : app === 'spaces' ? 'Link this phone to your computer first. A shared Space joins all your devices.' : app === 'calendar' ? 'Link this phone to your computer to use the calendar' : app === 'contacts' ? 'Link this phone to your computer to keep your household’s contacts' : app === 'assets' ? 'Link this phone to your computer to keep your files in Assets' : 'Link this phone to use Reader and Notes' })
       return
     }
     let value
@@ -994,6 +1039,8 @@ async function handleApps ({ reqId, app, action, ...args }) {
       await inbox.handle('forget', { personaId: args.id }).catch(() => {})
       value = await vaultApps.removePersona(vault, args.id)
     } else if (app === 'messages') value = await inbox.handle(action, args)
+    // Chat in a shared Space (ADR-0051 §9, lib/space-chat.mjs). `space` is the Space it's in.
+    else if (app === 'chat') value = await phoneChat.handle(action, args)
     else if (app === 'vouches') value = await vouches.handle(action, args)
     else if (app === 'peers' && action === 'setSpace') value = await setPeerSpace(vault, args)
     else if (app === 'peers' && action === 'remove') value = await removePeer(vault, args)

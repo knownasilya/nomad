@@ -53,7 +53,8 @@ import {
   RPC_VAULT_CHANGED,
   RPC_NOTE_LIVE,
   RPC_NOTE_LIVE_RESULT,
-  RPC_NOTE_LIVE_EVENT
+  RPC_NOTE_LIVE_EVENT,
+  RPC_CHAT_EVENT
 } from '../rpc-commands.mjs'
 import type { LogEntry } from './log'
 
@@ -186,14 +187,43 @@ export interface Backend {
   noteLive: <T = unknown>(action: 'open' | 'send' | 'close', args: { id: string; conn: string; data?: string; space?: string }) => Promise<AppsResult<T>>
   // Call `listener` with each RPC_NOTE_LIVE_EVENT. Returns the function that stops it.
   onNoteLive: (listener: (event: NoteLiveEvent) => void) => () => void
+  // Call `listener` with each RPC_CHAT_EVENT: a Space's chat changed, or who is typing in it.
+  // Returns the function that stops it. The same function on every render.
+  onChatEvent: (listener: (event: ChatEvent) => void) => () => void
 }
+
+// Chat in a shared Space (ADR-0051, backend/lib/space-chat.mjs over RPC_APPS `chat`; records and
+// rules are shared/space-chat.mjs).
+export interface ChatEvent { space: string; kind: 'changed' | 'typing' }
+export interface ChatSpace { space: string; name: string; color: string | null; role: string; hasChat: boolean; unread: number }
+export interface ChatChannel { type: 'nomad/chat-channel'; id: string; name: string; topic: string; createdBy?: string | null; createdAt: string; archived?: boolean; unread: number; read: string | null }
+export interface ChatPerson { memberId: string; name: string; role: string | null; profileUrl: string | null; thumbUrl: string | null; messageLink: string | null; member: boolean; online: boolean; picture: string | null }
+export interface ChatOverview {
+  space: string; name: string; color: string | null; shared: boolean; role: string | null; memberId: string | null
+  state: 'unshared' | 'none' | 'ready'
+  chat?: string; canPost?: boolean; quickReactions?: string[]; channels?: ChatChannel[]; people?: ChatPerson[]
+}
+export type ChatRun = { text: string; mention?: string; link?: string }
+export interface ChatReaction { emoji: string; count: number; mine: boolean; by: string[] }
+export interface ChatMessage {
+  type: 'nomad/chat-message'; id: string; channel: string; by: string; name?: string; text: string; thread: string | null
+  mentions?: string[]; at: string; editedAt?: string; deleted?: boolean; ai?: 'ask' | 'answer'
+  author: string; runs: ChatRun[]; reactions?: ChatReaction[]
+  // On a channel's page (top-level messages): its thread's replies.
+  replies?: number; lastReplyAt?: string | null; repliers?: string[]
+}
+export interface ChatPage { messages: ChatMessage[]; more: boolean; newest: string | null }
+export interface ChatThread { root: ChatMessage; replies: ChatMessage[] }
+export interface ChatTyping { names: string[]; line: string; online: string[] }
+export interface ChatNotification { title: string; body: string; space: string; channel: string; thread: string | null; id: string }
+export interface ChatNotifications { notify: ChatNotification[]; since: Record<string, string> }
 
 // The session's side of a live Note, for the editor `conn`.
 export interface NoteLiveEvent { id: string; conn: string; kind: 'message' | 'status'; data?: string; status?: Record<string, unknown> }
 
 // The phone's Reader, Notes and Names (ADR-0017, ADR-0018), and open tabs (shared/open-tabs.mjs).
 // `noVault`: this phone isn't linked, so there's no data.
-export type AppName = 'aiChats' | 'activity' | 'reader' | 'notes' | 'names' | 'tabs' | 'spaces' | 'jobs' | 'updates' | 'personas' | 'messages' | 'vouches' | 'calendar' | 'assets' | 'peers' | 'invites' | 'contacts' | 'home' | 'drives'
+export type AppName = 'aiChats' | 'activity' | 'reader' | 'notes' | 'names' | 'tabs' | 'spaces' | 'jobs' | 'updates' | 'personas' | 'messages' | 'vouches' | 'calendar' | 'assets' | 'peers' | 'invites' | 'contacts' | 'home' | 'drives' | 'chat'
 export interface AppsResult<T = unknown> { ok: boolean; value?: T; noVault?: boolean; message?: string }
 // Version history and search in drives (backend/lib/drive-history.mjs and drive-search.mjs over
 // RPC_APPS `drives`; the rules are shared/drive-history.mjs and drive-search.mjs). A drive goes as
@@ -403,6 +433,11 @@ export function useBackend (handlers: BackendHandlers): Backend {
     noteLiveListeners.current.add(listener)
     return () => { noteLiveListeners.current.delete(listener) }
   }).current
+  const chatListeners = useRef(new Set<(event: ChatEvent) => void>())
+  const onChatEvent = useRef((listener: (event: ChatEvent) => void) => {
+    chatListeners.current.add(listener)
+    return () => { chatListeners.current.delete(listener) }
+  }).current
 
   useEffect(() => {
     const worklet = new Worklet()
@@ -453,6 +488,9 @@ export function useBackend (handlers: BackendHandlers): Backend {
       }
       else if (req.command === RPC_NOTE_LIVE_EVENT) {
         for (const listener of [...noteLiveListeners.current]) listener(msg)
+      }
+      else if (req.command === RPC_CHAT_EVENT) {
+        for (const listener of [...chatListeners.current]) listener(msg)
       }
       else if (req.command === RPC_AI_EVENT) {
         // Streaming: many frames per reqId, so the sink stays registered until it sees done|error.
@@ -664,6 +702,7 @@ export function useBackend (handlers: BackendHandlers): Backend {
       })
     },
     onNoteLive,
+    onChatEvent,
     aiChat: (messages, opts, handlers) => aiChat(messages, opts, handlers),
     fsList: (driveType, key, ns, path) => fsCall(RPC_FS_LIST, { driveType, key, ns, path }),
     fsRead: (driveType, key, ns, path) => fsCall(RPC_FS_READ, { driveType, key, ns, path }),

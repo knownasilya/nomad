@@ -1,6 +1,6 @@
 # Chat in a shared Space: channels, threads and reactions, each person as their Persona
 
-**Status: Accepted** 2026-12-08, built on desktop as below. The phone is planned (§9), not built.
+**Status: Accepted** 2026-12-08, built on desktop as below, and on the phone (§9, amendment 2).
 Builds on ADR-0029 (Shared Spaces), ADR-0031 (Personas), ADR-0036 (the Persona Inbox) and ADR-0010
 (one drive format).
 
@@ -119,7 +119,7 @@ capability reads or writes a Space Chat: it is other people's words (ADR-0037). 
 the user asking their own assistant from the chat (amendment below): that turn is told the channel or
 thread it was asked in, and it still can't write.
 
-### 9. The phone (planned)
+### 9. The phone (built, see amendment 2)
 
 The store and every rule are in `shared/space-chat.mjs` and run over a small adapter, so the phone's
 backend opens the same Autobase with the same code: `mobile/backend/lib/space-chat.mjs` over
@@ -197,3 +197,51 @@ private thread unless they unlock it.
   `shareAssistant`, `assistantContext`), `ai-shell.ts` (`spaceChat`), `nomad.spaceChat.ask`
   (`fg/internal.ts`), and the page. Run in the app against a stand-in model; not yet with a real
   model or on the phone (§9 gets the same records).
+
+## Amendment 2: Chat on the phone, with notifications (2026-12-08)
+
+The user asked for the chat on the phone too, with notifications. Built as §9 planned, with these
+decisions:
+
+- **Same store, same records.** `mobile/backend/lib/space-chat.mjs` (`createPhoneChat`) opens each
+  shared Space's chat through the DriveManager from the Library's `/chat.json`, and runs
+  `shared/space-chat.mjs` over `autobaseAdapter`. Every rule (who posts, edits, deletes, reacts, who a
+  mention names, what alerts) is the shared one. The UI reaches it over `RPC_APPS` `chat`; a change
+  or a typing frame comes back as `RPC_CHAT_EVENT` (`{ space, kind: 'changed' | 'typing' }`).
+- **How the phone gets its key on the chat.** Two asks, whichever is answered first: the Vault
+  drive-writers flow (`askToEdit`, ADR-0026 §2), which any of the user's computers that writes the
+  chat grants (`drive-writers.ts sync()` already covers any known Autobase); and, when the person can
+  edit the Space and the phone writes its Library, a `member` Space Writer grant, which any member's
+  Device that writes the chat grants. A viewer's phone has only the first, so it posts once one of the
+  user's computers has been online. A phone that writes both the chat and the Library grants other
+  members' `member` asks (`writersToGrant`), as desktop does; revoking stays with desktop.
+- **The Person.** The computer keeps a member's Person in step with their Persona. The phone writes
+  one only when there is none (a member who has only used their phone), so the two never trade a
+  fuller record for a thinner one. People's pictures are read from their Profile Drives by the
+  backend and handed to the screen as data URLs.
+- **Notifications.** The rule is the store's `alerts(memberId, since)` (moved out of desktop's
+  `_checkAlerts`, which now calls it too): a mention, or an answer in a thread the person started or
+  wrote in, from someone else, newer than the mark. The phone keeps its own marks (one per chat, in
+  AsyncStorage), asks `chat`/`notifications` when a chat changes, the Vault changes or the app comes
+  to the front, and shows local notifications (`mobile/lib/useChatNotifications.ts`, Android channel
+  "Chat", Settings → Notifications → Chat). Like Messages: no push server, so it learns while the
+  backend runs; not for the channel or thread on screen; only where the person is (`notifyHere`); a
+  chat seen the first time notifies nothing older. A tap opens the channel or thread.
+- **Typing and online** use the same `nomad/space-chat` Protomux channel and frames
+  (`LIVE_PROTOCOL`, `liveIdInput` in the shared module, hashed with each runtime's SHA-256).
+- **The screen** (`mobile/components/Chat.tsx`, layout rules in `mobile/lib/chatView.ts`): the
+  Space's channels with unread counts (the browser's Space first, others from a switch button),
+  Direct messages → Messages, a channel's messages grouped by person and day, reactions (tap to
+  toggle, hold to see who), threads as their own view, touch and hold for react, reply, copy, edit
+  and delete, `@` suggestions above the keyboard, and "Sam is typing…". It opens from the menu
+  (Chat) and from a notification.
+- **Left on the computer for now:** starting a Space's chat, making, renaming and archiving
+  channels, and asking the Assistant (an @Assistant message is refused on the phone rather than
+  posted for everyone; the phone's AI runs over the Bridge, and the private-thread pane is a later
+  step).
+- **Built:** the files above, `mobile/backend/backend.mjs` (`chat` in `handleApps`, `refreshAll` on
+  Vault changes, `chatPersonFor`), `mobile/lib/useBackend.ts` (types, `onChatEvent`). Tests:
+  `tests/unit/mobile-space-chat.test.js` (a computer's Vault, Library and chat and a phone, as real
+  Autobases replicating in memory: reading, the Vault ask, posting once granted, reactions, the read
+  mark, notifications), `tests/unit/mobile-chat-view.test.js`, and `alerts` in
+  `tests/unit/space-chat.test.js`. Not yet on a real phone.

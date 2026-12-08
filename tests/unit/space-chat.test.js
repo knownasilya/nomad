@@ -216,6 +216,32 @@ describe('the chat store, in memory', () => {
     await expect(store.post({ me: me(ANA), members, channel: ch.id, text: 'hi' })).rejects.toThrow(/archived/)
   })
 
+  it('finds the mentions and answers to tell someone about, both apps the same way', async () => {
+    const store = sc.createChatStore(sc.memoryAdapter(), fakeEnv())
+    const dir = sc.directory(members, [])
+    const old = await store.post({ me: me(ANA), members, channel: 'general', text: 'Old @Ben', people: dir })
+    // Never looked: nothing alerts, and it starts from the newest.
+    expect(await store.alerts(BEN, null)).toEqual({ alerts: [], since: old.id })
+    const mine = await store.post({ me: me(BEN), members, channel: 'general', text: 'Who wants pizza?' })
+    const ping = await store.post({ me: me(ANA), members, channel: 'general', text: '@Ben milk?', people: dir })
+    const answer = await store.post({ me: me(CY), members, channel: 'general', text: 'Me', thread: mine.id })
+    await store.post({ me: me(BEN), members, channel: 'general', text: 'Noted', thread: mine.id }) // his own
+    const other = await store.post({ me: me(ANA), members, channel: 'general', text: 'Not about Ben' })
+    await store.post({ me: me(CY), members, channel: 'general', text: 'Sure', thread: other.id }) // not his thread
+    const roots = new Map()
+    const { alerts, since } = await store.alerts(BEN, old.id, { rootAuthors: roots })
+    expect(alerts.map((a) => a.id)).toEqual([ping.id, answer.id])
+    expect(roots.get('general/' + mine.id)).toBe(BEN)
+    expect((await store.alerts(BEN, since)).alerts).toEqual([])
+  })
+
+  it('keys the typing channel on a hash of the chat key, never the key', () => {
+    const b4aLike = { from: (s, enc) => Buffer.from(s, enc), concat: (l) => Buffer.concat(l) }
+    const input = sc.liveIdInput('ab'.repeat(32), b4aLike)
+    expect(input.toString('hex')).toBe(Buffer.from('nomad/space-chat/live/v1').toString('hex') + 'ab'.repeat(32))
+    expect(sc.LIVE_PROTOCOL).toBe('nomad/space-chat')
+  })
+
   it('writes a Person only when it changed', async () => {
     const store = sc.createChatStore(sc.memoryAdapter(), fakeEnv())
     expect(await store.setPerson({ memberId: ANA, name: 'Ana' })).toBe(true)

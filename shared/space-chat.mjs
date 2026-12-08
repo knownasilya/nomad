@@ -583,6 +583,14 @@ export function laterMark(prev, last) {
 // Typing (ephemeral, never stored)
 // =
 
+// Typing and online travel on a Protomux channel, one per Space Chat, whose id is the SHA-256 of
+// these bytes: never the chat's key, nor its discovery key (the DHT sees that), so only someone who
+// has the chat can open it. Each app hashes them with its own SHA-256.
+export const LIVE_PROTOCOL = 'nomad/space-chat';
+export function liveIdInput(chatKey, b4a) {
+  return b4a.concat([b4a.from('nomad/space-chat/live/v1'), b4a.from(chatKey, 'hex')]);
+}
+
 /** @param {{ memberId: string, channel: string, thread?: string|null }} f */
 export function makeTyping({ memberId, channel, thread = null }, now = Date.now()) {
   if (!isMemberId(memberId) || !isChannelId(channel)) return null;
@@ -1060,6 +1068,40 @@ export function createChatStore(adapter, { now = () => Date.now(), rand = random
     return s;
   }
 
+  // The Messages to tell `memberId` about since `sinceId` (mentionAlerts): mentions of them, and
+  // answers in threads they started or wrote in. `sinceId` null means it never looked: nothing
+  // alerts and it starts from the newest Message. `rootAuthors` caches who wrote each thread's root
+  // ('<channel>/<root>' -> memberId) between calls. -> { alerts, since }
+  async function alerts(memberId, sinceId, { rootAuthors = new Map() } = {}) {
+    const ids = (await channels()).map((c) => c.id);
+    if (!sinceId || !isMessageId(sinceId)) {
+      let next = null;
+      for (const id of ids) {
+        const n = await newest(id);
+        if (n && (!next || n > next)) next = n;
+      }
+      return { alerts: [], since: next };
+    }
+    const list = await since(sinceId, ids);
+    const threads = new Set();
+    for (const m of list) {
+      if (!m.thread) continue;
+      if (m.by === memberId) {
+        threads.add(m.thread);
+        continue;
+      }
+      const k = m.channel + '/' + m.thread;
+      let by = rootAuthors.get(k);
+      if (by === undefined) {
+        const root = await adapter.get(messagePath(m.channel, m.thread)).catch(() => null);
+        by = isMessage(root) ? root.by : '';
+        rootAuthors.set(k, by);
+      }
+      if (by === memberId) threads.add(m.thread);
+    }
+    return mentionAlerts(list, memberId, sinceId, { threadsOf: threads });
+  }
+
   async function post({
     me,
     members,
@@ -1205,6 +1247,7 @@ export function createChatStore(adapter, { now = () => Date.now(), rand = random
     newest,
     since,
     threadsOf,
+    alerts,
     post,
     edit,
     remove,
