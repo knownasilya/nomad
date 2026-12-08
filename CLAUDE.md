@@ -728,7 +728,10 @@ writes and fires alarms over injected I/O; `channel.ts` is the `nomad/object` Pr
 proofs for the host election, visitors' relayed calls; tests `objects-channel.test.js`); `index.ts`
 wires the drive and keeps a writable Device's objects in `<userData>/objects.json`, opened at start.
 Page API `bg/web-apis/bg/objects.ts`. Never change a message's fields or `SIG_CONTEXT` without a new
-`VERSION`. The phone doesn't run objects yet.
+`VERSION`. Devtools are `nomad://objects` (`app/userland/objects/`, the Objects Inspector, internal
+`nomad.objectsDevtools`, `bg/web-apis/bg/objects-devtools.ts`; ADR-0052 amendment 1): raw state, the
+message log with outcomes, the state right after any message (`runtime.ts` `inspect(upTo)`, a separate
+fold), alarms with Fire now (`fireAlarm`), code, and a call by hand. Site info's Tools menu opens it. The phone doesn't run objects yet.
 
 ### Renaming, recoloring and deleting Spaces
 

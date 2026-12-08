@@ -39,6 +39,7 @@ export const BUILTIN_PAGES = [
   { url: 'nomad://ai/setup', title: 'Setup', section: 'AI', app: 'ai', keywords: 'models settings' },
   { url: 'hyper://private/', title: 'My Private Drive', icon: 'fas fa-lock', keywords: 'private' },
   { url: 'nomad://webmcp/', title: 'WebMCP Inspector', icon: 'fas fa-plug', keywords: 'tools devtools' },
+  { url: 'nomad://objects/', title: 'Objects Inspector', icon: 'fas fa-cubes', keywords: 'durable objects devtools state alarms' },
 ];
 
 export const RECENT_LIMIT = 8;

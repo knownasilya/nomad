@@ -230,6 +230,65 @@ export function createObject(deps: ObjectDeps) {
     await refresh();
   }
 
+  // For devtools (nomad://objects): every message in fold order with what it did, and the state
+  // right after `upTo` (a message id), or now. Folds again from the start on its own copy, so it
+  // never touches the live fold. The state is the raw state, not view()'s.
+  async function inspect(upTo: string | null = null) {
+    await refresh();
+    const entries = messages.map((m) => ({
+      id: m.id,
+      seq: m.seq,
+      at: m.at,
+      writer: m.writer,
+      action: m.action,
+      args: m.args,
+      relayed: !!m.relayed,
+      alarm: m.alarm ? m.alarm.key : null,
+      outcome: 'unread' as string,
+      error: null as string | null,
+    }));
+    if (!sandbox) return { code, error: loadError, actions: [] as string[], entries, state: null, alarms: [], upTo: null };
+    const f = newFold();
+    let state = f.state;
+    let alarms = f.alarms();
+    let stopped = false;
+    for (let i = 0; i < messages.length; i++) {
+      const outcome = f.add(messages[i]);
+      entries[i].outcome = outcome;
+      if (outcome === 'rejected') entries[i].error = f.rejected.find((r) => r.id === messages[i].id)?.error || null;
+      if (!stopped) {
+        state = f.state;
+        alarms = f.alarms();
+      }
+      if (upTo && messages[i].id === upTo) stopped = true;
+    }
+    let actions: string[] = [];
+    try {
+      actions = sandbox.actions();
+    } catch {}
+    return {
+      code,
+      error: null,
+      actions,
+      entries,
+      state: JSON.parse(state),
+      alarms: alarms.map((a) => ({ key: a.key, at: a.at, action: a.action, args: a.args })),
+      upTo: stopped ? upTo : null,
+    };
+  }
+
+  // Devtools' "Fire now": append the alarm's message at once, as the host would when it's due.
+  async function fireAlarm(key: string) {
+    await refresh();
+    if (!io.writerKey()) throw new Error('Only a Device that writes this drive can fire an alarm');
+    const a = fold?.alarms().find((x) => x.key === key);
+    if (!a) throw new Error('No such alarm');
+    const msg = await serial(() => append({ at: now(), action: a.action, args: a.args, alarm: { key: a.key, id: a.id } }));
+    await refresh();
+    const rejected = fold?.rejected.find((r) => r.id === msg.id);
+    return { id: msg.id, seq: msg.seq, applied: !!fold?.has(msg.id) && !rejected, error: rejected ? rejected.error : undefined };
+  }
+
   function close() {
     closed = true;
     if (alarmTimer) clearTimeout(alarmTimer);
@@ -246,6 +305,8 @@ export function createObject(deps: ObjectDeps) {
     call,
     read,
     info,
+    inspect,
+    fireAlarm,
     close,
     hostChanged: () => armAlarms(),
     fireAlarms,

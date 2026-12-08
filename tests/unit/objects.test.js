@@ -291,6 +291,45 @@ async function withTwo (fn) {
   }
 }
 
+describe('devtools (nomad://objects)', () => {
+  it('lists every message with what it did, travels to the state after one, and fires an alarm now', { timeout: 30000 }, async () => {
+    await withTwo(async ({ ioA, make }) => {
+      const a = make(ioA, true)
+      await a.open()
+      const r1 = await a.call('order', { item: 'bread', qty: 2 })
+      await a.call('order', { item: '', qty: 0 })
+      const r3 = await a.call('order', { item: 'cake', qty: 1 })
+
+      const now = await a.inspect()
+      expect(now.actions).toEqual(['order', 'remind', 'close'])
+      expect(now.code).toContain('export default')
+      expect(now.entries.map((e) => [e.seq, e.action, e.outcome])).toEqual([[1, 'order', 'applied'], [2, 'order', 'rejected'], [3, 'order', 'applied']])
+      expect(now.entries[1].error).toBe('Order something')
+      expect(now.entries[0]).toMatchObject({ writer: ioA.writerKey(), relayed: false, alarm: null, args: { item: 'bread', qty: 2 } })
+      expect(now.state.orders.map((o) => o.item)).toEqual(['bread', 'cake'])
+      expect(now.alarms.map((x) => x.key)).toEqual(['remind:' + r1.id, 'remind:' + r3.id])
+      expect(now.upTo).toBe(null)
+
+      // The raw state right after the first order: one order, one alarm. The live fold is untouched.
+      const then = await a.inspect(r1.id)
+      expect(then.upTo).toBe(r1.id)
+      expect(then.state.orders.map((o) => o.item)).toEqual(['bread'])
+      expect(then.alarms.length).toBe(1)
+      expect(then.entries.length).toBe(3)
+      expect(a.read(ioA.writerKey()).state.orders.length).toBe(2)
+
+      // Fire now: the alarm's message runs at once, and the alarm is no longer pending.
+      const fired = await a.fireAlarm('remind:' + r1.id)
+      expect(fired).toMatchObject({ applied: true, seq: 4 })
+      const after = await a.inspect()
+      expect(after.entries[3]).toMatchObject({ action: 'remind', alarm: 'remind:' + r1.id, outcome: 'applied' })
+      expect(after.state.orders[0].reminded).toBe(true)
+      expect(after.alarms.map((x) => x.key)).toEqual(['remind:' + r3.id])
+      await expect(a.fireAlarm('remind:' + r1.id)).rejects.toThrow('No such alarm')
+    })
+  })
+})
+
 describe('one object, two Devices', () => {
   it('reach the same state from each other’s calls, with signed callers', { timeout: 30000 }, async () => {
     await withTwo(async ({ A, B, ioA, ioB, make }) => {

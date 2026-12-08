@@ -55,4 +55,17 @@ It also showed that wall-clock order breaks causality, so messages carry a Lampo
   outbox.
 - Snapshots: an object folds its whole history when it opens. Fine for thousands of messages, not
   for millions.
-- A UI to see and stop the objects this Device keeps.
+
+## Amendment 1 (2026-12-08): the Objects Inspector
+
+`nomad://objects` is devtools for objects, on the internal `nomad.objectsDevtools` API
+(`bg/web-apis/bg/objects-devtools.ts`, nomad:// only). It lists the objects this Device opens or keeps,
+and for one shows its raw state (not `view()`'s), every message in fold order with what it did
+(applied, refused and why, a stale or duplicate alarm), the pending alarms, the code and its load
+error. Clicking a message shows the state right after it: `inspect(upTo)` folds again from the start
+on its own copy and never touches the live fold. **Fire now** appends a pending alarm's message at once
+(Writers only), and **Call** makes a call as this Device, the same path a page's call takes, so both
+are real messages every Device sees. **Stop keeping** removes it from `objects.json`. Site info's Tools
+menu on an Autobase drive with `/objects/*.js` opens it on that drive's objects (the one object, if
+there is one).
+
