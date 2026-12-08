@@ -2,6 +2,26 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+## [1.58.0](https://github.com/knownasilya/nomad/compare/v1.57.0...v1.58.0) (2026-12-08)
+
+
+### Features
+
+* chat in a shared Space, with channels, threads, reactions and Personas (ADR-0051) ([d236761](https://github.com/knownasilya/nomad/commit/d23676180b8d515afec0ba6eabb61f82fc38d9b2))
+* **chat:** ask your own assistant with @Assistant, privately until you unlock it ([8bc5df6](https://github.com/knownasilya/nomad/commit/8bc5df6244c071943323dc76670cb6cdd63b0ae5))
+* **editor:** go to files from imports, Quick Open, definitions across files ([52b9f2a](https://github.com/knownasilya/nomad/commit/52b9f2aaaa7c23d8b8fec8ca9f1098289fe8bac9))
+* **machines:** an experimental Linux machine for the drive terminal (ADR-0050) ([c72620f](https://github.com/knownasilya/nomad/commit/c72620fde511f69ad43efe922740547c0fd4d731))
+* **mobile:** Chat in a shared Space on the phone, with notifications ([c345426](https://github.com/knownasilya/nomad/commit/c345426c0ecddbc3ab02abc627663972e3be67aa))
+* **mobile:** nomad.peersockets in drive pages, on desktop's wire ([f682bb4](https://github.com/knownasilya/nomad/commit/f682bb4d4d56da7840869cc6dc4088fe6f208554))
+* nomad.objects, durable objects in a collaborative drive ([9ea286c](https://github.com/knownasilya/nomad/commit/9ea286cb60e21da08cec1998b5ef6de8c970265c))
+
+
+### Bug Fixes
+
+* **editor:** keep the files panel open when switching files ([2440a65](https://github.com/knownasilya/nomad/commit/2440a650f674dd3cac0fe6a6dd1761f054b97b04))
+* **mobile:** back from a tab opened from a link returns to the tab you came from ([2413b3c](https://github.com/knownasilya/nomad/commit/2413b3c539a49b98278fcdf53103c99b53e25a4d))
+* **search:** the URL bar uses the Space's search engines, not the global defaults ([240cdd1](https://github.com/knownasilya/nomad/commit/240cdd18ff0170b9e34fbe12325983a94582dbb5))
+
 ## [1.57.0](https://github.com/knownasilya/nomad/compare/v1.56.0...v1.57.0) (2026-12-07)
 
 
