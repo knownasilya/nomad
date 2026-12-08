@@ -2,6 +2,15 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+## [1.59.0](https://github.com/knownasilya/nomad/compare/v1.58.0...v1.59.0) (2026-12-08)
+
+
+### Features
+
+* **editor:** tree view and inline add/rename in the files panel ([4206e66](https://github.com/knownasilya/nomad/commit/4206e663402e353aa0af30ca528eafa1f28b88c9))
+* **objects:** drive names in the inspector's sidebar open the drive ([5c877ac](https://github.com/knownasilya/nomad/commit/5c877ac7a0607ea181e43e4084c1da5b61ee5f79))
+* **objects:** the Objects Inspector (nomad://objects), and Inspect objects in site info ([f85746a](https://github.com/knownasilya/nomad/commit/f85746a83cb3413b6dcca8b55901913c152ff3a0))
+
 ## [1.58.0](https://github.com/knownasilya/nomad/compare/v1.57.0...v1.58.0) (2026-12-08)
 
 
