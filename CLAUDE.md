@@ -731,7 +731,18 @@ Page API `bg/web-apis/bg/objects.ts`. Never change a message's fields or `SIG_CO
 `VERSION`. Devtools are `nomad://objects` (`app/userland/objects/`, the Objects Inspector, internal
 `nomad.objectsDevtools`, `bg/web-apis/bg/objects-devtools.ts`; ADR-0052 amendment 1): raw state, the
 message log with outcomes, the state right after any message (`runtime.ts` `inspect(upTo)`, a separate
-fold), alarms with Fire now (`fireAlarm`), code, and a call by hand. Site info's Tools menu opens it. The phone doesn't run objects yet.
+fold), alarms with Fire now (`fireAlarm`), code, and a call by hand. Site info's Tools menu opens it.
+
+The runtime, sandbox and channel are `shared/objects-runtime.mjs`, `objects-sandbox.mjs` and
+`objects-channel.mjs` (dependencies passed in); desktop's `runtime.ts`, `sandbox.ts` and `channel.ts` wrap
+them, and the phone runs them too (ADR-0052 amendment 2): `mobile/backend/lib/objects.mjs` over `RPC_OBJECT`
+/ `RPC_OBJECT_EVENT`, `OBJECTS_SHIM` in drive pages, the tab's drive added by `mobile/lib/objectsBridge.ts`.
+The phone's QuickJS is desktop's release with the WebAssembly inlined (`lib/objects-quickjs.mjs`; its
+Emscripten glue needs a TextDecoder for a moment and imports `module`, mapped to a shim in
+`tools/bare-imports.cjs`). Keep `quickjs-emscripten-core` at one version in `app/` and `mobile/`
+(`mobile-backend-deps.test.js`): the step budget must stop code at the same point on every Device. The
+channel pairs on each connection (`mux.pair`), or a Device that opens an object after connecting never
+meets the others. The phone keeps no list of objects; it runs one while a page of its drive is open.
 
 ### Renaming, recoloring and deleting Spaces
 

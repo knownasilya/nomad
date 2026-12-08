@@ -302,7 +302,7 @@ topic.addEventListener('leave',  e => { /* e.peerId */ })
 
 An object's code is the drive's \`/objects/<name>.js\`. Every Writer's calls are signed messages in
 the drive, and every Device folds them in one order through the code, so all reach the same state
-with no server. Only a page of the drive itself can use its objects. Phone pages don't have it yet.
+with no server. Only a page of the drive itself can use its objects. Phone pages have it too.
 
 \`\`\`js
 // /objects/orders.js — runs in a sandbox: no fetch, timers or I/O. Date.now() is the message's time,

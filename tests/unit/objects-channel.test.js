@@ -108,4 +108,36 @@ describe('object channel', () => {
       fs.rmSync(dir, { recursive: true, force: true })
     }
   })
+  // Protomux refuses an open nobody asked for. A Device that opens the object while already
+  // connected to one that has it open (a page opened later, a kept object at start) must still pair.
+  it('pairs when one Device opens the object long after the other', { timeout: 30000 }, async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'objects-channel-late-'))
+    const sa = new Corestore(path.join(dir, 'a'))
+    const sc = new Corestore(path.join(dir, 'c'))
+    const A = new Autobase(sa.namespace('a'), null, { ...AUTOBASE_OPTS, open, apply })
+    await A.ready()
+    const C = new Autobase(sc, A.key, { ...AUTOBASE_OPTS, open, apply })
+    await C.ready()
+    const s1 = sa.replicate(true)
+    const s2 = sc.replicate(false)
+    s1.pipe(s2).pipe(s1)
+    await A.append({ op: 'put', path: '/x', metadata: { mtime: 0, ctime: 0 }, value: '' })
+    await A.update()
+    await until(async () => (await C.update(), C.view.core.length > 0))
+    const drive = hex(A.key)
+    const base = { driveKey: drive, name: 'bakery', onPeersChanged: () => {} }
+    const a = createObjectChannel({ ...base, swarm: swarmOf(s1.noiseStream), store: sa, base: () => A, myWriterKey: () => hex(A.local.key), onCall: async () => 'taken' })
+    await new Promise((r) => setTimeout(r, 500))
+    const c = createObjectChannel({ ...base, swarm: swarmOf(s2.noiseStream), store: sc, base: () => C, myWriterKey: () => null, onCall: async () => null })
+    try {
+      await until(() => c.writersOnline().length === 1)
+      await expect(c.relay('order', {})).resolves.toBe('taken')
+    } finally {
+      a.close()
+      c.close()
+      for (const s of [s1, s2]) s.destroy()
+      await Promise.all([A.close(), C.close()])
+      fs.rmSync(dir, { recursive: true, force: true })
+    }
+  })
 })

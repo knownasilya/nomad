@@ -1,6 +1,6 @@
 # Durable objects in a collaborative drive (nomad.objects)
 
-**Status: Accepted** 2026-12-08, built as below on desktop. Builds on ADR-0010 (the drive API),
+**Status: Accepted** 2026-12-08, built as below on desktop, and on the phone (amendment 2). Builds on ADR-0010 (the drive API),
 ADR-0025 §5 (Writer proofs) and the peersockets rooms. The declarative language that would compile
 to it is issue #258, not this ADR.
 
@@ -50,7 +50,7 @@ It also showed that wall-clock order breaks causality, so messages carry a Lampo
 
 ## Not yet
 
-- The phone doesn't run objects (it would need QuickJS in Bare, and a background host).
+- ~~The phone doesn't run objects.~~ It does since amendment 2, while Nomad is open there.
 - Effects beyond alarms (fetch, notify): they need ADR-0037's per-host asks and an at-least-once
   outbox.
 - Snapshots: an object folds its whole history when it opens. Fine for thousands of messages, not
@@ -68,4 +68,31 @@ on its own copy and never touches the live fold. **Fire now** appends a pending 
 are real messages every Device sees. **Stop keeping** removes it from `objects.json`. Site info's Tools
 menu on an Autobase drive with `/objects/*.js` opens it on that drive's objects (the one object, if
 there is one).
+
+## Amendment 2 (2026-12-08): objects on the phone
+
+A drive page on the phone has `nomad.objects`, and runs the same object desktop does, from the same
+files. The runtime, the sandbox and the channel moved to `shared/objects-runtime.mjs`,
+`shared/objects-sandbox.mjs` and `shared/objects-channel.mjs` (dependencies passed in, so Bare runs
+them); desktop's `bg/objects/runtime.ts`, `sandbox.ts` and `channel.ts` now wrap them. The phone's QuickJS
+is the same release as desktop's (quickjs-emscripten 0.32.0, release-sync) with its WebAssembly
+inlined (`@jitl/quickjs-singlefile-mjs-release-sync`, since a bundle can't load a .wasm file), and a
+test checks that both builds stop a busy loop at the same step, so a step budget refuses the same
+message on both (`tests/unit/mobile-objects.test.js`).
+
+- `mobile/backend/lib/objects.mjs` opens an object the first time a page of its drive asks, over the
+  drive's Autobase (reopened when its tab closed it, writable when the phone made the drive). A phone
+  that doesn't write the drive relays its calls to a Writer online, like a visitor's computer; one that
+  writes it appends its own and takes visitors' calls.
+- The phone keeps no `objects.json`: its backend stops a few minutes after the app leaves the screen,
+  so it is a poor host for alarms. It fires them while it runs, like any Writer.
+- The page's drive comes from its tab: `OBJECTS_SHIM` (`mobile/lib/types.ts`) posts each call to the
+  app, which adds the tab's drive (`mobile/lib/objectsBridge.ts`) and asks the backend over
+  `RPC_OBJECT`; changes come back on `RPC_OBJECT_EVENT` to every tab showing that drive.
+
+**Pairing fix.** Protomux refuses a channel open that nothing on this side asked for, and that closes
+the channel on both sides. A Device that opened an object while already connected to one that had it
+open (the phone opening a page after it had joined the drive, or a computer whose object was kept at
+start) so never paired, and its calls found no Writer online. The channel now pairs on each
+connection's mux (`mux.pair`), so a late open is answered by opening this side again.
 
