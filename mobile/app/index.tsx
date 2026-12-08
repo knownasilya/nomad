@@ -77,6 +77,7 @@ import { SAVED_TABS_KEY, parseSavedTabs, saveSpaceTabs, saveTab, isBlank, type S
 import { sharedAddress, isWebLink, isUnusedTab, desktopUserAgent, menuLink } from '../lib/browserIntents'
 import { findJs } from '../lib/findInPage'
 import { backendCall, createPageLoads, eventScript, parseConn, presentEvents, tabPrefix } from '../lib/peersocketBridge'
+import { backendObjectCall, callId, changeScript, resultScript, tabsForDrive } from '../lib/objectsBridge'
 import { showLabel } from '../lib/tooltip'
 import { routeLink, FEED_JS } from '../lib/webLinks'
 import { isWidgetLink, parseWidgetLink, type WidgetLink } from '../lib/widgetLinks'
@@ -1020,6 +1021,21 @@ export default function Browser () {
           }
         })
       }
+      // nomad.objects (OBJECTS_SHIM): the tab gives the drive, and the answer goes back to the same
+      // WebView, captured now.
+      else if (msg.type === 'nomad-object' && msg.payload) {
+        const id = callId(msg.payload)
+        if (!id) return
+        const wv = webviews.current[tabId]
+        const call = backendObjectCall(tabsRef.current.find((tb) => tb.id === tabId), msg.payload)
+        if ('error' in call) {
+          wv?.injectJavaScript(resultScript(id, { ok: false, message: call.error }))
+          return
+        }
+        backendRef.current.object(call.op, call.args).then((result) => {
+          wv?.injectJavaScript(resultScript(id, result))
+        })
+      }
       else if (msg.type === 'nomad-ai-cancel' && msg.payload && msg.payload.id) {
         aiHandles.current[msg.payload.id]?.cancel()
         delete aiHandles.current[msg.payload.id]
@@ -1034,6 +1050,11 @@ export default function Browser () {
     if (!to) return
     webviews.current[to.tabId]?.injectJavaScript(eventScript(to.page, to.id, event))
   }), [backend.onPeersocket])
+
+  // An object's change goes to every tab showing a page of its drive (backend/lib/objects.mjs).
+  useEffect(() => backend.onObjectEvent((event) => {
+    for (const tab of tabsForDrive(tabsRef.current, event.drive)) webviews.current[tab.id]?.injectJavaScript(changeScript(event))
+  }), [backend.onObjectEvent])
 
   const viewSource = useCallback(() => {
     const a = tabsRef.current.find((tb) => tb.id === activeIdRef.current)

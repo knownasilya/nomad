@@ -3,8 +3,9 @@
 // is those messages folded, in one order, through the code's actions, on every Device that opens it.
 // No server holds it: each Device computes the same state from the same messages.
 //
-// This module is the rules, with no I/O, so they can run anywhere (desktop's bg, tests, later the
-// phone). bg/objects/ does the reading, writing, signing, sandbox and network.
+// This module is the rules, with no I/O, so they can run anywhere (desktop's bg, the phone's backend,
+// tests). objects-runtime.mjs, objects-sandbox.mjs and objects-channel.mjs are the rest, shared by
+// desktop (app/bg/objects/) and the phone (mobile/backend/lib/objects.mjs).
 //
 // Messages
 //   One file per message, written by the Writer that sent it:

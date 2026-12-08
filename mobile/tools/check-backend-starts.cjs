@@ -25,7 +25,8 @@ const RUN_MS = Number(Bare.env?.CHECK_BACKEND_MS) || 5000
 // The overrides `npm run bundle` passes bare-pack (tools/bare-imports.cjs, which runs under Node,
 // so its entry is repeated here; tests/unit/mobile-backend-deps.test.js checks the two agree).
 const IMPORTS = {
-  'node:crypto': new URL('../backend/lib/node-crypto-shim.mjs', 'file://' + __filename).href
+  'node:crypto': new URL('../backend/lib/node-crypto-shim.mjs', 'file://' + __filename).href,
+  'module': new URL('../backend/lib/node-module-shim.mjs', 'file://' + __filename).href
 }
 
 let failed = false

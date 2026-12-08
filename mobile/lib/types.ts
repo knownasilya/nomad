@@ -336,6 +336,67 @@ export const PEERSOCKETS_SHIM = `(function(){
   true;
 })();`
 
+// nomad.objects for a drive page (desktop: app/bg/web-apis/fg/external.ts). get(name) gives a handle
+// with read(), call(action, args), info() and a 'change' event carrying `version`. Each call posts
+// { type: 'nomad-object' } to the app, which adds the tab's drive (never the page's word for it) and
+// asks the backend (backend/lib/objects.mjs, desktop's object run by the same files). Answers come
+// back through __nomadObjectResult(id, result), changes through __nomadObjectEvent(name, version).
+export const OBJECTS_SHIM = `(function(){
+  if (window.__nomadObjects) return;
+  var seq = 0, pending = {}, handles = {};
+  function ask(payload){
+    return new Promise(function(resolve, reject){
+      var id = 'o' + (++seq);
+      payload.id = id;
+      pending[id] = { resolve: resolve, reject: reject };
+      try { window.ReactNativeWebView.postMessage(JSON.stringify({ type: 'nomad-object', payload: payload })); }
+      catch (e) { delete pending[id]; reject(e); }
+    });
+  }
+  window.__nomadObjectResult = function(id, r){
+    var p = pending[id];
+    if (!p) return;
+    delete pending[id];
+    if (r && r.ok) p.resolve(r.value);
+    else p.reject(new Error((r && r.message) || 'The call failed'));
+  };
+  window.__nomadObjectEvent = function(name, version){
+    var list = handles[name] || [];
+    for (var i = 0; i < list.length; i++) {
+      var e = new Event('change');
+      e.version = version;
+      list[i].dispatchEvent(e);
+    }
+  };
+  window.__nomadObjects = {
+    get: function(name){
+      name = String(name);
+      var h = new EventTarget();
+      var add = h.addEventListener.bind(h);
+      var watching = false;
+      h.addEventListener = function(type, fn, opts){
+        if (type === 'change' && !watching) {
+          watching = true;
+          (handles[name] = handles[name] || []).push(h);
+          ask({ action: 'watch', name: name }).catch(function(){});
+        }
+        return add(type, fn, opts);
+      };
+      h.name = name;
+      h.read = function(){
+        return ask({ action: 'read', name: name }).then(function(r){
+          if (!r || !r.ready) throw new Error((r && r.error) || 'The object isn’t ready');
+          return r.state;
+        });
+      };
+      h.call = function(action, args){ return ask({ action: 'call', name: name, call: String(action), args: args === undefined ? null : args }); };
+      h.info = function(){ return ask({ action: 'info', name: name }); };
+      return h;
+    }
+  };
+  true;
+})();`
+
 // Injected into drive WebViews so in-page `nomad.fs.*` calls (used by app frontends like the blog
 // template) work on mobile. Exposes the SAME `nomad.fs` surface as desktop (ADR-0010) — the method
 // list is the canonical shared/fs-manifest.mjs — over a postMessage bridge to the Bare backend
@@ -531,7 +592,9 @@ export const NOMAD_SHIM = `(function(){
     // nomad.session (ADR-0031): SESSION_SHIM, injected just before this.
     session: window.__nomadSession,
     // nomad.peersockets: PEERSOCKETS_SHIM, injected just before this.
-    peersockets: window.__nomadPeersockets
+    peersockets: window.__nomadPeersockets,
+    // nomad.objects: OBJECTS_SHIM, injected just before this.
+    objects: window.__nomadObjects
   };
   // schemas/markdown live on their own api names, so they use a small variant.
   function rpcApi(api, method, url, args){

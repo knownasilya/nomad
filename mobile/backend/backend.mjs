@@ -41,6 +41,9 @@ import { createDriveSearch } from './lib/drive-search.mjs'
 import { createPhoneLiveNotes } from './lib/live-notes.mjs'
 import { createPhoneChat } from './lib/space-chat.mjs'
 import { createPeersockets } from './lib/peersockets.mjs'
+import { createPhoneObjects } from './lib/objects.mjs'
+import { quickjs } from './lib/objects-quickjs.mjs'
+import { sandboxFactory } from '../../shared/objects-sandbox.mjs'
 import sodium from 'sodium-universal'
 import {
   RPC_OPEN,
@@ -92,6 +95,9 @@ import {
   RPC_PEERSOCKET,
   RPC_PEERSOCKET_RESULT,
   RPC_PEERSOCKET_EVENT,
+  RPC_OBJECT,
+  RPC_OBJECT_RESULT,
+  RPC_OBJECT_EVENT,
   DRIVE_HYPERDRIVE,
   DRIVE_AUTOBASE
 } from '../rpc-commands.mjs'
@@ -377,6 +383,36 @@ const peersockets = createPeersockets({
     }
   }
 })
+// nomad.objects for drive pages (lib/objects.mjs, ADR-0052 amendment 2): desktop's object, run by the
+// same files. The drive's Autobase is the one its tab opened, or opened again (writable when this
+// phone made the drive) once a tab closed it.
+const sha256 = (buf) => {
+  const out = b4a.alloc(32)
+  sodium.crypto_hash_sha256(out, buf)
+  return out
+}
+const objects = createPhoneObjects({
+  swarm: manager.swarm,
+  store,
+  getBase: async (keyHex) => (await manager.open(DRIVE_AUTOBASE, keyBuf(keyHex), () => {}, drivesNs[keyHex] || null)).drive,
+  peekBase: (keyHex) => {
+    const base = manager.drives.get(manager.cacheKey(DRIVE_AUTOBASE, keyHex))?.drive || null
+    return base && !base.closing ? base : null
+  },
+  readFile: (base, path) => manager.readFileOf(base, path),
+  putInline: (base, path, text) => manager._put(DRIVE_AUTOBASE, base, path, b4a.from(text), { inline: true }),
+  createSandbox: sandboxFactory(quickjs),
+  emit: (event) => send(RPC_OBJECT_EVENT, event),
+  lib: {
+    Protomux,
+    c,
+    b4a,
+    crypto: hcrypto,
+    sha256,
+    randomHex: (bytes) => b4a.toString(hcrypto.randomBytes(bytes), 'hex')
+  }
+})
+goodbye(() => objects.closeAll())
 // Chat in a shared Space (ADR-0051 §9, lib/space-chat.mjs): each shared Space's chat is opened
 // once the Vault is here, so messages replicate and mention notifications reach this phone while
 // the app runs. A change, or someone typing, goes to the UI as RPC_CHAT_EVENT.
@@ -581,6 +617,7 @@ const rpc = new RPC(IPC, (req) => {
   else if (req.command === RPC_LOGS) handleLogs(msg)
   else if (req.command === RPC_NOTE_LIVE) handleNoteLive(msg)
   else if (req.command === RPC_PEERSOCKET) handlePeersocket(msg)
+  else if (req.command === RPC_OBJECT) handleObject(msg)
 })
 
 // The Logs page: this session's lines after `since`, and the previous session's when asked (to read
@@ -602,6 +639,15 @@ async function handlePeersocket (msg) {
     if (msg.action !== 'send') send(RPC_PEERSOCKET_RESULT, { reqId: msg.reqId, ok: true, value })
   } catch (err) {
     if (msg.action !== 'send') send(RPC_PEERSOCKET_RESULT, { reqId: msg.reqId, ok: false, message: err.message || String(err) })
+  }
+}
+
+// nomad.objects: one answer per call.
+async function handleObject (msg) {
+  try {
+    send(RPC_OBJECT_RESULT, { reqId: msg.reqId, ok: true, value: await objects.handle(msg) })
+  } catch (err) {
+    send(RPC_OBJECT_RESULT, { reqId: msg.reqId, ok: false, message: err.message || String(err) })
   }
 }
 

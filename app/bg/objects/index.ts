@@ -2,7 +2,8 @@
 // ones kept running with no page open. A page opens one of its own drive's objects through
 // nomad.objects (bg/web-apis/bg/objects.ts). While this Device writes that drive, the object is
 // "kept" (<userData>/objects.json) and opened again at the next start, so its alarms fire and
-// visitors' calls are taken with no page open. The phone doesn't run objects yet.
+// visitors' calls are taken with no page open. The phone runs the same objects with the same shared
+// files (mobile/backend/lib/objects.mjs, ADR-0052 amendment 2).
 
 import { app } from 'electron';
 import path from 'path';

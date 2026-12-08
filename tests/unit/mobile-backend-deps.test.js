@@ -108,6 +108,15 @@ describe('the phone backend’s packages are in the mobile build', () => {
     expect(pkg.scripts['check:backend']).toBe('node tools/check-backend.mjs')
   })
 
+  // An object's code must stop at the same step on every Device (shared/objects-sandbox.mjs): the
+  // phone's inlined QuickJS build must be desktop's release.
+  it('pins QuickJS to the same release as desktop', () => {
+    const appLock = lockOf('app/package-lock.json')
+    const core = mobileLock['node_modules/quickjs-emscripten-core']?.version
+    expect(core).toBe(appLock['node_modules/quickjs-emscripten-core']?.version)
+    expect(mobileLock['node_modules/@jitl/quickjs-singlefile-mjs-release-sync']?.version).toBe(appLock['node_modules/@jitl/quickjs-wasmfile-release-sync']?.version)
+  })
+
   it('pins Yjs, y-protocols and lib0 to the same versions as desktop', () => {
     const appLock = lockOf('app/package-lock.json')
     for (const name of ['yjs', 'y-protocols', 'lib0']) {

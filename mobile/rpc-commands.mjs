@@ -45,6 +45,12 @@ export const RPC_PEERSOCKET = 58
 export const RPC_PEERSOCKET_RESULT = 59 // { reqId, ok, value?, message? }
 // A room's or watch()'s event, for one page.
 export const RPC_PEERSOCKET_EVENT = 60 // { conn, kind: 'join' | 'leave' | 'writer' | 'message', topic?, peerId, writerKey?, data?, watch? }
+// nomad.objects for a drive page (backend/lib/objects.mjs, ADR-0052 amendment 2). The app adds the
+// tab's `driveKey`, never the page's. `action` and `args` are a 'call' op's.
+export const RPC_OBJECT = 61 // { reqId, op: 'read' | 'call' | 'info' | 'watch', driveKey, name, action?, args? }
+export const RPC_OBJECT_RESULT = 62 // { reqId, ok, value?, message? }
+// An object's state or info changed, here, replicated in, or an alarm fired. Not a reply.
+export const RPC_OBJECT_EVENT = 63 // { drive, name, version }
 // The Logs page (Settings → Logs): the backend's console lines with id > since, plus the previous
 // session's when `previous` (to read what led up to a crash).
 export const RPC_LOGS = 48 // { reqId, since?, previous? }

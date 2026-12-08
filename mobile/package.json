@@ -31,6 +31,7 @@
   "homepage": "https://github.com/holepunchto/bare-expo#readme",
   "dependencies": {
     "@expo/vector-icons": "^15.1.1",
+    "@jitl/quickjs-singlefile-mjs-release-sync": "^0.32.0",
     "@react-native-async-storage/async-storage": "2.2.0",
     "autobase": "^7.28.1",
     "b4a": "^1.8.1",
@@ -66,6 +67,7 @@
     "lib0": "^0.2.119",
     "marked": "^18.0.5",
     "mime": "^4.1.0",
+    "quickjs-emscripten-core": "^0.32.0",
     "react": "19.2.0",
     "react-dom": "19.2.0",
     "react-native": "0.83.10",
