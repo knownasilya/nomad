@@ -105,6 +105,24 @@ export const setup = function (rpc) {
   // Chat in a shared Space (ADR-0051): nomad://chat.
   internal.spaceChat = Object.assign({}, spaceChatRPC);
   internal.spaceChat.watch = () => fromEventStream(spaceChatRPC.watch());
+  // @Assistant in a channel or thread (ADR-0051 amendment): the user's own assistant, the AI
+  // Sidebar's turn told about that channel (bg/ai-shell.ts `spaceChat`). Its answer comes back here
+  // only; the page keeps it with saveAssistant, and posts it only when the user unlocks it.
+  internal.spaceChat.ask = (messages, o: any = {}) => {
+    const events = fromEventStream(
+      aiShellRPC.chat(messages, {
+        model: o.model,
+        think: o.think,
+        turnId: o.turnId,
+        chatId: o.chatId,
+        spaceChat: { space: o.space, channel: o.channel, thread: o.thread || null },
+      })
+    );
+    if (typeof o.onToolEvent === 'function') events.addEventListener('tool', (e) => o.onToolEvent(e));
+    if (typeof o.onReasoning === 'function') events.addEventListener('reasoning', (e) => o.onReasoning(e.text));
+    return streamToAsyncIterator(events);
+  };
+  internal.spaceChat.aiPrefs = () => aiShellRPC.getPrefs();
   // The user's own assistant, asked from the drive terminal's prompt (nomad://webterm `ai`). The
   // same turn as the AI Sidebar's, about the page the terminal is attached to (bg/ai-shell.ts
   // `terminal`). Its chats are saved with the sidebar's, so they open there too.

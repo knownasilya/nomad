@@ -379,6 +379,9 @@ async function _writeCtx(space: string) {
 
 export async function post(space: string, { channel, text, thread: root = null }) {
   const { chat, me, members, dir } = await _writeCtx(space);
+  // A message for the assistant is never posted (askAssistant keeps it in the Vault).
+  if (sc.asksAssistant(text, dir))
+    throw new Error('A message to the Assistant stays private: ask it from the chat');
   await _keepPerson(chat).catch(() => {});
   const name = dir.find((p) => p.memberId === me.memberId)?.name || '';
   const msg = await chat.store.post({
@@ -433,6 +436,115 @@ export async function markRead(space: string, channel: string, id: string) {
   await vault.putAppRecord(path, sc.makeReadMark(next));
   events.emit('changed', { space });
   return true;
+}
+
+// The assistant (ADR-0051 amendment)
+// =
+//
+// A question to @Assistant and its answers are an Assistant Thread in this person's Vault: their
+// own Devices see it, nobody else does. The turn itself runs in bg/web-apis/bg/ai-shell.ts
+// (`spaceChat`), told about the channel or thread by assistantContext(). shareAssistant() posts it.
+
+// This person's Assistant Threads in one channel, oldest first.
+export async function assistantThreads(space: string, channel: string) {
+  const rows = await vault.listAppRecords(sc.assistantPrefix(space, channel)).catch(() => []);
+  return (rows || [])
+    .map((r: any) => (r && r.value !== undefined ? r.value : r))
+    .filter(sc.isAssistantThread)
+    .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+}
+
+export async function assistantThread(space: string, channel: string, id: string) {
+  const rec = await vault.readAppRecord(sc.assistantPath(space, channel, id)).catch(() => null);
+  return sc.isAssistantThread(rec) ? rec : null;
+}
+
+// Keep an Assistant Thread (the page saves it after each question and answer). Its `shared`
+// stays as it was: only shareAssistant() sets it.
+export async function saveAssistant(space: string, { id, channel, thread = null, turns = [] }) {
+  await _need(space);
+  const prev = await assistantThread(space, channel, id);
+  if (prev && (prev.thread || null) !== (thread || null))
+    throw new Error('That assistant thread belongs somewhere else');
+  const rec = sc.makeAssistantThread({ id, channel, thread, turns, shared: prev?.shared || null });
+  await vault.putAppRecord(sc.assistantPath(space, channel, id), rec);
+  events.emit('changed', { space });
+  return rec;
+}
+
+export async function deleteAssistant(space: string, channel: string, id: string) {
+  await vault.delAppRecord(sc.assistantPath(space, channel, id)).catch(() => {});
+  events.emit('changed', { space });
+  return true;
+}
+
+// Unlock: post the thread's questions and answers to the chat as this person's messages (`ai`
+// 'ask' and 'answer'), as a new public thread or under the thread it was asked in. Asked again
+// after that, the new turns are posted only when unlocked again. → { thread }
+export async function shareAssistant(space: string, channel: string, id: string) {
+  const rec = await assistantThread(space, channel, id);
+  if (!rec) throw new Error('That assistant thread is gone');
+  const { chat, me, members, dir } = await _writeCtx(space);
+  await _keepPerson(chat).catch(() => {});
+  const plan = sc.sharePlan(rec);
+  const name = dir.find((p) => p.memberId === me.memberId)?.name || '';
+  let first: string | null = rec.shared?.thread || null;
+  let last: any = null;
+  for (const step of plan) {
+    const root = step.root === 'first' ? first : step.root;
+    last = await chat.store.post({
+      me,
+      members,
+      channel,
+      text: step.text,
+      thread: root,
+      name,
+      // The assistant's words mention nobody; the asker's question alerts whom it names.
+      mentions: step.ai === 'answer' ? [] : null,
+      people: dir,
+      ai: step.ai,
+    });
+    if (!first) first = last.id;
+  }
+  const thread = rec.thread || first;
+  const next = sc.makeAssistantThread({
+    id: rec.id,
+    channel,
+    thread: rec.thread,
+    turns: rec.turns,
+    shared: { thread, at: new Date().toISOString(), turns: rec.turns.length },
+  });
+  await vault.putAppRecord(sc.assistantPath(space, channel, id), next);
+  if (last) await markRead(space, channel, last.id).catch(() => {});
+  events.emit('changed', { space });
+  return { thread };
+}
+
+// What the assistant is told when asked in `channel` (or in thread `root`): where, and the latest
+// messages there.
+export async function assistantContext(space: string, channel: string, root: string | null = null) {
+  const chat = await _need(space);
+  const me = await _me(space);
+  const ch = await chat.store.channel(channel);
+  if (!ch) throw new Error('That channel is gone');
+  const members = await spaceLibrary.members(space);
+  const people = sc.directory(members, await chat.store.people());
+  let messages: any[] = [];
+  if (root) {
+    const t = await chat.store.thread(channel, root, { myMemberId: me?.memberId || null });
+    messages = t ? [t.root, ...t.replies] : [];
+  } else {
+    messages = (await chat.store.page(channel, { limit: sc.CONTEXT_MESSAGES })).messages;
+  }
+  const rec = (await vault.listSpaces()).find((s) => s.rootDriveKey === space);
+  return sc.assistantContext({
+    spaceName: rec?.name || 'Space',
+    channel: ch,
+    messages,
+    people,
+    me,
+    inThread: !!root,
+  });
 }
 
 // Alerts (mentions and answers)

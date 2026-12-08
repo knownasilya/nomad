@@ -703,6 +703,14 @@ read marks are in their Vault; typing and online go over the `nomad/space-chat` 
 the chat. Mentions and answers notify (`notify_chat`). No page API or AI capability reads it. The
 phone isn't built yet (ADR-0051 §9).
 
+**@Assistant in the chat** (ADR-0051 amendment): a message naming @Assistant or @AI
+(`asksAssistant`) is never posted. It is a private Assistant Thread in the asker's Vault
+(`saveAssistant`), answered by the sidebar's turn with `spaceChat` (`ai-shell.ts`, only from
+nomad://chat, `privateData` always on, told the channel by `assistantContext`), streamed through
+`nomad.spaceChat.ask`. Only **Unlock** (`shareAssistant`, `sharePlan`) posts it, as the asker's
+Messages with `ai: 'ask' | 'answer'`. Keep the page's copy of `asksAssistant`
+(`app/userland/chat/js/main.js`) equal to the shared one, and give the AI no way to post in the chat.
+
 ### Renaming, recoloring and deleting Spaces
 
 Desktop's Spaces menu (`fg/shell-menus/spaces.js`, a pen button on each Space) and the phone's Space
