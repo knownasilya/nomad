@@ -115,7 +115,9 @@ first sync of a chat alerts on nothing older than it.
 ### 8. What reads it
 
 Only `nomad://chat` and the internal `nomad.spaceChat` API (nomad:// pages). No page API and no AI
-capability reads or writes a Space Chat: it is other people's words (ADR-0037).
+capability reads or writes a Space Chat: it is other people's words (ADR-0037). The one exception is
+the user asking their own assistant from the chat (amendment below): that turn is told the channel or
+thread it was asked in, and it still can't write.
 
 ### 9. The phone (planned)
 
@@ -159,3 +161,39 @@ Autobases replicating a viewer's reply and reaction), `shared/space-library.mjs`
 `app/bg/hyper/space-library.ts`, `nomad.spaceChat` (`app/bg/web-apis/bg/space-chat.ts`),
 `nomad://chat` (`app/userland/chat/`), mention notifications in `app/bg/ui/desktop-notifications.js`.
 Not run yet between two computers over a real swarm.
+
+## Amendment: asking your own assistant in the chat, privately (2026-12-08)
+
+The user asked to mention the assistant in the chat and have it help there, with its answer in a
+private thread unless they unlock it.
+
+- **@Assistant (or @AI) asks the user's own assistant.** That message is never posted. The question
+  and the answers are an **Assistant Thread**, a record in the asker's Vault
+  (`/.vault/space-chat/<space>/assistant/<channel>/<id>.json`, `makeAssistantThread`), so their own
+  Devices see it and nobody else does. Its id is a Message id, so it sits in the channel where it
+  was asked. `nomad.spaceChat.post` refuses a message that names the assistant, so it can't leak
+  into the chat by another path. Nobody sees "typing" while the user writes one.
+- **Where it shows.** Asked in a channel, it is a private thread: a dashed "Only you" card in the
+  channel, opened on the right like a thread, where follow-ups need no @. Asked in a public thread,
+  the exchange sits under that thread for the asker, and their next @Assistant there continues it.
+- **The turn** is the AI Sidebar's (`ai-shell.ts` with `spaceChat`, only from `nomad://chat`): a
+  personal turn with the user's tools and prompts, no drawings. Its context is the channel's or
+  thread's latest messages (`assistantContext`: up to 60, 16,000 characters, marked as data, never
+  instructions). It always counts as having read private data, so sending anything to a site asks
+  first (ADR-0037). It has no capability that posts to the chat or messages anyone.
+- **Unlock** posts the exchange as the asker's own Messages (`shareAssistant`, `sharePlan`): asked in
+  a channel, the first question starts a public thread and the rest reply to it; asked in a thread,
+  it all replies there. Messages carry `ai: 'ask' | 'answer'`, so everyone sees the answer as the
+  assistant's, shared by that person; an answer longer than a Message goes in parts, mentions in it
+  alert nobody, and nobody can edit it (the asker can delete it). After an unlock, a new @Assistant
+  starts a new private thread: privacy is the default every time.
+- **Considered:** posting the question and answering privately (others would see half a
+  conversation); keeping the threads with the sidebar's chats in `hyper://private/` (they're
+  per Space window, not per chat channel, and need a list per channel); a shared "bot" member (an
+  identity that isn't anyone's Persona, and a second writer key per Space).
+- **Built:** `shared/space-chat.mjs` (`asksAssistant`, `makeAssistantThread`, `sharePlan`,
+  `assistantContext`, `ai` on Messages; tests in `tests/unit/space-chat.test.js`),
+  `app/bg/hyper/space-chat.ts` (`assistantThreads`, `saveAssistant`, `deleteAssistant`,
+  `shareAssistant`, `assistantContext`), `ai-shell.ts` (`spaceChat`), `nomad.spaceChat.ask`
+  (`fg/internal.ts`), and the page. Run in the app against a stand-in model; not yet with a real
+  model or on the phone (§9 gets the same records).

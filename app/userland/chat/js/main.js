@@ -10,12 +10,30 @@
 // - Everything comes from nomad.spaceChat (bg/web-apis/bg/space-chat.ts); another member's message
 //   arrives on watch(). Text is drawn as text: links open in a new tab on a click, nothing loads.
 //
+// - @Assistant (or @AI) asks the user's own assistant (ADR-0051 amendment). That message is never
+//   posted: the question and the answers are a private Assistant Thread in the user's Vault,
+//   shown only here, only to them. Asked in a channel it opens on the right like a thread; asked in
+//   a thread it sits under that thread. Unlock posts it for everyone (shareAssistant).
+//
 // Routes: /?space=<key>[&channel=<id>][&thread=<id>]   a channel, and a thread in it
+//         /?space=<key>&channel=<id>&ai=<id>             a private Assistant Thread
 //         /?space=<key>&dm=<memberId>                    a direct message
 //
 // Vanilla JS (served as-is, no bundle), styled with the app-stdlib tokens like nomad://messages.
 
+import markdownit from 'nomad://app-stdlib/vendor/markdown-it.js'
+
 const chat = nomad.spaceChat
+
+// The assistant's answers are Markdown, drawn as text: no HTML, no pictures, links open in a tab.
+const md = markdownit({ html: false, linkify: true, breaks: false })
+md.disable('image')
+const linkOpen = md.renderer.rules.link_open || ((tokens, idx, options, env, self) => self.renderToken(tokens, idx, options))
+md.renderer.rules.link_open = (tokens, idx, options, env, self) => {
+  tokens[idx].attrSet('target', '_blank')
+  tokens[idx].attrSet('rel', 'noopener noreferrer')
+  return linkOpen(tokens, idx, options, env, self)
+}
 
 const state = {
   loading: true,
@@ -41,6 +59,9 @@ const state = {
   typing: { channel: '', thread: '' },
   online: [],
   sending: false,
+  // The user's own assistant: their private Assistant Threads in this channel, the one open on
+  // the right (`pane`), and the answers being written now, by thread id.
+  ai: { threads: [], pane: null, running: {} },
 }
 
 init().catch((err) => {
@@ -92,6 +113,7 @@ async function init() {
     if (e.key === 'Escape') {
       if (state.picker) state.picker = null
       else if (state.editing) state.editing = null
+      else if (state.ai.pane) closeAi()
       else if (state.thread) closeThread()
       else return
       render()
@@ -122,6 +144,7 @@ function readRoute() {
   state.channel = u.searchParams.get('channel') || 'general'
   state.thread = u.searchParams.get('thread') || null
   state.dm = u.searchParams.get('dm') || null
+  state.ai.pane = (!state.thread && u.searchParams.get('ai')) || null
 }
 
 function routeUrl() {
@@ -133,6 +156,9 @@ function routeUrl() {
     if (state.thread) {
       q.set('channel', state.channel)
       q.set('thread', state.thread)
+    } else if (state.ai.pane) {
+      q.set('channel', state.channel)
+      q.set('ai', state.ai.pane)
     }
   }
   const s = q.toString()
@@ -174,7 +200,7 @@ async function loadAll({ keepOlder = false } = {}) {
   if (!ch) state.channel = 'general'
   const opening = state.readAtOpen?.channel !== state.channel
   if (opening) state.readAtOpen = { channel: state.channel, last: currentChannel()?.read || null }
-  const jobs = [loadPage()]
+  const jobs = [loadPage(), loadAssistant()]
   if (state.thread) jobs.push(loadThread())
   if (state.dm) jobs.push(loadDm())
   await Promise.all(jobs)
@@ -190,6 +216,11 @@ async function loadPage() {
     state.page = { messages: [], more: false, newest: null }
     state.error = e.message || String(e)
   }
+}
+
+async function loadAssistant() {
+  const got = await chat.assistantThreads(state.space, state.channel).catch(() => null)
+  if (got) state.ai.threads = got
 }
 
 async function loadOlder() {
@@ -328,6 +359,7 @@ function updateTitle() {
     const ch = currentChannel()
     item = ch ? `#${ch.name}` : ''
     if (state.thread) item = `Thread · ${item}`
+    else if (state.ai.pane) item = `Assistant · ${item}`
   }
   const title = [item, state.space ? spaceName() : '', 'Chat'].filter(Boolean).join(' · ')
   if (document.title !== title) document.title = title
@@ -336,7 +368,7 @@ function updateTitle() {
 function render() {
   const app = document.getElementById('app')
   updateTitle()
-  const bodies = [...app.querySelectorAll('.chat-body, .thread-body, .dm-body')].map((b) => ({
+  const bodies = [...app.querySelectorAll('.chat-body, .thread-body, .dm-body, .ai-body')].map((b) => ({
     cls: b.className.split(' ')[0],
     atBottom: b.scrollHeight - b.scrollTop - b.clientHeight < 60,
     top: b.scrollTop,
@@ -344,8 +376,8 @@ function render() {
   const active = document.activeElement
   const focusKey = active?.dataset?.key || null
   const caret = focusKey ? [active.selectionStart, active.selectionEnd] : null
-  app.replaceChildren(renderHeader(), el('div', { class: `layout${state.thread && !state.dm ? ' with-thread' : ''}` }, [renderSidebar(), renderMain(), state.thread && !state.dm ? renderThreadPane() : null]))
-  for (const b of app.querySelectorAll('.chat-body, .thread-body, .dm-body')) {
+  app.replaceChildren(renderHeader(), el('div', { class: `layout${(state.thread || state.ai.pane) && !state.dm ? ' with-thread' : ''}` }, [renderSidebar(), renderMain(), state.dm ? null : state.thread ? renderThreadPane() : state.ai.pane ? renderAiPane() : null]))
+  for (const b of app.querySelectorAll('.chat-body, .thread-body, .dm-body, .ai-body')) {
     const prev = bodies.find((x) => x.cls === b.className.split(' ')[0])
     if (!prev || prev.atBottom) b.scrollTop = b.scrollHeight
     else b.scrollTop = prev.top
@@ -543,6 +575,8 @@ async function createChannel() {
 async function openChannel(id) {
   state.channel = id
   state.thread = null
+  state.ai.pane = null
+  state.ai.threads = []
   state.dm = null
   state.editing = null
   state.channelEdit = null
@@ -617,7 +651,7 @@ function renderChannel() {
     el('div', { class: 'chat-body' }, [
       more ? el('div', { class: 'older' }, [el('button', { class: 'btn', onclick: loadOlder }, ['Show older messages'])]) : null,
       !more ? renderChannelStart(ch) : null,
-      ...renderMessages(msgs, { inThread: false, newLine: state.readAtOpen?.channel === ch.id ? state.readAtOpen.last : null }),
+      ...renderMessages(withPrivate(msgs, more), { inThread: false, newLine: state.readAtOpen?.channel === ch.id ? state.readAtOpen.last : null }),
     ]),
     el('div', { class: 'typing-line main', 'aria-live': 'polite' }, [state.typing.channel]),
     ch.archived ? el('div', { class: 'composer-note' }, ['This channel is archived. Unarchive it to talk here again.']) : renderComposer(`draft:${ch.id}`, `Message #${ch.name}`, null),
@@ -692,7 +726,7 @@ function renderChannelStart(ch) {
     el('div', { class: 'start-icon' }, [icon('hashtag')]),
     el('h3', {}, [`This is the start of #${ch.name}`]),
     el('p', {}, [ch.topic || (ch.id === 'general' ? `Everyone in ${spaceName()} is here.` : `A channel in ${spaceName()}.`)]),
-    el('p', { class: 'start-note' }, ['Messages stay among the Space’s members, on their own devices.']),
+    el('p', { class: 'start-note' }, ['Messages stay among the Space’s members, on their own devices. Type @Assistant to ask your own AI: only you see its answer, until you share it.']),
   ])
 }
 
@@ -704,12 +738,17 @@ function renderMessages(msgs, { inThread, newLine = null, after = null }) {
   let newShown = false
   for (const m of msgs) {
     if (!prev || dayOf(prev.at) !== dayOf(m.at)) out.push(el('div', { class: 'day' }, [el('span', {}, [dayOf(m.at)])]))
+    if (m.privateThread) {
+      out.push(renderPrivateItem(m.privateThread))
+      prev = { at: m.at, by: null }
+      continue
+    }
     const isNew = !inThread && newLine !== undefined && !newShown && (newLine === null ? false : m.id > newLine) && m.by !== state.ov.memberId
     if (isNew) {
       newShown = true
       out.push(el('div', { class: 'new-line' }, [el('span', {}, ['New'])]))
     }
-    const grouped = !!prev && !isNew && prev.by === m.by && dayOf(prev.at) === dayOf(m.at) && new Date(m.at) - new Date(prev.at) < 5 * 60e3 && !prev.deleted && !m.deleted && !(prev.replies && !inThread)
+    const grouped = !!prev && !isNew && prev.by === m.by && (prev.ai === 'answer') === (m.ai === 'answer') && dayOf(prev.at) === dayOf(m.at) && new Date(m.at) - new Date(prev.at) < 5 * 60e3 && !prev.deleted && !m.deleted && !(prev.replies && !inThread)
     out.push(renderMessage(m, { grouped, inThread }))
     prev = m
   }
@@ -719,7 +758,8 @@ function renderMessages(msgs, { inThread, newLine = null, after = null }) {
 function renderMessage(m, { grouped, inThread }) {
   const mine = m.by === state.ov.memberId
   const editing = state.editing?.id === m.id
-  const canEdit = mine && !m.deleted && state.ov.canPost
+  const answer = m.ai === 'answer'
+  const canEdit = mine && !m.deleted && state.ov.canPost && !answer
   const canDelete = !m.deleted && state.ov.canPost && (mine || state.ov.role === 'owner')
   const actions =
     m.deleted || editing || !state.ov.canPost
@@ -734,15 +774,20 @@ function renderMessage(m, { grouped, inThread }) {
     ? el('div', { class: 'msg-text deleted' }, ['This message was deleted.'])
     : editing
       ? renderEditBox(m)
-      : el('div', { class: 'msg-text' }, [...renderRuns(m.runs || [{ text: m.text }]), m.editedAt ? el('span', { class: 'edited', title: `Edited ${new Date(m.editedAt).toLocaleString()}` }, [' (edited)']) : null])
-  return el('div', { class: `msg${grouped ? ' grouped' : ''}${mine ? ' mine' : ''}`, id: `m-${m.id}` }, [
-    el('div', { class: 'msg-gutter' }, [grouped ? el('span', { class: 'msg-time-small', title: new Date(m.at).toLocaleString() }, [timeOf(m.at)]) : avatar(m.by)]),
+      : answer
+        ? mdNode(m.text, 'msg-text')
+        : el('div', { class: 'msg-text' }, [...renderRuns(m.runs || [{ text: m.text }]), m.editedAt ? el('span', { class: 'edited', title: `Edited ${new Date(m.editedAt).toLocaleString()}` }, [' (edited)']) : null])
+  const who = m.author || person(m.by)?.name || m.name || 'Someone'
+  return el('div', { class: `msg${grouped ? ' grouped' : ''}${mine ? ' mine' : ''}${answer ? ' from-assistant' : ''}`, id: `m-${m.id}` }, [
+    el('div', { class: 'msg-gutter' }, [grouped ? el('span', { class: 'msg-time-small', title: new Date(m.at).toLocaleString() }, [timeOf(m.at)]) : answer ? assistantAvatar() : avatar(m.by)]),
     el('div', { class: 'msg-main' }, [
       grouped
         ? null
         : el('div', { class: 'msg-head' }, [
-            el('span', { class: 'msg-name' }, [m.author || person(m.by)?.name || m.name || 'Someone']),
+            el('span', { class: 'msg-name' }, [answer ? 'Assistant' : who]),
+            answer ? el('span', { class: 'msg-sub' }, [`${mine ? 'your' : who + '’s'} AI, shared by ${mine ? 'you' : who}`]) : null,
             el('span', { class: 'msg-time', title: new Date(m.at).toLocaleString() }, [timeOf(m.at)]),
+            m.ai === 'ask' ? el('span', { class: 'chip ai-chip', title: 'Asked the Assistant, then shared' }, [icon('robot'), ' asked the Assistant']) : null,
           ]),
       body,
       m.reactions?.length ? renderReactions(m) : null,
@@ -857,12 +902,13 @@ async function react(m, emoji, on) {
 }
 
 async function reloadVisible() {
-  await Promise.all([loadPage(), state.thread ? loadThread() : null])
+  await Promise.all([loadPage(), loadAssistant(), state.thread ? loadThread() : null])
   render()
 }
 
 async function openThread(id) {
   state.thread = id
+  state.ai.pane = null
   state.dm = null
   go()
   await loadThread()
@@ -889,7 +935,11 @@ function renderComposer(key, placeholder, root) {
       state.drafts[key] = e.target.value
       autosize(e.target)
       suggest(e.target, key)
-      if (e.target.value.trim()) chat.typing(state.space, state.channel, root).catch(() => {})
+      const hint = e.target.closest('.composer-wrap')?.querySelector('.composer-hint')
+      const priv = toAssistant(key)
+      if (hint) hint.hidden = !priv
+      // Nobody sees "typing" for a question to the assistant: it is private.
+      if (e.target.value.trim() && !priv) chat.typing(state.space, state.channel, root).catch(() => {})
     },
     onkeydown: (e) => {
       if (state.mention?.key === key && mentionKeys(e, key)) return
@@ -910,8 +960,10 @@ function renderComposer(key, placeholder, root) {
   })
   box.value = state.drafts[key] || ''
   requestAnimationFrame(() => autosize(box))
-  return el('div', { class: 'composer-wrap' }, [
+  const inAi = key.startsWith('draft:ai:')
+  return el('div', { class: `composer-wrap${inAi ? ' for-ai' : ''}` }, [
     state.mention?.key === key ? renderSuggestions(key) : null,
+    inAi ? null : el('div', { class: 'composer-hint', hidden: !toAssistant(key) }, [icon('lock'), ' Only you will see this and the Assistant’s answer. You can share it after.']),
     el('div', { class: 'composer' }, [
       box,
       el('button', { class: 'icon-btn send', title: 'Send', 'aria-label': 'Send', disabled: state.sending, onclick: () => send(key, root) }, [icon('paper-plane')]),
@@ -927,6 +979,8 @@ function autosize(box) {
 async function send(key, root) {
   const text = (state.drafts[key] || '').trim()
   if (!text || state.sending) return
+  if (key.startsWith('draft:ai:')) return askAgain(key.slice('draft:ai:'.length), key, text)
+  if (asksAssistant(text)) return askAssistant(key, text, root)
   state.sending = true
   try {
     await chat.post(state.space, { channel: state.channel, text, thread: root })
@@ -966,14 +1020,16 @@ function suggest(box, key) {
   render()
 }
 
-function matches(query) {
-  return (state.ov.people || [])
+function matches(query, key = state.mention?.key || '') {
+  const people = (state.ov.people || [])
     .filter((p) => p.memberId !== state.ov.memberId)
     .filter((p) => {
       const name = p.name.toLowerCase()
       return name.startsWith(query) || name.split(/\s+/).some((w) => w.startsWith(query))
     })
-    .slice(0, 6)
+  // The user's own assistant first, except where they are already talking to it.
+  const ai = !key.startsWith('draft:ai:') && ['assistant', 'ai'].some((h) => h.startsWith(query)) ? [{ assistant: true, name: 'Assistant' }] : []
+  return [...ai, ...people].slice(0, 6)
 }
 
 function mentionKeys(e, key) {
@@ -1020,7 +1076,11 @@ function renderSuggestions(key) {
     'div',
     { class: 'suggestions', role: 'listbox', 'aria-label': 'People' },
     list.map((p, i) =>
-      el('button', { class: `suggestion${i === state.mention.index ? ' active' : ''}`, role: 'option', 'aria-selected': i === state.mention.index ? 'true' : 'false', onmousedown: (e) => { e.preventDefault(); pickMention(key, p) } }, [avatar(p.memberId, 'micro'), el('span', {}, [p.name]), el('span', { class: 'presence-text' }, [isOnline(p.memberId) ? 'online' : ''])])
+      el('button', { class: `suggestion${i === state.mention.index ? ' active' : ''}`, role: 'option', 'aria-selected': i === state.mention.index ? 'true' : 'false', onmousedown: (e) => { e.preventDefault(); pickMention(key, p) } }, [
+        p.assistant ? assistantAvatar('micro') : avatar(p.memberId, 'micro'),
+        el('span', {}, [p.name]),
+        el('span', { class: 'presence-text' }, [p.assistant ? 'your AI, answers only you' : isOnline(p.memberId) ? 'online' : '']),
+      ])
     )
   )
 }
@@ -1043,10 +1103,353 @@ function renderThreadPane() {
           renderMessage(t.root, { grouped: false, inThread: true }),
           el('div', { class: 'thread-count' }, [t.replies.length ? `${t.replies.length} ${t.replies.length === 1 ? 'reply' : 'replies'}` : 'No replies yet']),
           ...renderMessages(t.replies, { inThread: true, after: { at: t.root.at, by: null } }),
+          ...privateThreads().filter((x) => x.thread === state.thread).map(renderPrivateBlock),
         ]),
     el('div', { class: 'typing-line side', 'aria-live': 'polite' }, [state.typing.thread]),
     t && !ch?.archived ? renderComposer(key, 'Reply…', state.thread) : null,
   ])
+}
+
+// The user's own assistant (ADR-0051 amendment)
+// =
+
+// The same rule as asksAssistant in shared/space-chat.mjs (tests/unit/space-chat.test.js): an
+// @Assistant or @AI that isn't the start of a person's name.
+function asksAssistant(text) {
+  const lower = String(text || '').toLowerCase()
+  const names = (state.ov?.people || []).map((p) => String(p.name || '').toLowerCase()).filter(Boolean)
+  for (const h of ['assistant', 'ai']) {
+    const needle = '@' + h
+    let at = lower.indexOf(needle)
+    while (at !== -1) {
+      const before = at === 0 ? '' : lower.charAt(at - 1)
+      const next = lower.charAt(at + needle.length)
+      const word = (!before || /\s|[(\[{"'“‘]/.test(before)) && (!next || !/[\p{L}\p{N}_]/u.test(next))
+      const person = names.some((n) => n !== h && lower.startsWith('@' + n, at))
+      if (word && !person) return true
+      at = lower.indexOf(needle, at + 1)
+    }
+  }
+  return false
+}
+
+function toAssistant(key) {
+  return !key.startsWith('draft:ai:') && asksAssistant(state.drafts[key] || '')
+}
+
+// An id that sorts with the channel's messages (shared/space-chat.mjs newMessageId).
+function newId() {
+  const rand = [...crypto.getRandomValues(new Uint8Array(4))].map((b) => b.toString(16).padStart(2, '0')).join('')
+  return Date.now().toString(36).padStart(9, '0') + '-' + rand
+}
+
+// The Assistant Threads only this person sees: not shared yet.
+function privateThreads() {
+  return (state.ai.threads || []).filter((t) => !t.shared)
+}
+
+function aiThread(id) {
+  return (state.ai.threads || []).find((t) => t.id === id) || null
+}
+
+// The channel's messages with this person's private threads in their places.
+function withPrivate(msgs, more) {
+  const first = msgs[0]?.id || ''
+  const own = privateThreads()
+    .filter((t) => !t.thread && (!more || t.id >= first))
+    .map((t) => ({ id: t.id, at: t.turns[0]?.at || new Date().toISOString(), privateThread: t }))
+  if (!own.length) return msgs
+  return [...msgs, ...own].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
+}
+
+function assistantAvatar(size = '') {
+  return el('div', { class: `avatar assistant ${size}`, 'aria-hidden': 'true' }, [icon('robot')])
+}
+
+function mdNode(text, cls = '') {
+  const node = el('div', { class: `md ${cls}` })
+  node.innerHTML = md.render(String(text || ''))
+  return node
+}
+
+function lockChip() {
+  return el('span', { class: 'chip private-chip', title: 'Only you can see this' }, [icon('lock'), ' Only you'])
+}
+
+// A private thread in the channel: the question, as the person asked it, and how it's going.
+function renderPrivateItem(t) {
+  const q = t.turns.find((x) => x.role === 'user')
+  const answers = t.turns.filter((x) => x.role === 'assistant').length
+  const run = state.ai.running[t.id]
+  const status = run && run.status !== 'error' ? 'The Assistant is answering…' : run?.status === 'error' ? 'The Assistant couldn’t answer' : answers ? `${answers} ${answers === 1 ? 'answer' : 'answers'} from the Assistant` : 'No answer yet'
+  return el('div', { class: `msg mine private${state.ai.pane === t.id ? ' open' : ''}`, id: `ai-${t.id}` }, [
+    el('div', { class: 'msg-gutter' }, [avatar(state.ov.memberId)]),
+    el('div', { class: 'msg-main' }, [
+      el('div', { class: 'msg-head' }, [
+        el('span', { class: 'msg-name' }, [person(state.ov.memberId)?.name || 'You']),
+        el('span', { class: 'msg-time', title: new Date(q?.at || Date.now()).toLocaleString() }, [timeOf(q?.at || new Date().toISOString())]),
+        lockChip(),
+      ]),
+      el('div', { class: 'msg-text' }, [q?.text || '']),
+      el('button', { class: 'replies ai-replies', onclick: () => openAi(t.id) }, [
+        assistantAvatar('micro'),
+        el('span', { class: 'replies-count' }, [status]),
+        el('span', { class: 'replies-when' }, ['Only you can see this']),
+      ]),
+    ]),
+  ])
+}
+
+// The questions and answers of one private thread, and the answer being written.
+function renderTurns(t) {
+  const me = person(state.ov.memberId)
+  const out = []
+  for (const x of t.turns) {
+    if (x.role === 'user') {
+      out.push(
+        el('div', { class: 'msg mine' }, [
+          el('div', { class: 'msg-gutter' }, [avatar(state.ov.memberId)]),
+          el('div', { class: 'msg-main' }, [
+            el('div', { class: 'msg-head' }, [el('span', { class: 'msg-name' }, [me?.name || 'You']), el('span', { class: 'msg-time', title: new Date(x.at).toLocaleString() }, [timeOf(x.at)])]),
+            el('div', { class: 'msg-text' }, [x.text]),
+          ]),
+        ])
+      )
+    } else {
+      out.push(renderAnswer({ text: x.text, at: x.at, steps: x.steps || [], status: x.stopped ? 'stopped' : 'done' }))
+    }
+  }
+  const run = state.ai.running[t.id]
+  if (run) out.push(renderAnswer(run, t.id))
+  return out
+}
+
+function renderAnswer(a, runningId = null) {
+  const live = a.status === 'thinking' || a.status === 'writing'
+  const steps = a.steps || []
+  return el('div', { class: 'msg from-assistant' }, [
+    el('div', { class: 'msg-gutter' }, [assistantAvatar()]),
+    el('div', { class: 'msg-main' }, [
+      el('div', { class: 'msg-head' }, [
+        el('span', { class: 'msg-name' }, ['Assistant']),
+        a.at ? el('span', { class: 'msg-time', title: new Date(a.at).toLocaleString() }, [timeOf(a.at)]) : null,
+        live ? el('span', { class: 'spinner', 'aria-label': 'Answering' }) : null,
+        live && runningId ? el('button', { class: 'icon-btn small stop-btn', title: 'Stop the Assistant', 'aria-label': 'Stop the Assistant', onclick: () => stopAssistant(runningId) }, [icon('stop')]) : null,
+      ]),
+      steps.length
+        ? live
+          ? el('div', { class: 'ai-steps' }, steps.slice(-4).map((x) => el('div', { class: `ai-step${x.done ? ' done' : ''}${x.error ? ' failed' : ''}` }, [icon(x.error ? 'times' : x.done ? 'check' : 'circle-notch', x.done || x.error ? '' : 'fa-spin'), ' ', x.label])))
+          : el('details', { class: 'ai-steps' }, [
+              el('summary', {}, [`${steps.length} ${steps.length === 1 ? 'step' : 'steps'}`]),
+              ...steps.map((x) => el('div', { class: `ai-step done${x.error ? ' failed' : ''}` }, [icon(x.error ? 'times' : 'check'), ' ', x.label])),
+            ])
+        : null,
+      a.text ? mdNode(a.text, 'msg-text') : live ? el('div', { class: 'msg-text faint' }, ['Thinking…']) : null,
+      a.status === 'stopped' ? el('div', { class: 'faint small' }, ['Stopped.']) : null,
+      a.status === 'error' ? el('div', { class: 'form-error', role: 'alert' }, [a.error || 'The Assistant couldn’t answer.']) : null,
+    ]),
+  ])
+}
+
+function privateActions(t, where) {
+  const ch = currentChannel()
+  const busy = !!state.ai.running[t.id] && state.ai.running[t.id].status !== 'error'
+  return [
+    state.ov.canPost && !ch?.archived
+      ? el('button', { class: 'btn small unlock-btn', title: `Share this with everyone in ${where}`, disabled: busy || !t.turns.some((x) => x.role === 'assistant'), onclick: () => unlockAssistant(t) }, [icon('lock-open'), ' Unlock'])
+      : null,
+    el('button', { class: 'icon-btn small', title: 'Delete this private thread', 'aria-label': 'Delete this private thread', disabled: busy, onclick: () => deleteAssistant(t) }, [icon('trash')]),
+  ]
+}
+
+// Asked in a thread: the exchange sits under it, only for this person.
+function renderPrivateBlock(t) {
+  return el('div', { class: 'ai-block', id: `ai-${t.id}` }, [
+    el('div', { class: 'ai-block-head' }, [icon('lock'), el('span', {}, ['Only you can see this']), el('span', { class: 'grow' }), ...privateActions(t, 'this thread')]),
+    ...renderTurns(t),
+  ])
+}
+
+// Asked in a channel: a private thread on the right.
+function renderAiPane() {
+  const t = aiThread(state.ai.pane)
+  const ch = currentChannel()
+  return el('aside', { class: 'thread-pane ai-pane' }, [
+    el('div', { class: 'thread-head' }, [
+      el('div', {}, [
+        el('div', { class: 'thread-title' }, [icon('robot'), ' Assistant']),
+        el('div', { class: 'thread-sub' }, [icon('lock'), ` Only you can see this · #${ch?.name || ''}`]),
+      ]),
+      el('div', { class: 'channel-actions' }, [
+        ...(t ? privateActions(t, `#${ch?.name || ''}`) : []),
+        el('button', { class: 'icon-btn', title: 'Close', 'aria-label': 'Close', onclick: () => { closeAi(); render() } }, [icon('times')]),
+      ]),
+    ]),
+    !t
+      ? el('div', { class: 'thread-body ai-body' }, [el('div', { class: 'empty-small' }, ['That private thread is gone.'])])
+      : el('div', { class: 'thread-body ai-body' }, renderTurns(t)),
+    t ? renderComposer(`draft:ai:${t.id}`, 'Ask the Assistant more…', null) : null,
+  ])
+}
+
+async function openAi(id) {
+  state.ai.pane = id
+  state.thread = null
+  state.threadData = null
+  state.dm = null
+  go()
+  render()
+  document.querySelector(`[data-key="draft:ai:${CSS.escape(id)}"]`)?.focus()
+}
+
+function closeAi() {
+  state.ai.pane = null
+  go()
+}
+
+// @Assistant in a channel: a new private thread, opened on the right. In a thread: the private
+// exchange already under it, or a new one.
+async function askAssistant(key, text, root) {
+  let t = root ? privateThreads().filter((x) => x.thread === root).pop() : null
+  if (!t) t = { id: newId(), channel: state.channel, thread: root || null, turns: [], shared: null }
+  state.drafts[key] = ''
+  state.mention = null
+  if (!root) {
+    state.ai.pane = t.id
+    state.thread = null
+    state.threadData = null
+    go()
+  }
+  await runAssistant(t, text)
+}
+
+async function askAgain(id, key, text) {
+  const t = aiThread(id)
+  if (!t) return
+  state.drafts[key] = ''
+  state.mention = null
+  await runAssistant(t, text)
+}
+
+async function runAssistant(t, question) {
+  if (state.ai.running[t.id] && state.ai.running[t.id].status !== 'error') return
+  const space = state.space
+  const channel = t.channel
+  const turns = [...t.turns, { role: 'user', text: question, at: new Date().toISOString() }]
+  let saved
+  try {
+    saved = await chat.saveAssistant(space, { id: t.id, channel, thread: t.thread, turns })
+  } catch (e) {
+    return fail(e)
+  }
+  keepThread(saved)
+  const run = { status: 'thinking', text: '', steps: [], at: null, iterator: null }
+  state.ai.running[t.id] = run
+  render()
+  for (const b of document.querySelectorAll(t.thread ? '.thread-body' : '.ai-body')) b.scrollTop = b.scrollHeight
+
+  let frame = 0
+  const draw = () => {
+    if (frame) return
+    frame = requestAnimationFrame(() => {
+      frame = 0
+      if (state.space === space) render()
+    })
+  }
+  try {
+    const prefs = await chat.aiPrefs().catch(() => ({}))
+    run.iterator = chat.ask(
+      saved.turns.map((x) => ({ role: x.role, content: x.text })),
+      {
+        space,
+        channel,
+        thread: t.thread,
+        chatId: t.id,
+        model: prefs.model || undefined,
+        think: prefs.think,
+        onToolEvent: (e) => {
+          stepOf(run, e)
+          draw()
+        },
+        onReasoning: () => {},
+      }
+    )
+    for (;;) {
+      const { value, done } = await run.iterator.next()
+      if (done) break
+      run.text += value
+      run.status = 'writing'
+      run.steps = run.steps.map((x) => (x.done ? x : { ...x, done: true }))
+      draw()
+    }
+    if (run.stopped && !run.text) run.text = '_Stopped._'
+    const answer = { role: 'assistant', text: run.text || '_No answer._', at: new Date().toISOString(), steps: run.steps.map((x) => ({ label: x.label, ...(x.error ? { error: true } : {}) })), ...(run.stopped ? { stopped: true } : {}) }
+    delete state.ai.running[t.id]
+    keepThread(await chat.saveAssistant(space, { id: t.id, channel, thread: t.thread, turns: [...saved.turns, answer] }))
+  } catch (e) {
+    if (run.stopped) {
+      delete state.ai.running[t.id]
+    } else {
+      run.status = 'error'
+      run.error = e?.message || String(e)
+    }
+  }
+  render()
+}
+
+function stepOf(run, e) {
+  if (!e) return
+  if (e.phase === 'start' || e.phase === 'note') {
+    run.steps = [...run.steps.map((x) => (x.id ? x : { ...x, done: true })), { id: e.phase === 'start' ? e.id : null, label: String(e.summary || e.name || 'Working…').slice(0, 200), done: e.phase === 'note' }]
+  } else if (e.phase === 'end') {
+    run.steps = run.steps.map((x) => (x.id && x.id === e.id ? { ...x, done: true, error: !!e.error } : x))
+  } else if (e.phase === 'detail' && e.summary) {
+    run.steps = run.steps.map((x) => (x.id && x.id === e.id ? { ...x, label: String(e.summary).slice(0, 200) } : x))
+  }
+}
+
+function stopAssistant(id) {
+  const run = state.ai.running[id]
+  if (!run) return
+  run.stopped = true
+  run.iterator?.return?.()
+}
+
+function keepThread(rec) {
+  if (!rec) return
+  const rest = (state.ai.threads || []).filter((x) => x.id !== rec.id)
+  state.ai.threads = [...rest, rec].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
+}
+
+async function unlockAssistant(t) {
+  const ch = currentChannel()
+  const where = t.thread ? 'this thread' : `#${ch?.name || 'this channel'}`
+  if (!confirm(`Share this with everyone in ${where}? Your question and the Assistant’s answer are posted by you, for the whole Space to see.`)) return
+  try {
+    const { thread } = await chat.shareAssistant(state.space, t.channel, t.id)
+    if (state.ai.pane === t.id) {
+      state.ai.pane = null
+      state.thread = thread
+      go()
+    }
+    await loadAll({ keepOlder: true })
+    render()
+  } catch (e) {
+    fail(e)
+  }
+}
+
+async function deleteAssistant(t) {
+  if (!confirm('Delete this private thread? Nobody else saw it.')) return
+  try {
+    await chat.deleteAssistant(state.space, t.channel, t.id)
+    state.ai.threads = state.ai.threads.filter((x) => x.id !== t.id)
+    delete state.ai.running[t.id]
+    if (state.ai.pane === t.id) closeAi()
+    render()
+  } catch (e) {
+    fail(e)
+  }
 }
 
 // A direct message (the Persona Inbox, ADR-0036)

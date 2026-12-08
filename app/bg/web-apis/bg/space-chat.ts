@@ -104,6 +104,27 @@ export default {
     return chat.typingNow(key(space), str(channel), orNull(thread));
   },
 
+  async assistantThreads(space, channel) {
+    return chat.assistantThreads(key(space), str(channel));
+  },
+
+  async saveAssistant(space, o: any = {}) {
+    return chat.saveAssistant(key(space), {
+      id: str(o.id),
+      channel: str(o.channel),
+      thread: orNull(o.thread),
+      turns: Array.isArray(o.turns) ? o.turns : [],
+    });
+  },
+
+  async deleteAssistant(space, channel, id) {
+    return chat.deleteAssistant(key(space), str(channel), str(id));
+  },
+
+  async shareAssistant(space, channel, id) {
+    return chat.shareAssistant(key(space), str(channel), str(id));
+  },
+
   watch() {
     const emitter: any = new EventEmitter();
     const changed = (e) => emitter.emit('changed', { space: e?.space || null });

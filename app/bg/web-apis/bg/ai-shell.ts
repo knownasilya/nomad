@@ -29,6 +29,7 @@ import * as jobChat from '../../ai/job-chat';
 import * as homeLayout from '../../ui/home-layout';
 import * as homeLive from './home-live';
 import * as settingsDb from '../../dbs/settings';
+import * as spaceChat from '../../hyper/space-chat';
 import { createSteering } from '../../ai/steering.mjs';
 
 // The sidebar's one model choice, on this device (ADR-0021).
@@ -51,6 +52,26 @@ function terminalPane(sender) {
   const tab = findTab(sender);
   const own = tab?.findPane?.(sender);
   return own?.attachedPane || tab?.primaryPane || activePane(sender) || own || null;
+}
+
+// nomad://chat asks about its own channel (ADR-0051 amendment): the turn's tab is the chat's own.
+function ownPane(sender) {
+  const tab = findTab(sender);
+  return tab?.findPane?.(sender) || tab?.primaryPane || activePane(sender) || null;
+}
+
+const HEX64 = /^[0-9a-f]{64}$/;
+const MSG_ID = /^[0-9a-z]{9}-[0-9a-f]{8}$/;
+const CHANNEL_ID = /^(general|[0-9a-f]{16})$/;
+
+// { space, channel, thread } from the chat page, checked, or null.
+function spaceChatOf(o) {
+  if (!o || typeof o !== 'object') return null;
+  const space = String(o.space || '').toLowerCase();
+  const channel = String(o.channel || '');
+  const thread = o.thread == null || o.thread === '' ? null : String(o.thread);
+  if (!HEX64.test(space) || !CHANNEL_ID.test(channel) || (thread && !MSG_ID.test(thread))) return null;
+  return { space, channel, thread };
 }
 
 // Commands the AI runs in the drive terminal (runTerminalCommand), waiting for the terminal's
@@ -180,7 +201,15 @@ export default {
     // Asked from the drive terminal (nomad://webterm `ai`), not the sidebar.
     const terminal = opts.terminal && typeof opts.terminal === 'object' ? opts.terminal : null;
     const cwd = terminal && typeof terminal.cwd === 'string' ? terminal.cwd.slice(0, 2000) : '';
-    const paneOf = terminal ? terminalPane : activePane;
+    // Asked with @Assistant in nomad://chat: a private answer about that channel or thread. Only
+    // the chat page itself may ask this way.
+    const inChat = opts.spaceChat ? spaceChatOf(opts.spaceChat) : null;
+    if (opts.spaceChat && (!inChat || !/^nomad:\/\/chat(\/|$)/.test(shell?.getURL?.() || ''))) {
+      return createChatStream(async () => {
+        throw new Error('The assistant is asked from nomad://chat');
+      });
+    }
+    const paneOf = terminal ? terminalPane : inChat ? ownPane : activePane;
     const pane = paneOf(shell);
     if (!pane) {
       return createChatStream(async () => {
@@ -207,7 +236,11 @@ export default {
       });
 
       const drive = await resolveActiveDrive(pane);
-      let context = terminal ? describeTerminal(pane, drive, cwd, await linuxFor(drive))  : describeTab(pane, drive);
+      let context = inChat
+        ? await spaceChat.assistantContext(inChat.space, inChat.channel, inChat.thread)
+        : terminal
+          ? describeTerminal(pane, drive, cwd, await linuxFor(drive))
+          : describeTab(pane, drive);
       if (isAgentHostApp(pane.url)) {
         const hostCtx = await callAgentHost(
           pane,
@@ -229,7 +262,7 @@ export default {
         stage: 'sidebar',
         // The sidebar renders charts, maps and other UI the model writes in openui-lang; the
         // terminal shows text.
-        genUi: !terminal,
+        genUi: !terminal && !inChat,
         currentTab: () => currentTabOf(shell, paneOf),
         context,
         signal,
@@ -237,14 +270,17 @@ export default {
         // Page control remembers "allow similar" per chat, in this window.
         pageChat: chatId ? `${shell.id}:${chatId}` : null,
         // What the AI saves with saveScratch stays for the chat's later turns (scratch.mjs).
-        scratchScope: chatId ? `${terminal ? 'terminal' : 'sidebar'}:${shell.id}:${chatId}` : null,
-        // An earlier answer in this chat read the user's private data (ADR-0037).
-        privateData: opts.privateData === true,
+        scratchScope: chatId
+          ? `${terminal ? 'terminal' : inChat ? 'space-chat' : 'sidebar'}:${shell.id}:${chatId}`
+          : null,
+        // An earlier answer in this chat read the user's private data (ADR-0037). In the Space's
+        // chat it always has: the context is the Space's messages.
+        privateData: opts.privateData === true || !!inChat,
         // runTerminalCommand: the terminal runs the AI's commands where the user sees them.
         terminalRun: terminal ? makeTerminalRun(shell, emitter) : undefined,
         // What the AI makes or changes links back to this chat (ADR-0047). A chat is kept in
         // hyper://private/ of the window's Space (chat-store.js), so the Space goes with it.
-        origin: chatId
+        origin: chatId && !inChat
           ? { chat: chatId, space: await vaultApps.spaceKey({ sender: shell }).catch(() => undefined) }
           : null,
       });
