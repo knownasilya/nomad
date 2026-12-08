@@ -303,6 +303,38 @@ declare namespace Nomad {
     watch(): EventTarget;
   }
 
+  /** A durable object in this page's own drive: its code is /objects/<name>.js. */
+  interface NomadObject extends EventTarget {
+    readonly name: string;
+    /** The state, as the code's view(state, ctx) gives it to this Device. Rejects until the code loads. */
+    read(): Promise<any>;
+    /**
+     * Run one of the code's actions. A Device that writes the drive appends a signed message; any
+     * other relays it to a Writer online (the action sees ctx.caller === null). Resolves once the
+     * message is folded; applied is false and error says why when the action threw.
+     */
+    call(action: string, args?: any): Promise<{ id: string; seq: number; applied: boolean; error?: string }>;
+    /** Whether it's ready, the host, Writers online, pending alarms, refused messages. */
+    info(): Promise<{
+      name: string;
+      ready: boolean;
+      error: string | null;
+      writable: boolean;
+      host: boolean;
+      messages: number;
+      applied: number;
+      alarms: Array<{ key: string; at: number; action: string }>;
+      rejected: Array<{ id: string; error: string }>;
+      peers: number;
+      writersOnline: number;
+    }>;
+    // Events: 'change' (e.version): the state changed; read() it again.
+  }
+  interface Objects {
+    /** An object of this page's collaborative drive, by name (lowercase letters, digits, dashes). */
+    get(name: string): NomadObject;
+  }
+
   interface Contacts {
     requestProfile(): Promise<any>;
     requestContact(): Promise<any>;
@@ -554,6 +586,8 @@ declare namespace Nomad {
     shell: Shell;
     panes: Panes;
     peersockets: Peersockets;
+    /** Durable objects: state folded from the drive's messages through its /objects/<name>.js. */
+    objects: Objects;
     contacts: Contacts;
     /** Log the user in with one of their Personas (ADR-0031). */
     session: SessionApi;

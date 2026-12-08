@@ -715,6 +715,21 @@ nomad://chat, `privateData` always on, told the channel by `assistantContext`), 
 Messages with `ai: 'ask' | 'answer'`. Keep the page's copy of `asksAssistant`
 (`app/userland/chat/js/main.js`) equal to the shared one, and give the AI no way to post in the chat.
 
+### Durable objects (ADR-0052)
+
+`nomad.objects.get(name)` on a collaborative drive's own pages: the drive's `/objects/<name>.js` is
+the code (`initial`, `actions`, `view`), every Writer's calls are signed messages at
+`/.objects/<name>/<writerKey>/<seq>-<id>.json`, and every Device folds them in one order (Lamport
+`seq`, then time, writer, id). Rules, the fold and alarms are `shared/objects.mjs` (tests
+`tests/unit/objects.test.js`); the code runs in QuickJS (`app/bg/objects/sandbox.ts`, never Node's
+`vm`: drive code is untrusted), with the message's time as Date, a seeded Math.random, and a step
+budget so it stops at the same point on every Device. `app/bg/objects/runtime.ts` reads, folds,
+writes and fires alarms over injected I/O; `channel.ts` is the `nomad/object` Protomux channel (Writer
+proofs for the host election, visitors' relayed calls; tests `objects-channel.test.js`); `index.ts`
+wires the drive and keeps a writable Device's objects in `<userData>/objects.json`, opened at start.
+Page API `bg/web-apis/bg/objects.ts`. Never change a message's fields or `SIG_CONTEXT` without a new
+`VERSION`. The phone doesn't run objects yet.
+
 ### Renaming, recoloring and deleting Spaces
 
 Desktop's Spaces menu (`fg/shell-menus/spaces.js`, a pen button on each Space) and the phone's Space
