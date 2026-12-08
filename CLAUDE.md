@@ -1147,6 +1147,19 @@ both platforms. The phone searches Hyperdrives too (a `stamp`, the entry's seq, 
 mtime they lack); desktop searches Autobase drives only. Tests: `tests/unit/mobile-drive-tools.test.js`,
 `mobile-version-history.test.js`.
 
+## Mobile: nomad.peersockets in drive pages
+
+A drive page on the phone has `nomad.peersockets` (`join`, `watch`), on desktop's wire
+(`app/bg/web-apis/bg/peersockets.ts`: Protomux `nomad/peersocket`, channel id
+sha256(driveKey ‖ '/' ‖ topic), message 0 the bytes, message 1 the Writer proof), so a phone and a
+computer with the same drive open talk. The page side is `PEERSOCKETS_SHIM` (`mobile/lib/types.ts`),
+the app routes it in `app/index.tsx` with `mobile/lib/peersocketBridge.ts` (the drive comes from the
+tab, never the page; each topic is a `conn` `<tabId>:<pageLoad>:<id>`, closed with its tab, when the
+tab leaves the drive, or when a newer load of the page speaks), and the rooms are
+`mobile/backend/lib/peersockets.mjs` over `RPC_PEERSOCKET`. Tests:
+`tests/unit/mobile-peersockets.test.js` (against a channel built like desktop's, with desktop's
+proof verifier) and `mobile-peersockets-shim.test.js`. Change the wire on both sides together.
+
 ## Mobile: back goes where you came from
 
 The phone's navigation is a stack (`mobile/lib/navStack.ts`, tests in `tests/unit/mobile-nav-stack.test.js`).

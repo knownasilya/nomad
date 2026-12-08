@@ -76,6 +76,7 @@ import { pagesToKeep } from '../lib/keptPages'
 import { SAVED_TABS_KEY, parseSavedTabs, saveSpaceTabs, saveTab, isBlank, type SavedTab, type SavedTabs } from '../lib/savedTabs'
 import { sharedAddress, isWebLink, isUnusedTab, desktopUserAgent, menuLink } from '../lib/browserIntents'
 import { findJs } from '../lib/findInPage'
+import { backendCall, createPageLoads, eventScript, parseConn, presentEvents, tabPrefix } from '../lib/peersocketBridge'
 import { showLabel } from '../lib/tooltip'
 import { routeLink, FEED_JS } from '../lib/webLinks'
 import { isWidgetLink, parseWidgetLink, type WidgetLink } from '../lib/widgetLinks'
@@ -271,6 +272,8 @@ export default function Browser () {
   const webviews = useRef<Record<string, WebView | null>>({})
   // In-flight nomad.ai.chat() turns from drive pages, by stream id, so a page's cancel can abort them.
   const aiHandles = useRef<Record<string, { cancel: () => void }>>({})
+  // Each tab's newest page load that used nomad.peersockets (lib/peersocketBridge.ts).
+  const peerPagesRef = useRef(createPageLoads())
   // Per-space tab sets: snapshot the current space's tabs on switch, restore the target's.
   const tabsBySpace = useRef<Record<string, { tabs: Tab[]; activeId: string }>>({})
   const activeSpaceIdRef = useRef('')
@@ -745,7 +748,12 @@ export default function Browser () {
       if (!tab) return
       // Same drive, different file? Keep it open — don't close/rejoin.
       const sameDrive = entry.kind === 'hyper' && !!tab.driveKey && hyperKeyOf(entry.url) === tab.driveKey.toLowerCase()
-      if (tab.driveKey && !sameDrive) backend.close(tab.driveType, tab.driveKey)
+      if (tab.driveKey && !sameDrive) {
+        backend.close(tab.driveType, tab.driveKey)
+        // The page's topics were on that drive.
+        backend.peersocket('closeTab', { prefix: tabPrefix(id) })
+        peerPagesRef.current.forget(id)
+      }
       // Any navigation on screen (typed URL, a recent site, back/forward, home button) resets the
       // page's console and leaves the address card and the find bar. A tab kept loaded behind it
       // (a link its page followed) leaves them be.
@@ -996,6 +1004,22 @@ export default function Browser () {
           onPrompt: confirmAiPermission
         })
       }
+      // nomad.peersockets (PEERSOCKETS_SHIM): the tab gives the drive. A new page load in the tab
+      // closes the older load's topics first.
+      else if (msg.type === 'nomad-peersocket' && msg.payload) {
+        const tab = tabsRef.current.find((tb) => tb.id === tabId)
+        const call = backendCall(tab, msg.payload)
+        if (!call) return
+        const stale = peerPagesRef.current.seen(tabId, String(msg.payload.page))
+        if (stale) backendRef.current.peersocket('closeTab', { prefix: stale })
+        const wv = webviews.current[tabId]
+        backendRef.current.peersocket(call.action, call.args).then((result) => {
+          if (!result.ok || (call.action !== 'join' && call.action !== 'watch')) return
+          for (const ev of presentEvents(call.action, result.value)) {
+            wv?.injectJavaScript(eventScript(String(msg.payload.page), String(msg.payload.id), ev))
+          }
+        })
+      }
       else if (msg.type === 'nomad-ai-cancel' && msg.payload && msg.payload.id) {
         aiHandles.current[msg.payload.id]?.cancel()
         delete aiHandles.current[msg.payload.id]
@@ -1003,6 +1027,13 @@ export default function Browser () {
     },
     [navigate, confirmAiPermission, favicons.remember, patch, openFeed]
   )
+
+  // Events for a page's topics (backend/lib/peersockets.mjs) go to the WebView of the tab they name.
+  useEffect(() => backend.onPeersocket((event) => {
+    const to = parseConn(event.conn)
+    if (!to) return
+    webviews.current[to.tabId]?.injectJavaScript(eventScript(to.page, to.id, event))
+  }), [backend.onPeersocket])
 
   const viewSource = useCallback(() => {
     const a = tabsRef.current.find((tb) => tb.id === activeIdRef.current)
@@ -1175,6 +1206,8 @@ export default function Browser () {
       setTabs((prev) => {
         const closing = prev.find((tb) => tb.id === id)
         if (closing?.driveKey) backend.close(closing.driveType, closing.driveKey)
+        backend.peersocket('closeTab', { prefix: tabPrefix(id) })
+        peerPagesRef.current.forget(id)
         delete webviews.current[id]
         const next = prev.filter((tb) => tb.id !== id)
         if (next.length === 0) {
@@ -1197,6 +1230,8 @@ export default function Browser () {
     const closing = tabsRef.current
     rememberClosed(closing.map((tab, at) => ({ tab, at })))
     for (const tb of closing) {
+      backend.peersocket('closeTab', { prefix: tabPrefix(tb.id) })
+      peerPagesRef.current.forget(tb.id)
       if (tb.driveKey) backend.close(tb.driveType, tb.driveKey)
       delete webviews.current[tb.id]
     }

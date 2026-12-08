@@ -259,6 +259,83 @@ export const WEB_NOMAD_SHIM = SESSION_SHIM + `(function(){
   true;
 })();`
 
+// nomad.peersockets for a drive page (desktop: app/bg/web-apis/fg/external.ts). join(topic) and
+// watch() give EventTargets with desktop's events; each posts { type: 'nomad-peersocket' } to the app,
+// which adds the tab's drive (never the page's word for it) and forwards it to the backend
+// (backend/lib/peersockets.mjs, the same wire as desktop, so a phone and a computer with the same
+// drive open talk). Events come back through __nomadPeersocketEvent(page, id, event). `page` is a
+// random id for this page load: the app closes an older load's topics when a new one speaks, and
+// drops events meant for it. Messages cross the bridge as base64 and arrive as Uint8Array.
+export const PEERSOCKETS_SHIM = `(function(){
+  if (window.__nomadPeersockets) return;
+  var page = Math.random().toString(36).slice(2, 10) || 'p';
+  var seq = 0, open = {};
+  function post(payload){
+    payload.page = page;
+    try { window.ReactNativeWebView.postMessage(JSON.stringify({ type: 'nomad-peersocket', payload: payload })); } catch (e) {}
+  }
+  function toBase64(u8){
+    var s = '';
+    for (var i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000));
+    return btoa(s);
+  }
+  function fromBase64(b){
+    var s = atob(b || ''), u8 = new Uint8Array(s.length);
+    for (var i = 0; i < s.length; i++) u8[i] = s.charCodeAt(i);
+    return u8;
+  }
+  function bytes(msg){
+    if (msg instanceof Uint8Array) return msg;
+    if (msg instanceof ArrayBuffer) return new Uint8Array(msg);
+    if (ArrayBuffer.isView(msg)) return new Uint8Array(msg.buffer, msg.byteOffset, msg.byteLength);
+    if (typeof msg === 'string') return new TextEncoder().encode(msg);
+    throw new TypeError('A peersocket message is a Uint8Array');
+  }
+  function target(id, action, topic){
+    var t = new EventTarget();
+    var closed = false;
+    t.close = function(){
+      if (closed) return;
+      closed = true;
+      delete open[id];
+      post({ id: id, action: action === 'join' ? 'leave' : 'close', topic: topic });
+    };
+    open[id] = t;
+    return t;
+  }
+  window.__nomadPeersocketEvent = function(p, id, ev){
+    if (p !== page || !ev) return;
+    var t = open[id];
+    if (!t) return;
+    var e = new Event(ev.kind);
+    e.peerId = ev.peerId;
+    if (ev.kind === 'writer' || ev.kind === 'message') e.writerKey = ev.writerKey || null;
+    if (ev.kind === 'message') e.message = fromBase64(ev.data);
+    t.dispatchEvent(e);
+  };
+  window.__nomadPeersockets = {
+    join: function(topic){
+      if (typeof topic !== 'string' || !topic) throw new TypeError('A topic is a string');
+      var id = 't' + (++seq);
+      var t = target(id, 'join', topic);
+      t.send = function(peerId, msg){
+        if (!open[id]) return;
+        post({ id: id, action: 'send', topic: topic, peerId: String(peerId), data: toBase64(bytes(msg)) });
+      };
+      post({ id: id, action: 'join', topic: topic });
+      return t;
+    },
+    watch: function(){
+      var id = 'w' + (++seq);
+      var t = target(id, 'watch');
+      post({ id: id, action: 'watch' });
+      return t;
+    }
+  };
+  window.addEventListener && window.addEventListener('pagehide', function(){ post({ action: 'closePage' }); });
+  true;
+})();`
+
 // Injected into drive WebViews so in-page `nomad.fs.*` calls (used by app frontends like the blog
 // template) work on mobile. Exposes the SAME `nomad.fs` surface as desktop (ADR-0010) — the method
 // list is the canonical shared/fs-manifest.mjs — over a postMessage bridge to the Bare backend
@@ -452,7 +529,9 @@ export const NOMAD_SHIM = `(function(){
       toHTML: function(md){ return rpcApi('markdown', 'toHTML', null, [md]); }
     },
     // nomad.session (ADR-0031): SESSION_SHIM, injected just before this.
-    session: window.__nomadSession
+    session: window.__nomadSession,
+    // nomad.peersockets: PEERSOCKETS_SHIM, injected just before this.
+    peersockets: window.__nomadPeersockets
   };
   // schemas/markdown live on their own api names, so they use a small variant.
   function rpcApi(api, method, url, args){

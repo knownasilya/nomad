@@ -37,6 +37,14 @@ export const RPC_NOTE_LIVE = 54
 export const RPC_NOTE_LIVE_RESULT = 55 // { reqId, ok, value?: { status, me } | true, message? }
 // The session's side, for one editor: a y-protocols message or the session's status.
 export const RPC_NOTE_LIVE_EVENT = 56 // { id, conn, kind: 'message' | 'status', data?, status? }
+// nomad.peersockets for a drive page (backend/lib/peersockets.mjs), on desktop's wire. `conn` is
+// the app's id for one page (`<tabId>:<n>`); the app adds the tab's `driveKey`, never the page.
+//   { reqId?, action: 'join' | 'send' | 'leave' | 'watch' | 'close' | 'closeTab', conn?, prefix?,
+//     driveKey?, topic?, peerId?, data? (base64) }   'send' gets no reply.
+export const RPC_PEERSOCKET = 58
+export const RPC_PEERSOCKET_RESULT = 59 // { reqId, ok, value?, message? }
+// A room's or watch()'s event, for one page.
+export const RPC_PEERSOCKET_EVENT = 60 // { conn, kind: 'join' | 'leave' | 'writer' | 'message', topic?, peerId, writerKey?, data?, watch? }
 // The Logs page (Settings → Logs): the backend's console lines with id > since, plus the previous
 // session's when `previous` (to read what led up to a crash).
 export const RPC_LOGS = 48 // { reqId, since?, previous? }

@@ -40,6 +40,8 @@ import { createDriveHistory } from './lib/drive-history.mjs'
 import { createDriveSearch } from './lib/drive-search.mjs'
 import { createPhoneLiveNotes } from './lib/live-notes.mjs'
 import { createPhoneChat } from './lib/space-chat.mjs'
+import { createPeersockets } from './lib/peersockets.mjs'
+import sodium from 'sodium-universal'
 import {
   RPC_OPEN,
   RPC_CLOSE,
@@ -87,6 +89,9 @@ import {
   RPC_NOTE_LIVE,
   RPC_NOTE_LIVE_RESULT,
   RPC_NOTE_LIVE_EVENT,
+  RPC_PEERSOCKET,
+  RPC_PEERSOCKET_RESULT,
+  RPC_PEERSOCKET_EVENT,
   DRIVE_HYPERDRIVE,
   DRIVE_AUTOBASE
 } from '../rpc-commands.mjs'
@@ -353,6 +358,25 @@ const liveNotes = createPhoneLiveNotes({
   libraryOf: (space) => libraryOf(space),
   emit: (event) => send(RPC_NOTE_LIVE_EVENT, event)
 })
+// nomad.peersockets for drive pages (lib/peersockets.mjs), on desktop's wire. A room proves this
+// phone writes the drive with the drive's own Autobase, the one the page's tab opened.
+const peersockets = createPeersockets({
+  swarm: manager.swarm,
+  store,
+  getBase: (keyHex) => manager.drives.get(manager.cacheKey(DRIVE_AUTOBASE, keyHex))?.drive || null,
+  emit: (event) => send(RPC_PEERSOCKET_EVENT, event),
+  deps: {
+    Protomux,
+    c,
+    b4a,
+    crypto: hcrypto,
+    sha256: (buf) => {
+      const out = b4a.alloc(32)
+      sodium.crypto_hash_sha256(out, buf)
+      return out
+    }
+  }
+})
 // Chat in a shared Space (ADR-0051 §9, lib/space-chat.mjs): each shared Space's chat is opened
 // once the Vault is here, so messages replicate and mention notifications reach this phone while
 // the app runs. A change, or someone typing, goes to the UI as RPC_CHAT_EVENT.
@@ -556,6 +580,7 @@ const rpc = new RPC(IPC, (req) => {
   else if (req.command === RPC_APPS) handleApps(msg)
   else if (req.command === RPC_LOGS) handleLogs(msg)
   else if (req.command === RPC_NOTE_LIVE) handleNoteLive(msg)
+  else if (req.command === RPC_PEERSOCKET) handlePeersocket(msg)
 })
 
 // The Logs page: this session's lines after `since`, and the previous session's when asked (to read
@@ -567,6 +592,16 @@ async function handleNoteLive (msg) {
     if (msg.action !== 'send') send(RPC_NOTE_LIVE_RESULT, { reqId: msg.reqId, ok: true, value })
   } catch (err) {
     if (msg.action !== 'send') send(RPC_NOTE_LIVE_RESULT, { reqId: msg.reqId, ok: false, message: err.message || String(err) })
+  }
+}
+
+// nomad.peersockets. 'send' carries the page's messages, so it gets no reply.
+async function handlePeersocket (msg) {
+  try {
+    const value = await peersockets.handle(msg)
+    if (msg.action !== 'send') send(RPC_PEERSOCKET_RESULT, { reqId: msg.reqId, ok: true, value })
+  } catch (err) {
+    if (msg.action !== 'send') send(RPC_PEERSOCKET_RESULT, { reqId: msg.reqId, ok: false, message: err.message || String(err) })
   }
 }
 
