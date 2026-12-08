@@ -550,7 +550,7 @@ export async function assistantContext(space: string, channel: string, root: str
 // Alerts (mentions and answers)
 // =
 
-const _rootAuthors = new Map<string, string>(); // `${chat}/${channel}/${id}` -> memberId
+const _rootAuthors = new Map<string, Map<string, string>>(); // chat key -> '<channel>/<root>' -> memberId
 
 async function _checkAlerts(chat: OpenChat) {
   const me = await _me(chat.space);
@@ -560,49 +560,12 @@ async function _checkAlerts(chat: OpenChat) {
     marks = JSON.parse((await settingsDb.get(ALERT_SINCE)) || '{}') || {};
   } catch {}
   const since = marks[chat.key] ?? null;
+  if (!_rootAuthors.has(chat.key)) _rootAuthors.set(chat.key, new Map());
+  // Never looked: it starts from the newest, so a first sync doesn't alert on old messages.
+  const { alerts, since: next } = await chat.store.alerts(me.memberId, since, {
+    rootAuthors: _rootAuthors.get(chat.key),
+  });
   const channels = await chat.store.channels();
-  // Never looked: start from the newest, so a first sync doesn't alert on old messages.
-  const list = since
-    ? await chat.store.since(
-        since,
-        channels.map((c) => c.id)
-      )
-    : [];
-  if (!since) {
-    for (const ch of channels) {
-      const n = await chat.store.newest(ch.id);
-      if (n) list.push({ id: n } as any);
-    }
-  }
-  const threads = new Set<string>();
-  for (const m of list) {
-    if (!sc.isMessage(m) || !m.thread || m.by === me.memberId) continue;
-    const k = `${chat.key}/${m.channel}/${m.thread}`;
-    let by = _rootAuthors.get(k);
-    if (by === undefined) {
-      const root = await chat.sess.base.view
-        .get(sc.messagePath(m.channel, m.thread))
-        .catch(() => null);
-      by = root?.value?.value
-        ? JSON.parse(b4a.toString(b4a.from(root.value.value, 'base64'))).by || ''
-        : '';
-      _rootAuthors.set(k, by);
-    }
-    if (by === me.memberId) threads.add(m.thread);
-  }
-  for (const m of list)
-    if (sc.isMessage(m) && m.by === me.memberId && m.thread) threads.add(m.thread);
-  const real = list.filter((m) => sc.isMessage(m));
-  const { alerts, since: next } = since
-    ? sc.mentionAlerts(real, me.memberId, since, { threadsOf: threads })
-    : {
-        alerts: [],
-        since:
-          list
-            .map((m) => m.id)
-            .sort()
-            .pop() || null,
-      };
   if (next && next !== since) {
     marks[chat.key] = next;
     await settingsDb.set(ALERT_SINCE, JSON.stringify(marks)).catch(() => {});
@@ -632,16 +595,13 @@ async function _checkAlerts(chat: OpenChat) {
 // key (never the key, and never its discovery key, which the DHT sees): only someone who has the
 // chat can open it. It carries `hello` (who this is) and `typing` frames, never messages.
 
-const LIVE_PROTOCOL = 'nomad/space-chat';
+const LIVE_PROTOCOL = sc.LIVE_PROTOCOL;
 const _peers = new Map<string, Map<string, { send: (b: any) => void; memberId: string | null }>>();
 const _typing = new Map<string, Map<string, any>>(); // chat key -> memberId -> frame + seen
 let _liveListening = false;
 
 function _liveId(chatKey: string) {
-  return createHash('sha256')
-    .update('nomad/space-chat/live/v1')
-    .update(b4a.from(chatKey, 'hex'))
-    .digest();
+  return createHash('sha256').update(sc.liveIdInput(chatKey, b4a)).digest();
 }
 
 function _ensureLive() {

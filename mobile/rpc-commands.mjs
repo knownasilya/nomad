@@ -25,7 +25,10 @@ export const RPC_NOMAD = 40 // { reqId, api, method, url?, args } an in-page nom
 //   tabs:   'publish' {spaces, off?} | 'list' {space} — open tabs on the user's Devices (shared/open-tabs.mjs)
 //   jobs:   'list' | 'runs' {id} | 'setEnabled' {id, enabled} | 'run' {id} | 'delete' {id}
 //           | 'notifications' {since} — the user's AI Jobs (shared/jobs.mjs)
-export const RPC_APPS = 46 // { reqId, app: 'reader'|'notes'|'names'|'tabs'|'jobs'|'updates', action, ...args }
+//   chat:   Chat in a shared Space (ADR-0051, backend/lib/space-chat.mjs) — 'spaces' | 'overview'
+//           | 'messages' | 'thread' | 'post' | 'edit' | 'remove' | 'react' | 'markRead' | 'typing'
+//           | 'typingNow' | 'notifications' {since}
+export const RPC_APPS = 46 // { reqId, app: 'reader'|'notes'|'names'|'tabs'|'jobs'|'updates'|'chat'|…, action, ...args }
 // Live editing of the Note open in the editor (ADR-0041, backend/lib/live-notes.mjs). The editor's
 // y-protocols messages go to the Note's session in the backend, which joins the same Note open on
 // the user's computers. 'open' and 'close' reply with one RPC_NOTE_LIVE_RESULT; 'send' doesn't.
@@ -78,6 +81,10 @@ export const RPC_AI_EVENT = 45 // { reqId, kind:'chunk'|'tool'|'reasoning'|'stee
 // The Vault changed, on this phone or another Device, or this phone linked or unlinked one. Not a
 // reply: an open Reader or Notes screen reloads on it, like desktop's nomad.vault.watchAppData().
 export const RPC_VAULT_CHANGED = 50 // {}
+// A Space's chat changed, here or replicated in ('changed'), or who is typing or online in it
+// changed ('typing') (ADR-0051, backend/lib/space-chat.mjs). Not a reply: an open Chat screen
+// reloads on it, and the phone checks for mentions to notify.
+export const RPC_CHAT_EVENT = 57 // { space, kind: 'changed' | 'typing' }
 
 // Drive types understood by the backend resolver.
 export const DRIVE_HYPERDRIVE = 'hyperdrive'
