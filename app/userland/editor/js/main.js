@@ -16,6 +16,7 @@ import './com/files-explorer.js';
 import { ResizeImagePopup } from './com/resize-image-popup.js';
 import { configureLanguageService } from './language-service.js';
 import { registerHtmlEmbeddedProviders } from './html-embedded-ts.js';
+import { CodeNavigation } from './code-navigation';
 
 class EditorApp extends LitElement {
   static get properties() {
@@ -290,6 +291,20 @@ class EditorApp extends LitElement {
           } catch (e) {
             console.error('Failed to set up editor language services', e);
           }
+
+          // Cmd/Ctrl+click on imports and links, go to definition across the drive's files,
+          // Quick Open (Cmd/Ctrl+P), Back/Forward.
+          try {
+            this.nav = new CodeNavigation(monaco, this.editor, {
+              origin: () => (this.url.startsWith('hyper:') ? this.origin : null),
+              currentPath: () => this.resolvedPath || this.pathname,
+              readText: (path) =>
+                this.drive.readFile(path, { encoding: 'utf8', draft: !!this.draftMode }),
+              open: (url) => this.openFromNavigation(url),
+            });
+          } catch (e) {
+            console.error('Failed to set up editor navigation', e);
+          }
         } catch (e) {
           console.error('Editor failed to initialize', e);
         } finally {
@@ -300,7 +315,16 @@ class EditorApp extends LitElement {
   }
 
   resetEditor() {
+    // The drive's code files stay loaded (the one we leave too), so imports between them keep
+    // resolving; everything else goes.
+    const dirty = !!this.editor.getModel() && this.hasChanges;
+    const leaving = this.editor.getModel();
     for (let model of monaco.editor.getModels()) {
+      if (this.nav && this.nav.isBackground(model)) continue;
+      if (this.nav && model === leaving) {
+        this.editor.setModel(null);
+        if (this.nav.adopt(model, dirty)) continue;
+      }
       model.dispose();
     }
 
@@ -340,6 +364,9 @@ class EditorApp extends LitElement {
           return;
         }
       }
+      // The first file decides whether the files panel starts open (a folder or a missing
+      // file opens it, a file closes it). After that it stays as the user left it.
+      const isFirstLoad = !this.url;
       this.url = url;
       history.replaceState({}, '', `/?url=${url}`);
 
@@ -351,7 +378,8 @@ class EditorApp extends LitElement {
       try {
         if (url.startsWith('hyper:')) {
           body = await this.loadDrive(url);
-          this.isFilesOpen = !body;
+          if (!body) this.isFilesOpen = true;
+          else if (isFirstLoad) this.isFilesOpen = false;
         } else if (url.startsWith('http:') || url.startsWith('https:')) {
           this.isFilesOpen = false;
           body = await nomad.browser.fetchBody(url);
@@ -369,11 +397,9 @@ class EditorApp extends LitElement {
         // create a model
         let urlp2 = new URL(url);
         urlp2.pathname = this.resolvedPath || this.pathname;
-        let model = monaco.editor.createModel(
-          body,
-          null,
-          url ? monaco.Uri.parse(urlp2.toString()) : undefined
-        );
+        let modelUri = url ? monaco.Uri.parse(urlp2.toString()) : undefined;
+        if (modelUri && this.nav) this.nav.release(modelUri);
+        let model = monaco.editor.createModel(body, null, modelUri);
 
         // override the model syntax highlighting when the URL doesnt give enough info (no extension)
         if (body && model.getLanguageId() === 'plaintext') {
@@ -417,6 +443,7 @@ class EditorApp extends LitElement {
       }
 
       this.requestUpdate();
+      if (this.nav) this.nav.afterLoad();
 
       if (this.setFocusOnLoad) {
         setTimeout(() => this.editor.focus(), 1);
@@ -828,11 +855,23 @@ class EditorApp extends LitElement {
         <button
           class="transparent"
           title=${this.isFilesOpen ? 'Hide files' : 'Show files'}
+          aria-label=${this.isFilesOpen ? 'Hide files' : 'Show files'}
           @click=${this.onToggleFilesOpen}
           ?disabled=${this.isUnloaded}
         >
           <span class="fas fa-fw fa-columns"></span>
         </button>
+        ${this.url.startsWith('hyper:')
+          ? html`<button
+              class="transparent"
+              title=${`Go to file (${navigator.platform.includes('Mac') ? '⌘P' : 'Ctrl+P'})`}
+              aria-label="Go to file"
+              @click=${() => this.nav && this.nav.quickOpen()}
+              ?disabled=${this.isUnloaded}
+            >
+              <span class="fas fa-fw fa-search"></span>
+            </button>`
+          : ''}
         <span class="divider"></span>
         ${!this.readOnly
           ? html`
@@ -1048,6 +1087,14 @@ class EditorApp extends LitElement {
     if (path === this.resolvedPath) {
       await this.load(this.url, true);
     }
+  }
+
+  // A jump from code navigation (a link, go to definition, Quick Open, Back). Resolves false
+  // when the user chose to keep unsaved changes here.
+  async openFromNavigation(url) {
+    const before = this.url;
+    await this.load(url);
+    return this.url !== before || before === url;
   }
 
   onOpenFile(e) {
