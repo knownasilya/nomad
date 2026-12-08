@@ -272,7 +272,12 @@ function renderSidebar() {
         : null,
     ...gs.map((g) =>
       el('section', { class: 'group' }, [
-        el('h2', { title: g.drive }, [g.title || shortKey(g.drive)]),
+        el('h2', {}, [
+          el('a', { class: 'drive-link', href: `hyper://${g.drive}/`, target: '_blank', title: `Open ${g.title || 'the drive'} (hyper://${shortKey(g.drive)})` }, [
+            el('span', { class: 'drive-title' }, [g.title || shortKey(g.drive)]),
+            icon('external-link-alt', 'drive-link-icon'),
+          ]),
+        ]),
         el(
           'ul',
           {},

@@ -190,6 +190,36 @@ aside .group h2 {
   color: var(--text-color--light);
 }
 
+aside .group h2 a.drive-link {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0;
+  color: inherit;
+  font-weight: inherit;
+}
+
+aside .group h2 a.drive-link:hover {
+  background: none;
+  color: var(--text-color--default);
+  text-decoration: underline;
+}
+
+aside .group h2 .drive-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+aside .group h2 .drive-link-icon {
+  opacity: 0;
+  font-size: 9px;
+}
+
+aside .group h2 a.drive-link:hover .drive-link-icon,
+aside .group h2 a.drive-link:focus-visible .drive-link-icon {
+  opacity: 1;
+}
+
 aside ul {
   margin: 0;
   padding: 0 6px;
