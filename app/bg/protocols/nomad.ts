@@ -606,6 +606,15 @@ async function nomadProtocol(request: Request): Promise<Response> {
     if (requestUrl === 'nomad://settings' || requestUrl.startsWith('nomad://settings/')) {
       return serveAppAsset(requestUrl, path.join(__dirname, 'userland', 'settings'), cb);
     }
+    if (requestUrl === 'nomad://objects' || requestUrl.startsWith('nomad://objects/')) {
+      return serveAppAsset(
+        requestUrl,
+        path.join(__dirname, 'userland', 'objects'),
+        cb,
+        // @ts-ignore
+        { fallbackToIndexHTML: true }
+      );
+    }
     if (requestUrl === 'nomad://webmcp' || requestUrl.startsWith('nomad://webmcp/')) {
       return serveAppAsset(
         requestUrl,

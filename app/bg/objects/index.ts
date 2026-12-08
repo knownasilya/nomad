@@ -225,3 +225,73 @@ export async function closeAll() {
   }
   open.clear();
 }
+
+// --- Devtools (nomad://objects, internal object-devtools API) -------------------------------------
+
+async function titleOf(sess): Promise<string> {
+  try {
+    const buf = await autobases.readContent(sess, '/index.json');
+    const t = buf ? JSON.parse(b4a.toString(buf))?.title : '';
+    return typeof t === 'string' ? t : '';
+  } catch {
+    return '';
+  }
+}
+
+// Every object open on this Device, and the kept ones that failed to open.
+export async function listAll() {
+  const out = [];
+  const seen = new Set<string>();
+  for (const [k, p] of open) {
+    const o = await p.catch(() => null);
+    if (!o) continue;
+    seen.add(k);
+    out.push({
+      drive: o.drive,
+      name: o.name,
+      title: await titleOf(o.sess),
+      kept: false,
+      open: true,
+      ...o.object.info(),
+      peers: o.channel.peers().length,
+      writersOnline: o.channel.writersOnline().length,
+    });
+  }
+  const kept = await readKept();
+  for (const r of out) r.kept = kept.some((x) => x.drive === r.drive && x.name === r.name);
+  for (const x of kept) {
+    if (seen.has(keyOf(x.drive, x.name))) continue;
+    out.push({ drive: x.drive, name: x.name, title: '', kept: true, open: false, ready: false, error: 'Not open on this Device' });
+  }
+  return out;
+}
+
+// The objects a drive has code for (/objects/<name>.js), open or not.
+export async function namesIn(drive: string): Promise<string[]> {
+  if (!/^[0-9a-f]{64}$/.test(drive)) return [];
+  const sess = await autobases.getOrLoadCollaborativeDrive(drive).catch(() => null);
+  if (!sess?.drive) return [];
+  const names = [];
+  for (const { path: p } of await autobases.listRecords(sess, O.CODE_ROOT)) {
+    const m = /^\/objects\/([^/]+)\.js$/.exec(p);
+    if (m && !O.nameError(m[1])) names.push(m[1]);
+  }
+  return names.sort();
+}
+
+export async function inspect(drive: string, name: string, upTo: string | null = null) {
+  const o = await get(drive, name);
+  const peers = o.channel.peers();
+  return {
+    drive,
+    title: await titleOf(o.sess),
+    info: { ...o.object.info(), peers: peers.length, writersOnline: o.channel.writersOnline().length },
+    me: o.sess.base.writable ? hex(o.sess.base.local.key) : null,
+    ...(await o.object.inspect(upTo)),
+  };
+}
+
+export async function fireAlarm(drive: string, name: string, key: string) {
+  const o = await get(drive, name);
+  return o.object.fireAlarm(key);
+}

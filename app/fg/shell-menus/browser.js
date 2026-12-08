@@ -132,6 +132,11 @@ class BrowserMenu extends LitElement {
             <i class="fas fa-fw fa-plug"></i>
             <span class="label">WebMCP Inspector</span>
           </div>
+
+          <div class="menu-item" @click=${(e) => this.onOpenPage(e, 'nomad://objects')}>
+            <i class="fas fa-fw fa-cubes"></i>
+            <span class="label">Objects Inspector</span>
+          </div>
         </div>
 
         <div class="section">

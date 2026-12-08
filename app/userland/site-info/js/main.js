@@ -762,6 +762,13 @@ class SiteInfoApp extends LitElement {
     e.preventDefault();
     e.stopPropagation();
     let rect = e.currentTarget.getClientRects()[0];
+    // An Autobase drive's durable objects (/objects/<name>.js) open in the Objects Inspector.
+    const objectNames = this.info?.collaborative !== undefined
+      ? await Promise.race([
+          nomad.objectsDevtools.namesIn(this.origin).catch(() => []),
+          new Promise((resolve) => setTimeout(() => resolve([]), 1500)),
+        ])
+      : [];
     return contextMenu.create({
       x: rect.right,
       y: rect.bottom,
@@ -792,6 +799,18 @@ class SiteInfoApp extends LitElement {
           click: () =>
             nomad.browser.openUrl(`nomad://versions/?drive=${encodeURIComponent(this.origin)}`, { setActive: true }),
         },
+        objectNames.length
+          ? {
+              icon: 'fas fa-fw fa-cubes',
+              label: objectNames.length === 1 ? `Inspect object “${objectNames[0]}”` : 'Inspect objects',
+              click: () => {
+                const u = new URL('nomad://objects/');
+                u.searchParams.set('drive', this.origin);
+                if (objectNames.length === 1) u.searchParams.set('name', objectNames[0]);
+                nomad.browser.openUrl(u.toString(), { setActive: true });
+              },
+            }
+          : undefined,
         {
           icon: 'far fa-fw fa-list-alt',
           label: 'Hyperdrive Properties',
