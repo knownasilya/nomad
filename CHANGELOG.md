@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+## [1.60.0](https://github.com/knownasilya/nomad/compare/v1.59.0...v1.60.0) (2026-12-08)
+
+
+### Features
+
+* **objects:** run durable objects on the phone ([68b4d63](https://github.com/knownasilya/nomad/commit/68b4d633727fcc32f4688df9dbfc59d405c105f5))
+
 ## [1.59.0](https://github.com/knownasilya/nomad/compare/v1.58.0...v1.59.0) (2026-12-08)
 
 
