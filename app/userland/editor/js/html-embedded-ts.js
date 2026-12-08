@@ -63,6 +63,11 @@ function ensureJsModel(monaco, htmlModel) {
   const key = htmlModel.uri.toString();
   const version = htmlModel.getVersionId();
   let entry = bridged.get(key);
+  // the editor disposes every model when it opens a file; start over on a reopened page
+  if (entry && entry.jsModel.isDisposed()) {
+    bridged.delete(key);
+    entry = undefined;
+  }
   if (entry && entry.version === version) {
     return entry.ranges.length ? entry.jsModel : null;
   }
