@@ -25,6 +25,7 @@ import aiSitesManifest from './manifests/internal/ai-sites';
 import sharedFilesManifest from './manifests/internal/shared-files';
 import personasManifest from './manifests/internal/personas';
 import inboxManifest from './manifests/internal/inbox';
+import spaceChatManifest from './manifests/internal/space-chat';
 
 // internal apis
 import { WEBAPI as loggerAPI } from '../logger';
@@ -49,6 +50,7 @@ import aiSitesAPI from './bg/ai-sites';
 import sharedFilesAPI from './bg/shared-files';
 import personasAPI from './bg/personas';
 import inboxAPI from './bg/inbox';
+import spaceChatAPI from './bg/space-chat';
 import { WEBAPI as downloadsAPI } from '../ui/downloads';
 import { WEBAPI as beakerBrowserAPI } from '../browser';
 
@@ -129,6 +131,7 @@ export const setup = function () {
   rpc.exportAPI('shared-files', sharedFilesManifest, sharedFilesAPI, internalOnly);
   rpc.exportAPI('personas', personasManifest, personasAPI, internalOnly);
   rpc.exportAPI('inbox', inboxManifest, inboxAPI, internalOnly);
+  rpc.exportAPI('space-chat', spaceChatManifest, spaceChatAPI, internalOnly);
 
   // external apis
   rpc.exportAPI('ai', aiManifest, aiAPI, secureOnly('ai'));

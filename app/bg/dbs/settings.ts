@@ -58,8 +58,10 @@ const GLOBAL_SETTINGS = new Set([
   'notify_space_notices',
   'notify_prompts',
   'notify_calendar',
+  'notify_chat',
   'job_notify_since',
   'space_notice_since',
+  'space_chat_alert_since',
   'calendar_remind_since',
 ]);
 
@@ -105,6 +107,8 @@ export const setup = async function (opts: { userDataPath: string; homePath?: st
     notify_prompts: 1,
     // Reminders for calendar events that have one (shared/calendar.mjs remindersBetween).
     notify_calendar: 1,
+    // A mention of you, or an answer in a thread you wrote in, in a shared Space's chat (ADR-0051).
+    notify_chat: 1,
     auto_redirect_to_dat: 1,
     custom_start_page: 'blank',
     new_tab: 'nomad://desktop/',

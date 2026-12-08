@@ -688,6 +688,21 @@ shared Space reads stale data. UI: My Library → Sharing (`library/js/views/sha
 Spaces, the user's other shared Spaces with Open (`nomad.vault.openSpace`), Set up a home and Join), **Ask to
 edit** in site-info, **Join a shared space** in the phone's Space switcher.
 
+### Chat in a shared Space (ADR-0051)
+
+A shared Space can have a **Space Chat**: its own Autobase on the Drive reducer, named by the Space
+Library's `/chat.json`, with channels, threads, reactions and mentions. Every member writes it,
+viewers too: a Device asks with a Space Writer grant of kind `member` (an editor writes it; a
+viewer's goes over `nomad/space-control`, `acceptsRelayedGrant`), and any Device that writes the chat
+adds the key (`writersToGrant(…, chat)`). Records, rules and the store (over a small adapter, so the
+phone can run it) are `shared/space-chat.mjs` (tests `tests/unit/space-chat.test.js`); desktop is
+`app/bg/hyper/space-chat.ts` behind internal `nomad.spaceChat`, drawn by `nomad://chat`
+(`app/userland/chat/`). Each member shows as the Persona their Space uses (their `/people/` record);
+read marks are in their Vault; typing and online go over the `nomad/space-chat` Protomux channel
+(id a hash of the chat key, never stored). Direct messages are Persona Inbox Conversations drawn in
+the chat. Mentions and answers notify (`notify_chat`). No page API or AI capability reads it. The
+phone isn't built yet (ADR-0051 §9).
+
 ### Renaming, recoloring and deleting Spaces
 
 Desktop's Spaces menu (`fg/shell-menus/spaces.js`, a pen button on each Space) and the phone's Space

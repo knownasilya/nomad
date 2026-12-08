@@ -16,6 +16,7 @@ import * as vault from '../hyper/vault';
 import * as devicePresence from '../hyper/device-presence';
 import * as liveNotes from '../notes/live-notes';
 import * as driveWriters from '../hyper/drive-writers';
+import * as spaceChat from '../hyper/space-chat';
 import * as spaceLibrary from '../hyper/space-library';
 
 const logger = logLib.get().child({ category: 'hyper', subcategory: 'filesystem' });
@@ -224,6 +225,8 @@ export async function setup() {
       driveWriters.watch();
       // Shared Spaces (ADR-0029): open their Space Libraries so they replicate.
       if (sess) spaceLibrary.watchAll().catch(() => {});
+      // Their chats (ADR-0051): open each so messages replicate and alert with no page open.
+      if (sess) spaceChat.watchAll().catch(() => {});
     })
     .catch((e) => logger.warn('Vault startup load failed', { error: e.toString() }));
 

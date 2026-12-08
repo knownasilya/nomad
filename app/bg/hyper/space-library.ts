@@ -300,6 +300,61 @@ export async function notices(space) {
   };
 }
 
+// The Space Chat (ADR-0051)
+// =
+// The Library names the Space's chat, an Autobase of its own that every member writes
+// (bg/hyper/space-chat.ts). These read and write that pointer; the chat itself is opened there.
+
+async function _chatPointer(sess) {
+  const rec = await autobases.readJson(sess, sl.LIB_CHAT).catch(() => null);
+  return sl.isChatPointer(rec) ? rec : null;
+}
+
+// The Space Chat's pointer ({ key, createdBy, createdAt }), or null when it has none yet.
+export async function chatPointer(space) {
+  const lib = await forSpace(space);
+  return lib ? _chatPointer(lib.sess) : null;
+}
+
+// Name `key` as the Space's chat. Returns the pointer the Library keeps after it updates, which is
+// another Device's when two started one at once.
+export async function setChatPointer(space, key) {
+  const lib = await forSpace(space);
+  if (!lib?.writable) throw new Error('Only someone who can edit this Space can start its chat');
+  const prev = await _chatPointer(lib.sess);
+  if (prev) return prev;
+  await putIn(lib.sess, sl.LIB_CHAT, sl.makeChatPointer({ key, createdBy: lib.memberId }));
+  await lib.sess.base.update().catch(() => {});
+  return _chatPointer(lib.sess);
+}
+
+// Ask for this Device's key on the Space Chat. Someone who can edit the Space writes the grant
+// (any member's Device that writes the chat then adds the key with no prompt); a viewer can't
+// write the Library, so the ask goes over nomad/space-control, like a viewer's ask for a Drive.
+export async function askForChat(space, chatKey, writerKey, { device = null } = {}) {
+  const lib = await forSpace(space);
+  if (!lib?.memberId) return false;
+  const grants = (await listIn(lib.sess, sl.WRITERS_PREFIX + chatKey + '/')).map((r) => r.value);
+  if (sl.writerState(grants, { drive: chatKey, writerKey })) return false;
+  const rec = sl.makeSpaceWriter({
+    drive: chatKey,
+    writerKey,
+    memberId: lib.memberId,
+    device,
+    kind: 'member',
+  });
+  if (lib.writable) {
+    await putIn(lib.sess, sl.writerGrantPath(chatKey, writerKey), rec);
+  } else {
+    if (!_outgoing.has(lib.library)) _outgoing.set(lib.library, []);
+    const list = _outgoing.get(lib.library);
+    if (!list.some((r) => r.drive === chatKey && r.writerKey === writerKey)) list.push(rec);
+    _sendAll(lib.library);
+  }
+  logger.info('Asked to write a space’s chat', { space, role: lib.role });
+  return true;
+}
+
 // Members and roles (ADR-0029 §3, §8)
 // =
 
@@ -875,7 +930,8 @@ export async function sync(library) {
       if (drive?.writable) writable.add(key);
     }
     const canWrite = (d) => writable.has(d);
-    for (const g of sl.writersToGrant(grants, list, canWrite)) {
+    const chat = (await _chatPointer(lib.sess))?.key || null;
+    for (const g of sl.writersToGrant(grants, list, canWrite, chat)) {
       try {
         const drive = autobases.getCollaborativeDrive(g.drive);
         await drive.base.append({ addWriter: g.writerKey });
@@ -885,7 +941,7 @@ export async function sync(library) {
           sl.writerGrantPath(g.drive, g.writerKey),
           sl.markWriterGranted(g, lib.memberId)
         );
-        logger.info('Granted a member’s writer key on a drive', { drive: g.drive });
+        logger.info('Granted a member’s writer key on a drive', { drive: g.drive, kind: g.kind });
       } catch (e) {
         logger.warn('Could not grant a member’s writer key', {
           drive: g.drive,
@@ -1007,7 +1063,7 @@ function _openControl(conn, library) {
           if (
             msg?.type === 'access-request' &&
             sl.isSpaceWriter(msg.grant) &&
-            msg.grant.kind === 'request'
+            (msg.grant.kind === 'request' || msg.grant.kind === 'member')
           ) {
             _receive(library, msg.grant).catch(() => {});
           }
@@ -1049,16 +1105,18 @@ async function _receive(library, grant) {
   await _keepRequest(library, grant);
 }
 
-// Write a viewer's ask down, after checking the member it names is a viewer of this Space.
+// Write a viewer's ask down, after checking the member it names may ask for it: a viewer's ask
+// for one Drive, or any member's key on the Space Chat (ADR-0051).
 async function _keepRequest(library, grant) {
   const sess = await open(library);
   const member = await autobases.readJson(sess, sl.memberPath(grant.memberId)).catch(() => null);
-  if (!sl.isMember(member) || member.role !== 'viewer') return;
+  const chat = (await _chatPointer(sess))?.key || null;
+  if (!sl.acceptsRelayedGrant(grant, member, chat)) return;
   const path = sl.writerGrantPath(grant.drive, grant.writerKey);
   if (await autobases.readJson(sess, path)) return;
-  const rec = sl.makeSpaceWriter({ ...grant, kind: 'request' }, grant.requestedAt);
+  const rec = sl.makeSpaceWriter({ ...grant }, grant.requestedAt);
   await putIn(sess, path, rec);
   const space = await _spaceOfLibrary(library);
-  logger.info('Kept a viewer’s ask to edit a drive', { space, drive: grant.drive });
+  logger.info('Kept a member’s ask', { space, drive: grant.drive, kind: grant.kind });
   events.emit('changed', { space });
 }

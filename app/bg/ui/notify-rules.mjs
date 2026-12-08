@@ -17,6 +17,7 @@ export const SETTINGS = {
   spaces: 'notify_space_notices',
   prompts: 'notify_prompts',
   calendar: 'notify_calendar',
+  chat: 'notify_chat',
 };
 // Where this computer keeps what it already showed: a run's finishedAt, and a notice id per Space
 // Library. Both are the sender's clock, never this computer's.
