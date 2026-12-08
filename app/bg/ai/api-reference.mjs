@@ -298,6 +298,39 @@ topic.addEventListener('writer', e => { /* e.peerId, e.writerKey */ })
 topic.addEventListener('leave',  e => { /* e.peerId */ })
 \`\`\`
 
+## nomad.objects — Durable objects in a collaborative drive
+
+An object's code is the drive's \`/objects/<name>.js\`. Every Writer's calls are signed messages in
+the drive, and every Device folds them in one order through the code, so all reach the same state
+with no server. Only a page of the drive itself can use its objects. Phone pages don't have it yet.
+
+\`\`\`js
+// /objects/orders.js — runs in a sandbox: no fetch, timers or I/O. Date.now() is the message's time,
+// Math.random() is seeded, so every Device computes the same thing. Actions are synchronous.
+export default {
+  initial: () => ({ orders: [] }),
+  actions: {
+    order (state, { item }, ctx) {          // change state in place (or return a new one)
+      if (!item) throw new Error('Pick an item') // a throw refuses the message
+      state.orders.push({ id: ctx.id, item, by: ctx.caller }) // caller: writer key, or null for a visitor or an alarm
+      ctx.schedule(ctx.at + 3600e3, 'remind', { id: ctx.id }, 'remind:' + ctx.id) // alarm (key replaces)
+    },
+    remind (state, { id }, ctx) { /* runs when due, even with no page open */ }
+  },
+  view (state, ctx) { return ctx.caller ? state : { count: state.orders.length } } // optional
+}
+
+// A page of the drive
+const orders = nomad.objects.get('orders')
+await orders.read()                                   // the view, for this Device
+const r = await orders.call('order', { item: 'bread' }) // { id, seq, applied, error? }
+orders.addEventListener('change', async () => render(await orders.read()))
+await orders.info()                                   // ready, host, alarms, rejected, writersOnline
+\`\`\`
+
+A Device that doesn't write the drive relays its call to a Writer online (ctx.caller is null then).
+Editing the code folds the whole history again under the new code.
+
 ## Page-provided tools (WebMCP)
 
 A page can register its own tools with \`document.modelContext.registerTool({ name, description, inputSchema, execute })\`

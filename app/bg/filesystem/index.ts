@@ -17,6 +17,7 @@ import * as devicePresence from '../hyper/device-presence';
 import * as liveNotes from '../notes/live-notes';
 import * as driveWriters from '../hyper/drive-writers';
 import * as spaceChat from '../hyper/space-chat';
+import * as objects from '../objects/index';
 import * as spaceLibrary from '../hyper/space-library';
 
 const logger = logLib.get().child({ category: 'hyper', subcategory: 'filesystem' });
@@ -229,6 +230,9 @@ export async function setup() {
       if (sess) spaceChat.watchAll().catch(() => {});
     })
     .catch((e) => logger.warn('Vault startup load failed', { error: e.toString() }));
+
+  // Nomad objects this Device keeps (bg/objects): open them so their alarms run with no page open.
+  objects.setup().catch((e) => logger.warn('Objects startup failed', { error: String(e) }));
 
   // Re-announce already-listed drives for public discovery (ADR-0016). Background so it never
   // blocks boot; discovery.setListed queues correctly if the swarm isn't up yet.

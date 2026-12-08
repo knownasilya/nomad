@@ -63,6 +63,7 @@ import markdownManifest from './manifests/external/markdown';
 import modelContextManifest from './manifests/external/model-context';
 import panesManifest from './manifests/external/panes';
 import peersocketsManifest from './manifests/external/peersockets';
+import objectsManifest from './manifests/external/objects';
 import schemasManifest from './manifests/external/schemas';
 import sessionManifest from './manifests/external/session';
 import shellManifest from './manifests/external/shell';
@@ -78,6 +79,7 @@ import markdownAPI from './bg/markdown';
 import modelContextAPI from './bg/model-context';
 import panesAPI from './bg/panes';
 import peersocketsAPI from './bg/peersockets';
+import objectsAPI from './bg/objects';
 import schemasAPI from './bg/schemas';
 import sessionAPI from './bg/session';
 import * as shellAPI from './bg/shell';
@@ -144,6 +146,7 @@ export const setup = function () {
   rpc.exportAPI('schemas', schemasManifest, schemasAPI);
   rpc.exportAPI('session', sessionManifest, sessionAPI, secureOnly('session'));
   rpc.exportAPI('peersockets', peersocketsManifest, peersocketsAPI, secureOnly('peersockets'));
+  rpc.exportAPI('objects', objectsManifest, objectsAPI, secureOnly('objects'));
   rpc.exportAPI('shell', shellManifest, shellAPI, secureOnly('shell'));
 
   // experimental apis

@@ -3,7 +3,7 @@ import { View, Text, FlatList, TouchableOpacity, ActivityIndicator, StyleSheet }
 import { WebView } from 'react-native-webview'
 import { PAGE_CANVAS } from '../lib/siteTheme'
 import { useTheme, radius, type Theme } from '../lib/theme'
-import { type DirEntry, CONSOLE_SHIM, FAVICON_JS, NOMAD_SHIM, SESSION_SHIM, THEME_COLOR_JS, PAGE_BG_JS } from '../lib/types'
+import { type DirEntry, CONSOLE_SHIM, FAVICON_JS, NOMAD_SHIM, PEERSOCKETS_SHIM, SESSION_SHIM, THEME_COLOR_JS, PAGE_BG_JS } from '../lib/types'
 import { shortKey } from '../lib/hyperUrl'
 import Icon from './Icon'
 
@@ -46,7 +46,7 @@ export default function HyperView ({ render, onNavigate, onMessage, registerWebV
   }
   const webProps = {
     originWhitelist: ['*'],
-    injectedJavaScriptBeforeContentLoaded: CONSOLE_SHIM + SESSION_SHIM + NOMAD_SHIM,
+    injectedJavaScriptBeforeContentLoaded: CONSOLE_SHIM + SESSION_SHIM + PEERSOCKETS_SHIM + NOMAD_SHIM,
     // The page's icon (shortcuts, tab cards), its color (the top bar) and the color at its bottom (the
     // navigation bar).
     injectedJavaScript: FAVICON_JS + THEME_COLOR_JS + PAGE_BG_JS,
@@ -89,7 +89,7 @@ export default function HyperView ({ render, onNavigate, onMessage, registerWebV
         key={`${render.keyHex}:${epoch}`}
         ref={registerWebView}
         {...webProps}
-        injectedJavaScriptBeforeContentLoaded={pageJs + CONSOLE_SHIM + SESSION_SHIM + NOMAD_SHIM}
+        injectedJavaScriptBeforeContentLoaded={pageJs + CONSOLE_SHIM + SESSION_SHIM + PEERSOCKETS_SHIM + NOMAD_SHIM}
         source={{ uri: render.uri }}
         style={s.page}
         setSupportMultipleWindows={false}
@@ -132,7 +132,7 @@ export default function HyperView ({ render, onNavigate, onMessage, registerWebV
         key={`wv${epoch}`}
         ref={registerWebView}
         {...webProps}
-        injectedJavaScriptBeforeContentLoaded={pageJs + CONSOLE_SHIM + SESSION_SHIM + NOMAD_SHIM}
+        injectedJavaScriptBeforeContentLoaded={pageJs + CONSOLE_SHIM + SESSION_SHIM + PEERSOCKETS_SHIM + NOMAD_SHIM}
         source={{ html: render.html, baseUrl: render.url }}
         style={s.page}
         setSupportMultipleWindows={false}

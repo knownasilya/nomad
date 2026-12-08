@@ -715,6 +715,21 @@ nomad://chat, `privateData` always on, told the channel by `assistantContext`), 
 Messages with `ai: 'ask' | 'answer'`. Keep the page's copy of `asksAssistant`
 (`app/userland/chat/js/main.js`) equal to the shared one, and give the AI no way to post in the chat.
 
+### Durable objects (ADR-0052)
+
+`nomad.objects.get(name)` on a collaborative drive's own pages: the drive's `/objects/<name>.js` is
+the code (`initial`, `actions`, `view`), every Writer's calls are signed messages at
+`/.objects/<name>/<writerKey>/<seq>-<id>.json`, and every Device folds them in one order (Lamport
+`seq`, then time, writer, id). Rules, the fold and alarms are `shared/objects.mjs` (tests
+`tests/unit/objects.test.js`); the code runs in QuickJS (`app/bg/objects/sandbox.ts`, never Node's
+`vm`: drive code is untrusted), with the message's time as Date, a seeded Math.random, and a step
+budget so it stops at the same point on every Device. `app/bg/objects/runtime.ts` reads, folds,
+writes and fires alarms over injected I/O; `channel.ts` is the `nomad/object` Protomux channel (Writer
+proofs for the host election, visitors' relayed calls; tests `objects-channel.test.js`); `index.ts`
+wires the drive and keeps a writable Device's objects in `<userData>/objects.json`, opened at start.
+Page API `bg/web-apis/bg/objects.ts`. Never change a message's fields or `SIG_CONTEXT` without a new
+`VERSION`. The phone doesn't run objects yet.
+
 ### Renaming, recoloring and deleting Spaces
 
 Desktop's Spaces menu (`fg/shell-menus/spaces.js`, a pen button on each Space) and the phone's Space
@@ -1146,6 +1161,19 @@ Drives page. A file is indexed through `indexFiles`/`searchIndexes` in `shared/d
 both platforms. The phone searches Hyperdrives too (a `stamp`, the entry's seq, stands in for the
 mtime they lack); desktop searches Autobase drives only. Tests: `tests/unit/mobile-drive-tools.test.js`,
 `mobile-version-history.test.js`.
+
+## Mobile: nomad.peersockets in drive pages
+
+A drive page on the phone has `nomad.peersockets` (`join`, `watch`), on desktop's wire
+(`app/bg/web-apis/bg/peersockets.ts`: Protomux `nomad/peersocket`, channel id
+sha256(driveKey ‖ '/' ‖ topic), message 0 the bytes, message 1 the Writer proof), so a phone and a
+computer with the same drive open talk. The page side is `PEERSOCKETS_SHIM` (`mobile/lib/types.ts`),
+the app routes it in `app/index.tsx` with `mobile/lib/peersocketBridge.ts` (the drive comes from the
+tab, never the page; each topic is a `conn` `<tabId>:<pageLoad>:<id>`, closed with its tab, when the
+tab leaves the drive, or when a newer load of the page speaks), and the rooms are
+`mobile/backend/lib/peersockets.mjs` over `RPC_PEERSOCKET`. Tests:
+`tests/unit/mobile-peersockets.test.js` (against a channel built like desktop's, with desktop's
+proof verifier) and `mobile-peersockets-shim.test.js`. Change the wire on both sides together.
 
 ## Mobile: back goes where you came from
 

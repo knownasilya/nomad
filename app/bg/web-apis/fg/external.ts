@@ -6,6 +6,7 @@ import contactsManifest from '../manifests/external/contacts';
 import markdownManifest from '../manifests/external/markdown';
 import panesManifest from '../manifests/external/panes';
 import peersocketsManifest from '../manifests/external/peersockets';
+import objectsManifest from '../manifests/external/objects';
 import schemasManifest from '../manifests/external/schemas';
 import shellManifest from '../manifests/external/shell';
 import sessionManifest from '../manifests/external/session';
@@ -38,6 +39,25 @@ export const setup = function (rpc) {
     },
     watch() {
       return fromEventStream(peersocketsRPC.watch());
+    },
+  };
+
+  // nomad.objects: durable objects in this page's own drive. get(name) gives a handle; 'change'
+  // carries { version } and the page reads the state again.
+  const objectsRPC = rpc.importAPI('objects', objectsManifest, RPC_OPTS);
+  const objects = {
+    get(name) {
+      name = String(name);
+      const handle: any = new EventTargetFromStream(() => objectsRPC.createEventStream(name), ['change']);
+      handle.name = name;
+      handle.read = () =>
+        objectsRPC.read(name).then((r) => {
+          if (!r.ready) throw new Error(r.error || 'The object isn’t ready');
+          return r.state;
+        });
+      handle.call = (action, args) => objectsRPC.call(name, action, args);
+      handle.info = () => objectsRPC.info(name);
+      return handle;
     },
   };
 
@@ -115,6 +135,7 @@ export const setup = function (rpc) {
     contacts,
     markdown,
     panes,
+    objects,
     peersockets,
     schemas,
     session,
