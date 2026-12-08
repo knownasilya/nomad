@@ -340,6 +340,9 @@ class EditorApp extends LitElement {
           return;
         }
       }
+      // The first file decides whether the files panel starts open (a folder or a missing
+      // file opens it, a file closes it). After that it stays as the user left it.
+      const isFirstLoad = !this.url;
       this.url = url;
       history.replaceState({}, '', `/?url=${url}`);
 
@@ -351,7 +354,8 @@ class EditorApp extends LitElement {
       try {
         if (url.startsWith('hyper:')) {
           body = await this.loadDrive(url);
-          this.isFilesOpen = !body;
+          if (!body) this.isFilesOpen = true;
+          else if (isFirstLoad) this.isFilesOpen = false;
         } else if (url.startsWith('http:') || url.startsWith('https:')) {
           this.isFilesOpen = false;
           body = await nomad.browser.fetchBody(url);
@@ -828,6 +832,7 @@ class EditorApp extends LitElement {
         <button
           class="transparent"
           title=${this.isFilesOpen ? 'Hide files' : 'Show files'}
+          aria-label=${this.isFilesOpen ? 'Hide files' : 'Show files'}
           @click=${this.onToggleFilesOpen}
           ?disabled=${this.isUnloaded}
         >
