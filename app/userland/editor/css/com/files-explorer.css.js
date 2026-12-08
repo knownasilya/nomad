@@ -2,13 +2,18 @@ import { css } from 'lit';
 import buttons2css from '../../../app-stdlib/css/buttons2.css.js';
 import spinnercss from '../../../app-stdlib/css/com/spinner.css.js';
 
+// The editor is dark in both color schemes (Monaco's custom-dark), so the panel is too.
 const cssStr = css`
   ${buttons2css}
   ${spinnercss}
 
-:host {
-    display: block;
-    overflow-y: auto;
+  :host {
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    font-size: 12px;
+    color: #ddd;
+    border-right: 1px solid #2a2a2a;
   }
 
   .empty {
@@ -17,90 +22,179 @@ const cssStr = css`
     padding: 10px 16px;
   }
 
-  .path {
-    position: relative;
-    padding: 0 4px;
-    font-size: 12px;
-    color: #bbb;
-    overflow-x: auto;
-    white-space: nowrap;
-    border: 1px solid #555;
-    background: #444;
-  }
-
-  .path a {
-    display: block;
-    padding: 4px;
-  }
-
-  .path a:hover {
-    cursor: default;
-  }
-
-  .path .fa-angle-right {
-    padding: 2px;
-  }
-
-  .path .spinner {
-    position: absolute;
-    width: 10px;
-    height: 10px;
-    top: 4px;
-    right: 5px;
-  }
-
-  .listing {
-    height: calc(
-      100% - 25px
-    ); /* subtract 25px to account for the .path space */
-  }
-
-  .listing .item {
+  .header {
+    flex: none;
     display: flex;
     align-items: center;
-    padding: 4px 8px;
+    gap: 2px;
+    height: 26px;
+    padding: 0 4px 0 10px;
+    background: #3a3a3a;
+    border-bottom: 1px solid #2a2a2a;
+    color: #bbb;
+  }
+
+  .header .title {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    font-size: 11px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+  }
+
+  .header .spinner {
+    width: 9px;
+    height: 9px;
+    margin-right: 4px;
+  }
+
+  .icon-btn {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 22px;
+    height: 22px;
+    padding: 0;
+    border: 0;
+    border-radius: 4px;
+    background: transparent;
+    color: #bbb;
     cursor: pointer;
+    font-size: 12px;
   }
 
-  .listing .item:hover {
-    background: #445;
-  }
-
-  .listing .item.selected {
-    background: var(--blue);
+  .icon-btn:hover {
+    background: #4a4a4a;
     color: #fff;
   }
 
-  .listing .item.new-file {
-    opacity: 0.5;
+  .icon-btn:focus-visible {
+    outline: 1px solid #0e639c;
   }
 
-  .listing .item .icon {
-    padding-right: 6px;
+  .icon-btn .badge {
+    position: absolute;
+    right: 2px;
+    bottom: 3px;
+    font-size: 7px;
   }
 
-  .listing .item .name {
+  .tree {
     flex: 1;
+    overflow: auto;
+    padding: 2px 0 12px;
+    outline: none;
+  }
+
+  .row {
+    display: flex;
+    align-items: center;
+    height: 22px;
+    padding-right: 8px;
+    cursor: pointer;
     white-space: nowrap;
+    border: 1px solid transparent;
+  }
+
+  .row:hover {
+    background: #445;
+  }
+
+  .row.selected {
+    background: var(--blue, #2864dc);
+    color: #fff;
+  }
+
+  .tree:focus .row.focused {
+    border-color: #0e639c;
+  }
+
+  .row.placeholder {
+    color: #888;
+    font-style: italic;
+    cursor: default;
+  }
+
+  .row.placeholder:hover,
+  .row.editing:hover {
+    background: none;
+  }
+
+  .twisty {
+    flex: none;
+    width: 14px;
+    display: inline-flex;
+    justify-content: center;
+    color: #999;
+    font-size: 9px;
+  }
+
+  .twisty .fa-chevron-right {
+    transition: transform 0.1s;
+  }
+
+  .twisty .fa-chevron-right.open {
+    transform: rotate(90deg);
+  }
+
+  .twisty .spinner.small {
+    width: 8px;
+    height: 8px;
+  }
+
+  .icon {
+    flex: none;
+    padding: 0 5px 0 2px;
+    color: #aaa;
+  }
+
+  .row.dir .icon {
+    color: #c9a85a;
+  }
+
+  .row.selected .icon,
+  .row.selected .twisty {
+    color: #fff;
+  }
+
+  .name {
+    flex: 1;
+    min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
   }
 
-  .listing .item .size {
-    color: rgba(255, 255, 255, 0.5);
+  .name-input {
+    flex: 1;
+    min-width: 0;
+    height: 18px;
+    padding: 0 4px;
+    font: inherit;
+    color: #eee;
+    background: #2b2b2b;
+    border: 1px solid #0e639c;
+    border-radius: 2px;
+    outline: none;
   }
 
-  @media (max-width: 600px) {
-    .toolbar .btn-label {
-      display: none;
-    }
+  .name-input.invalid {
+    border-color: #be1100;
   }
 
-  @media (min-width: 601px) {
-    .tooltip-onsmall[data-tooltip]:hover:after,
-    .tooltip-onsmall[data-tooltip]:hover:before {
-      display: none;
-    }
+  .name-error {
+    margin: 0 8px 2px 34px;
+    padding: 3px 6px;
+    font-size: 11px;
+    color: #fff;
+    background: #5a1d1d;
+    border: 1px solid #be1100;
+    border-radius: 2px;
+    white-space: normal;
   }
 `;
 export default cssStr;

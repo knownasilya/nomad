@@ -12,7 +12,7 @@ import { joinPath } from '../../app-stdlib/js/strings.js';
 import * as contextMenu from '../../app-stdlib/js/com/context-menu.js';
 import { writeToClipboard } from '../../app-stdlib/js/clipboard.js';
 import * as toast from '../../app-stdlib/js/com/toast.js';
-import './com/files-explorer.js';
+import './com/files-explorer';
 import { ResizeImagePopup } from './com/resize-image-popup.js';
 import { configureLanguageService } from './language-service.js';
 import { registerHtmlEmbeddedProviders } from './html-embedded-ts.js';
@@ -665,6 +665,18 @@ class EditorApp extends LitElement {
         },
       });
       items.push({ type: 'separator' });
+      if (item.isDir || (item.stat && item.stat.isDirectory && item.stat.isDirectory())) {
+        items.push({
+          label: 'New File',
+          disabled: this.readOnly,
+          click: () => this.onClickNewFile(item.path),
+        });
+        items.push({
+          label: 'New Folder',
+          disabled: this.readOnly,
+          click: () => this.onClickNewFolder(item.path),
+        });
+      }
       items.push({
         label: 'Rename',
         disabled: this.readOnly,
@@ -761,7 +773,8 @@ class EditorApp extends LitElement {
               open-file-path=${this.resolvedPath}
               @open=${this.onOpenFile}
               @show-menu=${this.onShowMenu}
-              @new-file=${this.onFilesExplorerNewFile}
+              @create-entry=${this.onExplorerCreate}
+              @rename-entry=${this.onExplorerRename}
             ></files-explorer>
           `
         : ''}
@@ -1120,8 +1133,40 @@ class EditorApp extends LitElement {
     );
   }
 
-  onFilesExplorerNewFile(e) {
-    this.onClickNewFile(e.detail.folderPath);
+  // The files panel, opened if it's hidden, once it has drawn.
+  async getExplorer() {
+    if (!this.isFilesOpen) {
+      this.isFilesOpen = true;
+      await this.updateComplete;
+    }
+    const fe = this.querySelector('files-explorer');
+    if (fe) await fe.updateComplete;
+    return fe;
+  }
+
+  // The files panel's inline name field was filled in: make the file or folder.
+  onExplorerCreate(e) {
+    const { path, kind } = e.detail;
+    e.detail.wait = (async () => {
+      if (await this.drive.stat(path).catch(() => null)) throw new Error(`${path.split('/').pop()} is already here`);
+      if (kind === 'folder') {
+        await this.drive.mkdir(path);
+      } else {
+        await this.drive.writeFile(path, '');
+        this.load(joinPath(this.drive.url, path), true);
+      }
+    })();
+  }
+
+  // The files panel's rename field was filled in.
+  onExplorerRename(e) {
+    const { from, to } = e.detail;
+    e.detail.wait = (async () => {
+      if (from.toLowerCase() !== to.toLowerCase() && (await this.drive.stat(to).catch(() => null))) {
+        throw new Error(`${to.split('/').pop()} is already here`);
+      }
+      await this.renameTo(from, to);
+    })();
   }
 
   async onClickActions(e) {
@@ -1344,20 +1389,37 @@ class EditorApp extends LitElement {
     this.setFocus();
   }
 
+  // Rename in the files panel (opening it if it's hidden).
   async onClickRename(oldpath) {
     if (this.readOnly) return;
-    var folderPath = oldpath.split('/').slice(0, -1).join('/');
-    var oldname = oldpath.split('/').pop();
-    var newname = prompt('Enter the new name of this file', oldname);
-    if (!newname) return;
-    var newpath = joinPath(folderPath, newname);
-    await this.drive.rename(oldpath, newpath);
+    const fe = await this.getExplorer();
+    if (fe) fe.startRename(oldpath);
+  }
+
+  async renameTo(oldpath, newpath) {
+    const st = await this.drive.stat(oldpath).catch(() => null);
+    if (st && st.isDirectory() && !st.mount) {
+      // A folder: move each file under it (a drive's rename takes one file).
+      const entries = await this.drive.list(oldpath, { recursive: true });
+      const files = entries
+        .map((e) => (typeof e === 'string' ? e : e.key))
+        .filter((p) => p && p.startsWith(oldpath + '/'));
+      for (const file of files) {
+        await this.drive.rename(file, newpath + file.slice(oldpath.length));
+      }
+      if (!files.length) await this.drive.mkdir(newpath);
+      await this.drive.rmdir(oldpath, { recursive: true }).catch(() => {});
+    } else {
+      await this.drive.rename(oldpath, newpath);
+    }
 
     this.loadExplorer();
-    if (this.resolvedPath === oldpath) {
+    // the open file, or a folder it's in
+    const open = this.resolvedPath;
+    if (open === oldpath || open.startsWith(oldpath + '/')) {
       let oldurl = this.url;
       let urlp = new URL(this.url);
-      urlp.pathname = newpath;
+      urlp.pathname = newpath + open.slice(oldpath.length);
       this.load(urlp.toString());
       if (this.attachedPane) {
         this.attachedPane = nomad.panes.getAttachedPane();
@@ -1371,6 +1433,8 @@ class EditorApp extends LitElement {
   async onClickDelete(path) {
     if (this.readOnly) return;
     if (confirm('Are you sure you want to delete this file?')) {
+      const fe = this.querySelector('files-explorer');
+      if (fe?.forgetNewFolder(path)) return this.loadExplorer();
       let st = await this.drive.stat(path);
       if (st.isDirectory()) {
         await this.drive.rmdir(path, { recursive: true });
@@ -1391,25 +1455,17 @@ class EditorApp extends LitElement {
     }
   }
 
+  // New files and folders are named in the files panel itself (see onExplorerCreate).
   async onClickNewFolder(folderPath) {
     if (this.readOnly) return;
-    var name = prompt('Enter the new folder name');
-    if (name) {
-      let path = joinPath(folderPath, name);
-      await this.drive.mkdir(path);
-      this.loadExplorer();
-    }
+    const fe = await this.getExplorer();
+    if (fe) fe.startCreate('folder', folderPath || '/');
   }
 
   async onClickNewFile(folderPath, defaultName = '') {
     if (this.readOnly) return;
-    var name = prompt('Enter the new file name', defaultName);
-    if (name) {
-      let path = joinPath(folderPath, name);
-      await this.drive.writeFile(path, '');
-      this.loadExplorer();
-      this.load(joinPath(this.drive.url, path), true);
-    }
+    const fe = await this.getExplorer();
+    if (fe) fe.startCreate('file', folderPath || '/', defaultName);
   }
 
   async onClickImportFiles(folderPath) {
