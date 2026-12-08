@@ -554,6 +554,16 @@ async function nomadProtocol(request: Request): Promise<Response> {
         { fallbackToIndexHTML: true }
       );
     }
+    // Chat in a shared Space (ADR-0051). ?space=&channel=&thread= and ?space=&dm= are routes.
+    if (requestUrl === 'nomad://chat' || requestUrl.startsWith('nomad://chat/')) {
+      return serveAppAsset(
+        requestUrl,
+        path.join(__dirname, 'userland', 'chat'),
+        cb,
+        // @ts-ignore
+        { fallbackToIndexHTML: true }
+      );
+    }
     // The Persona Inbox (ADR-0036): direct messages. /new and ?persona=&with= are routes of one page.
     if (requestUrl === 'nomad://messages' || requestUrl.startsWith('nomad://messages/')) {
       return serveAppAsset(

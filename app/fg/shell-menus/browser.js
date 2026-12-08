@@ -93,6 +93,11 @@ class BrowserMenu extends LitElement {
             <span class="label">Messages</span>
           </div>
 
+          <div class="menu-item" @click=${(e) => this.onOpenPage(e, 'nomad://chat')}>
+            <img class="favicon" src="asset:favicon:nomad://chat/" />
+            <span class="label">Chat</span>
+          </div>
+
           <div class="menu-item" @click=${(e) => this.onOpenPage(e, 'nomad://notes')}>
             <img class="favicon" src="asset:favicon:nomad://notes/" />
             <span class="label">Notes</span>

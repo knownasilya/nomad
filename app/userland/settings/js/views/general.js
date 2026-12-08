@@ -421,6 +421,11 @@ class GeneralSettingsView extends LitElement {
           'When a Job someone else in a shared Space made tells everyone, like “bins go out tonight”.'
         )}
         ${item(
+          'notify_chat',
+          'Chat in your shared Spaces',
+          'When someone mentions you, or answers in a thread you wrote in.'
+        )}
+        ${item(
           'inbox_notify',
           'Messages',
           'A new message from one of your contacts.'

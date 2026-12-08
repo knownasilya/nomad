@@ -16,6 +16,7 @@
 //   /.space/writers/<driveKey>/<writerKey>.json  a Space Writer grant
 //   /.space/notices/<id>.json                    a Notice: a Job's notification for everyone in the Space
 //   /home/layout.json, /home/cards/<id>.json     the Space's home page (shared/home-layout.mjs)
+//   /chat.json                                   the Space Chat's key (ADR-0051, shared/space-chat.mjs)
 //
 // A member's own Vault record for the Space (/.vault/spaces/<rootDriveKey>.json) gains `library`
 // (the Space Library key), `role` and `memberId`. Read marks stay in each person's Vault.
@@ -29,6 +30,7 @@ export const SPACE_TYPE = 'nomad/space';
 export const MEMBER_TYPE = 'nomad/space-member';
 export const SPACE_WRITER_TYPE = 'nomad/space-writer';
 export const NOTICE_TYPE = 'nomad/space-notice';
+export const CHAT_POINTER_TYPE = 'nomad/space-chat-pointer';
 
 export const ROLES = ['owner', 'editor', 'viewer'];
 export const ROLE_LABELS = { owner: 'Owner', editor: 'Can edit', viewer: 'Can view' };
@@ -42,6 +44,7 @@ export const LIB_NAMES = '/names/';
 export const MEMBERS_PREFIX = '/.space/members/';
 export const WRITERS_PREFIX = '/.space/writers/';
 export const NOTICES_PREFIX = '/.space/notices/';
+export const LIB_CHAT = '/chat.json';
 
 const KEY = /^[0-9a-f]{64}$/;
 const MEMBER_ID = /^[0-9a-f]{32}$/;
@@ -142,7 +145,11 @@ export function leaveError(members, memberId) {
 // =
 //
 // `kind` is 'editor' for one an editor's Device asks for (granted with no prompt while the member
-// can edit) or 'request' for a viewer's ask for one Drive (granted only when someone approves).
+// can edit), 'request' for a viewer's ask for one Drive (granted only when someone approves), or
+// 'member' for a Device's key on the Space Chat (ADR-0051), granted with no prompt to anyone in the
+// Space, viewers too, and only on the chat.
+
+export const GRANT_KINDS = ['editor', 'request', 'member'];
 
 export function writerGrantPath(drive, writerKey) {
   if (!isKey(drive)) throw new Error('Not a drive key: ' + drive);
@@ -157,7 +164,7 @@ export function writerGrantPath(drive, writerKey) {
 export function makeSpaceWriter({ drive, writerKey, memberId, device, kind = 'editor', note }, now = new Date().toISOString()) {
   writerGrantPath(drive, writerKey); // validates
   if (!isMemberId(memberId)) throw new Error('Not a member id: ' + memberId);
-  if (kind !== 'editor' && kind !== 'request') throw new Error('Not a grant kind: ' + kind);
+  if (!GRANT_KINDS.includes(kind)) throw new Error('Not a grant kind: ' + kind);
   return {
     type: SPACE_WRITER_TYPE,
     drive,
@@ -178,14 +185,18 @@ export function markWriterGranted(rec, by, now = new Date().toISOString()) {
   return { ...rec, grantedBy: by, grantedAt: now };
 }
 
-// The grants a Device makes with no prompt: an editor's, not granted yet, for a Drive this Device
-// writes (`canWrite`), from a member who can still edit.
-/** @param {(drive: string) => boolean} [canWrite] */
-export function writersToGrant(records, members, canWrite = () => false) {
+// The grants a Device makes with no prompt, not granted yet, for a Drive this Device writes
+// (`canWrite`): an editor's, from a member who can still edit; and a member's key on the Space Chat
+// (`chat`, its key), from anyone still in the Space.
+/** @param {(drive: string) => boolean} [canWrite] @param {string|null} [chat] */
+export function writersToGrant(records, members, canWrite = () => false, chat = null) {
   const role = roleMap(members);
-  return (records || []).filter(
-    (r) => isSpaceWriter(r) && !r.grantedBy && r.kind === 'editor' && canEdit(role.get(r.memberId)) && canWrite(r.drive)
-  );
+  return (records || []).filter((r) => {
+    if (!isSpaceWriter(r) || r.grantedBy || !canWrite(r.drive)) return false;
+    if (r.kind === 'editor') return canEdit(role.get(r.memberId));
+    if (r.kind === 'member') return !!chat && r.drive === chat && role.has(r.memberId);
+    return false;
+  });
 }
 
 // The viewers' asks waiting for someone who writes the Drive to approve or deny.
@@ -195,7 +206,8 @@ export function pendingRequests(records, members) {
 }
 
 // The grants to take off a Drive this Device writes: a member who left or was removed, or an
-// editor's grant once they can only view. A viewer's approved ask stays while they are a member.
+// editor's grant once they can only view. A viewer's approved ask, and a member's key on the Space
+// Chat, stay while they are a member.
 /** @param {(drive: string) => boolean} [canWrite] */
 export function writersToRevoke(records, members, canWrite = () => false) {
   const role = roleMap(members);
@@ -204,6 +216,31 @@ export function writersToRevoke(records, members, canWrite = () => false) {
     if (!role.has(r.memberId)) return true;
     return r.kind === 'editor' && !canEdit(role.get(r.memberId));
   });
+}
+
+// Whether a grant that arrived over nomad/space-control from someone who can't write the Library
+// may be written down: a viewer's ask for one Drive, or any member's key on the Space Chat.
+export function acceptsRelayedGrant(grant, member, chat = null) {
+  if (!isSpaceWriter(grant) || !isMember(member) || member.memberId !== grant.memberId) return false;
+  if (grant.kind === 'request') return member.role === 'viewer';
+  if (grant.kind === 'member') return !!chat && grant.drive === chat;
+  return false;
+}
+
+// The Space Chat (ADR-0051)
+// =
+//
+// The Library names its Space Chat, an Autobase of its own that every member writes. Two Devices
+// that start one at once both write /chat.json; the one the Library keeps wins, and the other copies
+// what it wrote into the winner (desktop space-chat.ts).
+
+export function makeChatPointer({ key, createdBy = null }, now = new Date().toISOString()) {
+  if (!isKey(key)) throw new Error('Not a chat key: ' + key);
+  return { type: CHAT_POINTER_TYPE, key, createdBy: isMemberId(createdBy) ? createdBy : null, createdAt: now };
+}
+
+export function isChatPointer(rec) {
+  return !!rec && rec.type === CHAT_POINTER_TYPE && isKey(rec.key);
 }
 
 // The grant record a member's Device has for `drive`, if it asked: { pending, granted, kind } or null.

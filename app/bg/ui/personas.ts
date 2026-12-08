@@ -353,6 +353,13 @@ export function shellPersona(spaceId) {
   return { ...view(p), from: overrides.get(key) === p.id ? 'space' : 'default' };
 }
 
+// The Persona a Space uses, as the UI shows it (title, picture, profile), or null. The Space Chat
+// shows members as this (ADR-0051).
+export function viewForSpaceKey(key) {
+  const p = personaForSpaceKey(key);
+  return p ? view(p) : null;
+}
+
 // Records for the UI
 // =
 

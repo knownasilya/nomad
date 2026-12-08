@@ -48,8 +48,14 @@ const jobEvents = new EventEmitter();
 vi.mock('../../app/bg/ai/jobs', () => ({ events: jobEvents, allRuns: () => runs }));
 const spaceEvents = new EventEmitter();
 vi.mock('../../app/bg/hyper/space-library', () => ({ events: spaceEvents, notices: async () => notices }));
+const chatEvents = new EventEmitter();
+vi.mock('../../app/bg/hyper/space-chat', () => ({ events: chatEvents }));
 vi.mock('../../app/bg/ui/permissions', () => ({ setPromptHook: (fn) => (hook = fn) }));
-vi.mock('../../app/bg/ui/tabs/manager', () => ({ setActive: (win, tab) => activated.push([win.id, tab.id]) }));
+let activeUrl = '';
+vi.mock('../../app/bg/ui/tabs/manager', () => ({
+  setActive: (win, tab) => activated.push([win.id, tab.id]),
+  getActive: () => ({ url: activeUrl }),
+}));
 // Whether the user is on another of their Devices right now (bg/ui/device-activity.js).
 let here = true;
 vi.mock('../../app/bg/ui/device-activity', () => ({ notifyHere: () => here }));
@@ -96,6 +102,28 @@ beforeEach(() => {
 describe('desktop notifications', () => {
   it('wires itself into permission prompts', () => {
     expect(typeof hook).toBe('function');
+  });
+
+  it('shows a mention in a Space’s chat, not while the chat is in front, and a click opens it', async () => {
+    const SPACE = 'e'.repeat(64);
+    const alert = { space: SPACE, name: 'Studio', channel: 'general', channelName: 'general', id: 'x', thread: 'root', by: 'Ben', text: '@Ana  can you\nlook?', mention: true };
+    focusedWindow = fakeWin({ focused: true });
+    activeUrl = 'nomad://chat/?space=' + SPACE;
+    chatEvents.emit('alert', alert);
+    await settle();
+    expect(shown).toEqual([]);
+    activeUrl = 'nomad://notes/';
+    chatEvents.emit('alert', { ...alert, mention: false });
+    await settle();
+    expect(shown.map((n) => [n.opts.title, n.opts.body])).toEqual([['Ben answered you in #general in Studio', '@Ana can you look?']]);
+    shown[0].emit('click');
+    expect(opened).toEqual([`nomad://chat/?space=${SPACE}&channel=general&thread=root`]);
+    settings.set('notify_chat', 0);
+    chatEvents.emit('alert', alert);
+    await settle();
+    expect(shown).toHaveLength(1);
+    settings.delete('notify_chat');
+    activeUrl = '';
   });
 
   it('shows a Job’s new runs once, starting from the newest, and a click opens the Job', async () => {

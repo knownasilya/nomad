@@ -14,6 +14,9 @@
 //   their Spaces' (a shared Space's remind the whole household). Looked for each minute; one missed
 //   while the computer slept still shows if it's under REMIND_LATE_MS old. A click opens its day.
 //
+// - A mention of the user, or an answer in a thread they wrote in, in a shared Space's chat
+//   (bg/hyper/space-chat.ts, ADR-0051). Not while they are looking at the chat. A click opens it there.
+//
 // Settings → Notifications turns each kind off (SETTINGS in notify-rules.mjs).
 //
 // Jobs, Space notices and calendar reminders don't show while the user is on another of their
@@ -25,6 +28,7 @@ import * as settingsDb from '../dbs/settings';
 import * as logLib from '../logger';
 import * as jobs from '../ai/jobs';
 import * as spaceLibrary from '../hyper/space-library';
+import * as spaceChat from '../hyper/space-chat';
 import * as permissions from './permissions';
 import * as tabManager from './tabs/manager';
 import * as deviceActivity from './device-activity';
@@ -62,6 +66,9 @@ export function setup(opts = {}) {
   // Someone asks to join a Space this computer manages, from an invite link or a code (ADR-0040).
   spaceLibrary.events.on('join-request', ({ space, name } = {}) => {
     joinRequest(space, name).catch((err) => logger.warn('Join notification failed', { error: err?.message }));
+  });
+  spaceChat.events.on('alert', (a) => {
+    chatAlert(a).catch((err) => logger.warn('Chat notification failed', { error: err?.message }));
   });
   const spaceTimers = new Map();
   spaceLibrary.events.on('changed', ({ space } = {}) => {
@@ -180,6 +187,29 @@ async function joinRequest(space, name) {
     body: 'Approve or deny them in My Library → Sharing, in that Space.',
     onClick: () => openUrl?.('nomad://library/sharing'),
   });
+}
+
+// Chat in a shared Space
+// =
+
+function lookingAtChat() {
+  const win = BrowserWindow.getFocusedWindow();
+  if (!win) return false;
+  try {
+    return String(tabManager.getActive(win)?.url || '').startsWith('nomad://chat');
+  } catch {
+    return false;
+  }
+}
+
+async function chatAlert(a) {
+  if (!a || !(await enabled('chat')) || lookingAtChat() || !deviceActivity.notifyHere()) return;
+  const where = `#${a.channelName} in ${a.name}`;
+  const title = a.mention ? `${a.by} mentioned you in ${where}` : `${a.by} answered you in ${where}`;
+  const body = String(a.text || '').replace(/\s+/g, ' ').trim().slice(0, 200);
+  const q = new URLSearchParams({ space: a.space, channel: a.channel });
+  if (a.thread) q.set('thread', a.thread);
+  show({ title: title.slice(0, 120), body, onClick: () => openUrl?.(`nomad://chat/?${q}`) });
 }
 
 // Calendar reminders

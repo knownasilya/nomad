@@ -21,6 +21,7 @@ import aiSitesManifest from '../manifests/internal/ai-sites';
 import sharedFilesManifest from '../manifests/internal/shared-files';
 import personasManifest from '../manifests/internal/personas';
 import inboxManifest from '../manifests/internal/inbox';
+import spaceChatManifest from '../manifests/internal/space-chat';
 import aiShellManifest from '../manifests/internal/ai-shell';
 import { streamToAsyncIterator } from './ai-stream';
 
@@ -49,6 +50,7 @@ export const setup = function (rpc) {
   const sharedFilesRPC = rpc.importAPI('shared-files', sharedFilesManifest, opts);
   const personasRPC = rpc.importAPI('personas', personasManifest, opts);
   const inboxRPC = rpc.importAPI('inbox', inboxManifest, opts);
+  const spaceChatRPC = rpc.importAPI('space-chat', spaceChatManifest, opts);
   const aiShellRPC = rpc.importAPI('ai-shell', aiShellManifest, opts);
 
   // attach APIs
@@ -100,6 +102,9 @@ export const setup = function (rpc) {
   internal.personas.watch = () => fromEventStream(personasRPC.watch());
   internal.inbox = Object.assign({}, inboxRPC);
   internal.inbox.watch = () => fromEventStream(inboxRPC.watch());
+  // Chat in a shared Space (ADR-0051): nomad://chat.
+  internal.spaceChat = Object.assign({}, spaceChatRPC);
+  internal.spaceChat.watch = () => fromEventStream(spaceChatRPC.watch());
   // The user's own assistant, asked from the drive terminal's prompt (nomad://webterm `ai`). The
   // same turn as the AI Sidebar's, about the page the terminal is attached to (bg/ai-shell.ts
   // `terminal`). Its chats are saved with the sidebar's, so they open there too.
