@@ -307,7 +307,8 @@ describe('devtools (nomad://objects)', () => {
       expect(now.entries[1].error).toBe('Order something')
       expect(now.entries[0]).toMatchObject({ writer: ioA.writerKey(), relayed: false, alarm: null, args: { item: 'bread', qty: 2 } })
       expect(now.state.orders.map((o) => o.item)).toEqual(['bread', 'cake'])
-      expect(now.alarms.map((x) => x.key)).toEqual(['remind:' + r1.id, 'remind:' + r3.id])
+      // Both alarms fall due at the same time, so they sort by key (the random message id).
+      expect(now.alarms.map((x) => x.key).sort()).toEqual(['remind:' + r1.id, 'remind:' + r3.id].sort())
       expect(now.upTo).toBe(null)
 
       // The raw state right after the first order: one order, one alarm. The live fold is untouched.
