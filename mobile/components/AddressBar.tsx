@@ -50,6 +50,8 @@ export default function AddressBar (props: Props) {
   const s = useMemo(() => makeStyles(t, !!tint), [t, tint])
   const secure = /^https:\/\//i.test(value)
   const lead: IconName = !value ? 'search' : isHyper ? 'share-alt' : secure ? 'lock' : 'info-circle'
+  // TalkBack hears what the icon shows: an http:// page is not secure (the info mark, as in Chrome).
+  const trust = !value || isHyper ? '' : secure ? 'Secure connection. ' : /^http:\/\//i.test(value) ? 'Not secure. ' : ''
   // On a site's color, the green and blue marks could vanish; the bar's own text color can't.
   const trustColor = tint ? t.textDim : t.secure
 
@@ -91,7 +93,7 @@ export default function AddressBar (props: Props) {
             onPress={onPressAddress}
             android_ripple={{ color: t.ripple }}
             accessibilityRole='button'
-            accessibilityLabel={value ? `Address: ${value}. Search or enter address` : 'Search or enter address'}
+            accessibilityLabel={value ? `${trust}Address: ${value}. Search or enter address` : 'Search or enter address'}
           >
             {/* A drive the user named shows its name in a green tag with a check, as on desktop. */}
             {isHyper && siteName ? (
