@@ -13,6 +13,7 @@ import b4a from 'b4a'
 import AddressBar from '../components/AddressBar'
 import FindBar from '../components/FindBar'
 import HyperView from '../components/HyperView'
+import PageError from '../components/PageError'
 import RecentsSheet from '../components/RecentsSheet'
 import Library, { type DrivePeer } from '../components/Library'
 import Reader from '../components/Reader'
@@ -138,6 +139,9 @@ interface Tab extends TabHistory<Screen> {
   webCanGoForward?: boolean
   themeColor?: string | null // the site's color for the top bar (THEME_COLOR_JS), until it leaves the site
   pageBg?: string | null // the color at the bottom of the page (PAGE_BG_JS), for the navigation bar
+  // The web page didn't load and PageError covers the WebView, in the app's colors; cleared when the
+  // next load starts.
+  failed?: boolean
   // Restored after the app closed, or opened in the background from a link's menu: the entry on
   // screen loads the first time the tab is shown (wakeTab), so forty restored tabs load one page.
   deferred?: boolean
@@ -1599,6 +1603,8 @@ export default function Browser () {
       const histUrl = (raw as WebViewNavigation & { historyUrl?: unknown }).historyUrl
       const nav = !raw.loading && typeof histUrl === 'string' && /^https?:/i.test(histUrl) ? { ...raw, url: histUrl } : raw
       const fields: Partial<Tab> = { url: nav.url, input: nav.url, title: nav.title || nav.url, loading: nav.loading, webCanGoBack: nav.canGoBack, webCanGoForward: nav.canGoForward }
+      // A new load takes the error page away (PageError shows until then).
+      if (nav.loading) fields.failed = false
       // A link to another site drops the last site's color; the new page reports its own.
       const prev = tabsRef.current.find((tb) => tb.id === id)
       if (prev && !sameSite(prev.url, nav.url)) fields.themeColor = null
@@ -1716,11 +1722,13 @@ export default function Browser () {
   // bar's buttons follow it (dark on light), with no scrim over it.
   const bottomColor = useMemo(() => {
     if (aiOpen || active.kind === 'home') return t.bg
+    // The error page is drawn in the app's colors, not the page's.
+    if (active.kind === 'web' && active.failed) return t.bg
     if (active.pageBg && parseColor(active.pageBg)) return active.pageBg
     if (active.kind === 'web') return PAGE_CANVAS
     const type = active.render?.type
     return type === 'dir' ? t.surface : type === 'http' || type === 'html' ? PAGE_CANVAS : t.bg
-  }, [aiOpen, active.kind, active.pageBg, active.render?.type, t])
+  }, [aiOpen, active.kind, active.pageBg, active.failed, active.render?.type, t])
   const bottomLight = tintTheme(t, bottomColor).scheme === 'light'
   useFocusEffect(
     useCallback(() => {
@@ -1899,6 +1907,8 @@ export default function Browser () {
                 onClearHistory={persist.clearHistory}
                 onOpenLibrary={() => openScreen({ name: 'library' })}
                 registerWebView={(ref) => registerWebView(tb.id, ref)}
+                onLoadFailed={() => patch(tb.id, { failed: true, loading: false })}
+                onRetry={() => webviews.current[tb.id]?.reload()}
                 // Android ended the page's renderer (memory, most often while the tab was behind):
                 // the tab loads its page again, now if it's on screen, or when it's next shown.
                 onRendererGone={() => patch(tb.id, { deferred: true, loading: false })}
@@ -2289,7 +2299,9 @@ function TabPane ({
   onOpenLibrary,
   registerWebView,
   onHyperNav,
-  onRendererGone
+  onRendererGone,
+  onLoadFailed,
+  onRetry
 }: {
   tab: Tab
   home: HomeData
@@ -2302,6 +2314,9 @@ function TabPane ({
   registerWebView: (ref: WebView | null) => void
   onHyperNav: (hyperUrl: string, canGoBack: boolean, canGoForward: boolean, title?: string, index?: number) => void
   onRendererGone: () => void
+  // The page didn't load: the tab shows PageError until the next load starts.
+  onLoadFailed: () => void
+  onRetry: () => void
 }) {
   if (tab.kind === 'home') {
     return (
@@ -2335,6 +2350,12 @@ function TabPane ({
       injectedJavaScriptBeforeContentLoaded={CONSOLE_SHIM + WEB_NOMAD_SHIM}
       injectedJavaScript={FEED_JS + FAVICON_JS + THEME_COLOR_JS + PAGE_BG_JS}
       onRenderProcessGone={onRendererGone}
+      // A page that doesn't load gets our own page over the WebView (lib/pageErrors.ts), not
+      // react-native-webview's raw "Error loading page / Domain / Error Code" text.
+      onError={onLoadFailed}
+      renderError={(_domain, code, description) => (
+        <PageError url={tab.url} code={code} description={description} onRetry={onRetry} onNavigate={onNavigate} />
+      )}
       webviewDebuggingEnabled
       allowsBackForwardNavigationGestures
     />
