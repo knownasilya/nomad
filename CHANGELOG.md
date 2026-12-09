@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+### [1.60.1](https://github.com/knownasilya/nomad/compare/v1.60.0...v1.60.1) (2026-12-09)
+
+
+### Bug Fixes
+
+* **mobile:** open http:// pages on Android and show a real error page ([9947411](https://github.com/knownasilya/nomad/commit/994741131bfb018753125a3e9ab147045a46471b))
+
 ## [1.60.0](https://github.com/knownasilya/nomad/compare/v1.59.0...v1.60.0) (2026-12-08)
 
 
