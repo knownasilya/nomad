@@ -94,3 +94,6 @@ user's own AI gets a `runLinux` capability (`gates: { personal, linux }`; rules 
 - The model reads the exit code and at most 20,000 characters of output (start and end kept).
 
 Jobs still don't get it: nobody is there to say yes.
+- **While it's off** (2026-12-10): a turn that would get `runLinux` is told the machine exists and
+  is off (`LINUX_OFF_PROMPT`), so it points the user to Settings → Experimental on the computer
+  rather than saying it has no terminal. Ilya hadn't turned it on and the phone's AI just said no.

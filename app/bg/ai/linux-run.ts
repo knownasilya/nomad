@@ -228,6 +228,17 @@ export function linuxPromptText(net: boolean): string {
   );
 }
 
+/**
+ * What a turn that would get runLinux is told while the machine is off, so it says how to turn it on
+ * instead of that it has no terminal. The phone's AI uses the computer's machine, so it's there.
+ */
+export const LINUX_OFF_PROMPT =
+  'Nomad has an experimental Linux machine for running shell commands and Linux programs, but it is off ' +
+  'on this computer, so you have no runLinux tool now. When the user asks for something that needs a ' +
+  'shell or a terminal (running or installing a program, a command line), say so in a sentence: they ' +
+  'can turn it on in Nomad on their computer, in Settings → Experimental → Linux machine, and then you ' +
+  'can run commands after their yes. Don’t offer it for things your other tools already do.';
+
 /** Chats where the user allowed Linux commands, in memory, the newest `max`. */
 export function createChatGrants(max = 50) {
   const chats = new Set<string>();

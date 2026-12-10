@@ -4,6 +4,7 @@
 import { describe, it, expect } from 'vitest'
 import {
   CHAT_GRANT_LABEL,
+  LINUX_OFF_PROMPT,
   MODEL_OUTPUT_MAX,
   cleanFolder,
   createChatGrants,
@@ -239,6 +240,11 @@ describe('what the model reads', () => {
     small.add('ab')
     small.add('cdefg')
     expect(small.text()).toBe('abcdefg')
+  })
+
+  it('tells a turn where the user turns the machine on while it is off', () => {
+    expect(LINUX_OFF_PROMPT).toMatch(/Settings → Experimental → Linux machine/)
+    expect(LINUX_OFF_PROMPT).toMatch(/no runLinux tool/)
   })
 
   it('tells the turn whether the machine has internet', () => {

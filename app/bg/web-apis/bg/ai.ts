@@ -119,6 +119,7 @@ import {
   linuxPromptOpts,
   linuxTurn,
   linuxPromptText,
+  LINUX_OFF_PROMPT,
   linuxResultText,
   linuxRunArgs,
   mountUrl,
@@ -938,6 +939,12 @@ async function runChat(messages, sender, emitter, opts: any = {}) {
   const allowWrite = opts.allowWrite !== false; // default true
   // Independent lookups — run concurrently rather than paying the sum of their latencies on
   // every single chat turn.
+  // A turn that would run Linux commands if the user's machine were on (linux-run.ts linuxTurn).
+  const linuxTurnHere = linuxTurn({
+    stage: opts.stage,
+    terminal: typeof opts.terminalRun === 'function',
+    linuxPrompt: opts.linuxPrompt === true,
+  });
   const [resolved, active, memoryOn, linux] = await Promise.all([
     // A Drive's AI Config is for that Drive's own app, so the user's assistant skips it.
     resolveAiConfig(sender, driveUrl, { drive: !currentTab }),
@@ -946,13 +953,7 @@ async function runChat(messages, sender, emitter, opts: any = {}) {
     personal ? aiMemory.isEnabled() : false,
     // The user's Linux machine (ADR-0050 amendment 1): the sidebar, the loopback MCP, and a phone
     // that can show its prompt (linux-run.ts linuxTurn).
-    linuxTurn({
-      stage: opts.stage,
-      terminal: typeof opts.terminalRun === 'function',
-      linuxPrompt: opts.linuxPrompt === true,
-    })
-      ? linuxState()
-      : null,
+    linuxTurnHere ? linuxState() : null,
   ]);
   const systemPrompt = resolved.systemPrompt;
   const runtime = active.runtime;
@@ -1057,6 +1058,8 @@ async function runChat(messages, sender, emitter, opts: any = {}) {
     offerTools && personal ? aiSkills.promptText() : '',
     offerTools && canControlPage ? PAGE_CONTROL_PROMPT : '',
     offerTools && linux && hasCapability(catalog, 'runLinux') ? linuxPromptText(linux.net) : '',
+    // The machine is off: the model can say where to turn it on, rather than that it has no shell.
+    offerTools && personal && !job && linuxTurnHere && !linux ? LINUX_OFF_PROMPT : '',
     // A remote turn's writes stage into a Draft. Without this the model reads back the published
     // file, doubts its own edit and tells the user the phone can't edit.
     offerTools && opts.draft && !job ? DRAFT_PROMPT : '',
