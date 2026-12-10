@@ -157,7 +157,10 @@ Relay that lies can at worst drop or delay posts; it can't make Nomad act on a f
 
 ### 6. Who runs a Relay
 
-One protocol, three places, chosen per Hook (Settings → Hooks → Relay):
+One protocol, three places, chosen per Hook (Settings → Hooks → Relay). **The hosted Relay is the
+default** (Ilya, 2026-12-10): without it most people can't use webhooks at all, and it holds only
+sealed bytes and no secrets, so it is small and replaceable. The Hook's page names the Relay it uses
+and what that Relay sees, and offers the other two.
 
 - **A hosted Relay** run by the Nomad project, as a Cloudflare Worker with one Durable Object per
   endpoint (SQLite storage; the free tier has 100,000 requests a day and 5 GB). Easiest for the
@@ -274,7 +277,7 @@ of code per service.
 
 - The user gets a URL that works when every Device is off, for at least 7 days, and nothing acts on a
   post unless the service's signature checks out on their own Device.
-- With the hosted Relay, the Nomad project runs a public service for the first time beyond static
+- The Nomad project runs a public service for the first time beyond static
   pages. It needs abuse limits, an uptime story and a privacy page that says what it sees.
 - A Hook acts only while its Device runs. "Instant" means "the next time the laptop wakes" unless the
   user has a Device that stays on, and a Peer can't be that Device because it holds no Secrets.
@@ -283,9 +286,6 @@ of code per service.
 
 ## Still open
 
-- **Should the Nomad project run the hosted Relay, and is it the default?** ADR-0038 rejected a
-  Nomad-run service as the default for hosting drives. A Relay holds much less, but sees posts in
-  transit. The alternatives without it need a Peer with a public address or a Cloudflare account.
 - **Its domain.** `hooks.nomad.dev` or a Worker route; URLs given to services outlive a domain move.
 - **Objects verified by more than one Writer.** Sharing a Hook's seed and secret among a drive's
   Writers needs a channel that isn't the (readable) drive.
