@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+## [1.64.0](https://github.com/knownasilya/nomad/compare/v1.63.0...v1.64.0) (2026-12-10)
+
+
+### Bug Fixes
+
+* **webterm:** ~ opens the terminal on your private drive, and Open in Terminal in menus ([bd85826](https://github.com/knownasilya/nomad/commit/bd85826b4bf5baa759c12b29fa703ac7cbaa0dd6))
+
 ## [1.63.0](https://github.com/knownasilya/nomad/compare/v1.62.0...v1.63.0) (2026-12-10)
 
 
