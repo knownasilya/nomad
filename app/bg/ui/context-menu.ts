@@ -10,6 +10,7 @@ import { isHyperOrPearUrl } from '../../lib/urls';
 import * as highlights from './highlights';
 import * as mods from './mods';
 import * as saveToReader from './save-to-reader';
+import * as terminal from './terminal';
 import { parseItemLink } from '../../../shared/item-links.mjs';
 import { defaultEngine } from '../../lib/search-engines';
 
@@ -405,6 +406,16 @@ export default function registerContextMenu() {
                 url: 'nomad://explorer/',
                 setActive: true,
               });
+          },
+        });
+        // The drive terminal in this page's folder (./terminal.ts), attached to this pane.
+        menuItems.push({
+          label: 'Open in Terminal',
+          click: async () => {
+            if (!targetTab) return;
+            const pane = targetTab.findPane(webContents);
+            if (pane && targetTab.activePane !== pane) targetTab.setActivePane(pane);
+            await terminal.openTerminal(targetTab, props.pageURL);
           },
         });
       }

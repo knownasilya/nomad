@@ -1,8 +1,9 @@
-// nomad://webterm: the drive terminal. Ctrl+` (Developer → Toggle Terminal), or ~ on a page of a
-// drive the user can edit (webview-preload/terminal-key.js), opens it as a pane under the page; it
-// starts in the page's drive, and its commands read and change that drive (ls, cat, write, mv,
-// rm…), look back through its versions (versions, diff, restore), search it (find,
-// grep, search) and ask the user's own AI (ai, or ?).
+// nomad://webterm: the drive terminal. Ctrl+` (Developer → Toggle Terminal), ~ on a page of a
+// drive the user can edit (webview-preload/terminal-key.ts), or "Open in Terminal" in a right-click
+// menu (bg/ui/terminal.ts) opens it as a pane under the page; it starts in the page's folder (or the
+// one asked for, ?cwd=), and its commands read and change that drive (ls, cat, write, mv, rm…),
+// look back through its versions (versions, diff, restore), search it (find, grep, search) and ask
+// the user's own AI (ai, or ?).
 //
 // The command line is an <input> with readline's keys, history (Up/Down, Ctrl+R, `!!`), a greyed
 // suggestion from history, and Tab completion of commands, options and paths. The pure rules are
@@ -73,7 +74,11 @@ class WebTerm extends LitElement {
     this.addEventListener('click', (e) => this.onClick(e));
     this.addEventListener('keydown', (e) => this.onHostKeyDown(e));
     (async () => {
-      let ctx = new URLSearchParams(location.search).get('url');
+      const params = new URLSearchParams(location.search);
+      // ?cwd= is where "Open in Terminal" asked it to start (bg/ui/terminal.ts); it wins over the
+      // attached page, which stays the terminal's $@.
+      const cwd = params.get('cwd');
+      let ctx = params.get('url');
       if (ctx && ctx.startsWith('nomad://webterm')) ctx = undefined;
       try {
         const attachedPane = await nomad.panes.attachToLastActivePane();
@@ -81,10 +86,13 @@ class WebTerm extends LitElement {
       } catch (e) {
         /* not in a tab */
       }
+      if (cwd && cwd.startsWith('hyper://')) ctx = cwd;
       if (ctx && ctx.startsWith('hyper://')) this.home = new URL(ctx).origin + '/';
       await this.load(ctx || 'hyper://private/');
       this.setFocus();
     })();
+    // bg moves an open terminal to where "Open in Terminal" was asked for (bg/ui/terminal.ts).
+    window.__nomadTerminal = { openAt: (url) => this.openAt(url) };
   }
 
   get url() {
@@ -102,7 +110,18 @@ class WebTerm extends LitElement {
 
   async load(url) {
     this.url = url;
-    var cwd = this.parseURL(this.url);
+    this.cwd = await this.folderOf(this.url);
+    if (!this.isLoaded) {
+      await this.importEnvironment();
+      this.isLoaded = true;
+    }
+    this.requestUpdate();
+  }
+
+  // The folder at `url`: the url itself when it is a folder, else the nearest one above it (a
+  // page's file, or a path that isn't there).
+  async folderOf(url) {
+    var cwd = this.parseURL(url);
     while (cwd.pathname !== '/') {
       try {
         let st = await createDrive(cwd.origin).stat(cwd.pathname);
@@ -112,12 +131,29 @@ class WebTerm extends LitElement {
       }
       cwd.pathname = cwd.pathname.split('/').slice(0, -1).join('/') || '/';
     }
-    this.cwd = cwd;
+    return cwd;
+  }
+
+  // "Open in Terminal" while this terminal is open: go to that folder, shown as a `cd` line when
+  // nothing is running. Its drive becomes ~, as in a terminal opened there.
+  async openAt(url) {
+    if (typeof url !== 'string' || !url.startsWith('hyper://')) return false;
     if (!this.isLoaded) {
-      await this.importEnvironment();
-      this.isLoaded = true;
+      await this.load(url);
+      return true;
     }
-    this.requestUpdate();
+    const folder = await this.folderOf(url);
+    this.home = folder.origin + '/';
+    if (this.running || (this.cwd && this.cwd.toString() === folder.toString())) {
+      this.setCWD(folder.toString());
+    } else {
+      // ~ is that drive now, so the line reads `cd ~/posts` (paths with spaces are quoted).
+      const rel = decodeURIComponent(folder.pathname).replace(/\/+$/, '');
+      const arg = rel ? `~${rel}` : '~';
+      await this.runLine(`cd ${/[\s'"\\;&>|]/.test(arg) ? JSON.stringify(arg) : arg}`, { record: false });
+    }
+    this.setFocus();
+    return true;
   }
 
   // commands

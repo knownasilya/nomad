@@ -5,6 +5,7 @@ import { joinPath, pluralize } from './lib/strings.js';
 import { timeDifference } from './lib/time.js';
 import * as toast from './com/toast.js';
 import * as contextMenu from './com/context-menu.js';
+import { isTerminalKey, keyOpensTerminalOn, typingIn } from '../../../lib/terminal-open';
 import * as shareMenu from './com/share-menu.js';
 import { toSimpleItemGroups, getSubicon } from './lib/files.js';
 import * as loc from './lib/location.js';
@@ -111,6 +112,22 @@ export class ExplorerApp extends LitElement {
     };
 
     window.addEventListener('explorer-files-changed', () => this.load());
+
+    // ~ opens (or closes) the drive terminal in the folder shown here, as it does on a drive's own
+    // pages (the webview preload handles those, so not when this view is a hyper:// page itself).
+    if (location.protocol !== 'hyper:') {
+      window.addEventListener(
+        'keydown',
+        (e) => {
+          if (!isTerminalKey(e) || e.defaultPrevented || typingIn(e.composedPath())) return;
+          const info = this.currentDriveInfo;
+          if (!keyOpensTerminalOn({ url: loc.getUrl(), writable: !!(info && info.writable) })) return;
+          e.preventDefault();
+          this.onOpenTerminal(undefined, { toggle: true });
+        },
+        true
+      );
+    }
 
     nomad.panes.addEventListener('pane-attached', (e) => {
       this.attachedPane = nomad.panes.getAttachedPane();
@@ -1048,6 +1065,19 @@ export class ExplorerApp extends LitElement {
     toast.create(`Restored ${path.split('/').pop()}`);
     await this.refreshDraftStatus();
     await this.load();
+  }
+
+  // "Open in Terminal" (and ~): the tab's drive terminal in this folder, the item's folder, or the
+  // folder a file is in (bg/ui/terminal.ts).
+  async onOpenTerminal(item, opts = {}) {
+    let url = loc.getUrl();
+    if (item && String(item.url || '').startsWith('hyper://')) url = item.url;
+    else if (item && item.path) url = `hyper://${loc.getHostname()}${item.path}`;
+    try {
+      await nomad.browser.openTerminal(url, opts);
+    } catch (e) {
+      toast.create(`Couldn't open the terminal: ${e.message || e}`, 'error');
+    }
   }
 
   // Per-file publish / revert (from the file context menu).

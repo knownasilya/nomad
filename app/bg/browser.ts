@@ -34,6 +34,7 @@ import {
   shouldShowMenuItem as shouldShowContextMenuItem,
 } from './ui/context-menu';
 import * as tabManager from './ui/tabs/manager';
+import * as terminal from './ui/terminal';
 import { updateSetupState } from './ui/setup-flow';
 import * as modals from './ui/subwindows/modals';
 import * as siteInfo from './ui/subwindows/site-info';
@@ -351,6 +352,7 @@ export const WEBAPI = {
   },
   newWindow,
   newPane,
+  openTerminal,
   gotoUrl,
   getPageUrl,
   refreshPage,
@@ -971,6 +973,25 @@ async function newPane(url, opts: { replaceSameOrigin?: boolean; splitDir?: stri
       splitDir: opts.splitDir || 'vert',
     });
   }
+}
+
+// "Open in Terminal" in nomad://explorer and the editor's files panel, and ~ in the explorer: the
+// sender's tab gets the drive terminal in `at` (a hyper:// file or folder), ui/terminal.ts. With
+// `toggle`, an open terminal closes instead.
+async function openTerminal(at?: string, opts: { toggle?: boolean } = {}) {
+  var tab = tabManager.findTab(this.sender);
+  if (!tab) return false;
+  if (opts && opts.toggle) {
+    const open = terminal.findTerminal(tab);
+    if (open && tab.panes.length > 1) {
+      tab.removePane(open);
+      return true;
+    }
+  }
+  var pane = tab.findPane(this.sender);
+  if (pane && tab.activePane !== pane) tab.setActivePane(pane);
+  await terminal.openTerminal(tab, at);
+  return true;
 }
 
 async function gotoUrl(url) {

@@ -349,8 +349,13 @@ reads the message before its next call.
 ### The AI in the drive terminal
 
 Ctrl+` (Developer → Toggle Terminal) opens nomad://webterm under the page, and so does ~ on a hyper://
-page of a drive the user can edit (`fg/webview-preload/terminal-key.js`, not while typing in a field; bg
-checks the pane is `writable` in `tabs/manager.ts` `nomad-terminal:toggle`). `ai` / `?` in nomad://webterm (`app/userland/webterm/`, unbundled) is a sidebar-stage turn through
+page of a drive the user can edit (`fg/webview-preload/terminal-key.ts`, not while typing in a field; bg
+checks the pane in `bg/ui/terminal.ts` `toggleFromKey`: `writable`, or `hyper://private/` and a Space's
+Root Drive, whose drive info doesn't say so) and ~ in nomad://explorer. **Open in Terminal** in a
+hyper:// page's right-click menu, the explorer's and the editor's files panel (internal
+`nomad.browser.openTerminal(url)`) opens it in that folder (`?cwd=`) or moves an open one there
+(`window.__nomadTerminal.openAt`, shown as `cd ~/…`). Rules: `app/lib/terminal-open.ts` (tests
+`tests/unit/terminal-open.test.js`). `ai` / `?` in nomad://webterm (`app/userland/webterm/`, unbundled) is a sidebar-stage turn through
 internal `nomad.aiTerminal` (`aiShell.chat` with `terminal: { cwd }`; `terminalPane` and
 `describeTerminal` in `ai-shell.ts`, no genUi). That turn alone gets `runTerminalCommand`
 (`gates: { personal, terminal }`, local path only, never Jobs): `makeTerminalRun` emits a `terminal`
