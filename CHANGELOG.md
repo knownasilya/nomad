@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+## [1.62.0](https://github.com/knownasilya/nomad/compare/v1.61.0...v1.62.0) (2026-12-10)
+
+
+### Features
+
+* **editor:** drop files into the drive, fix Import ([9d1a4c5](https://github.com/knownasilya/nomad/commit/9d1a4c5162c0ebe17412f9c79aa16b4737b87d07))
+
 ## [1.61.0](https://github.com/knownasilya/nomad/compare/v1.60.1...v1.61.0) (2026-12-10)
 
 
