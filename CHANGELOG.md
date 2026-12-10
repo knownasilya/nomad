@@ -2,6 +2,19 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+## [1.63.0](https://github.com/knownasilya/nomad/compare/v1.62.0...v1.63.0) (2026-12-10)
+
+
+### Features
+
+* **explorer:** setting to reload the side panel when its file changes ([57c89f7](https://github.com/knownasilya/nomad/commit/57c89f7a5631d797fcd1e903f0dc4d9d28771805))
+
+
+### Bug Fixes
+
+* **ai:** say where to turn on the Linux machine when it's off ([9e2d7a0](https://github.com/knownasilya/nomad/commit/9e2d7a081f3054c2bb477a20ff29225f1bcc8634))
+* **shell:** drag the window by the top bar when the sidebar is collapsed ([96280f5](https://github.com/knownasilya/nomad/commit/96280f51c197c6fa2e4a3cf7161d3dbd7388df48))
+
 ## [1.62.0](https://github.com/knownasilya/nomad/compare/v1.61.0...v1.62.0) (2026-12-10)
 
 
