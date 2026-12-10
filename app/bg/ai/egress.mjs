@@ -30,6 +30,8 @@ export const PRIVATE_READS = new Set([
   'driveHistory',
   // The terminal's ls, cat, grep, … show the drive's files.
   'runTerminalCommand',
+  // The Linux machine's output can be a drive's files, or what an earlier run left on its disk.
+  'runLinux',
   'currentTab',
   'readCurrentPage',
   'screenshotCurrentPage',

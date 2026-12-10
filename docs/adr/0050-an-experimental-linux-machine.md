@@ -65,3 +65,32 @@ loop took 14 s in the cloud container the spike ran in.
   behind `bg/machines`, so it can be pinned, swapped or removed.
 - A guest holds up to 1 GiB while it runs; the memory comes back when it stops.
 - With the network on, a program can send out anything in the drive it runs in. The setting says so.
+
+## Amendment 1 (2026-12-10): the user's own AI runs commands, after a yes for each
+
+Ilya asked for the AI sidebar, the chat and the MCP to reach the machine, and then the phone. The
+user's own AI gets a `runLinux` capability (`gates: { personal, linux }`; rules in
+`app/bg/ai/linux-run.ts`, tests `tests/unit/linux-run.test.js`, run in `ai.ts`):
+
+- **Who:** the AI Sidebar (and so the Space Chat's @Assistant, which is a sidebar turn), a CLI
+  runtime's turn through the loopback MCP, other programs on the loopback MCP (`outside`), and the
+  phone's AI panel, whose turn runs on the computer over the AI Bridge and so uses the computer's
+  machine. The phone says it can show the prompt (`linuxPrompt` in its REQUEST opts); an older
+  phone would show an unknown prompt as a drive edit, so it doesn't get the capability. Never a
+  page's `nomad.ai.chat()`, a Job, or the drive terminal's own turn (it keeps `linux` where the
+  user sees it). Only while `linux_machine` is on (`linuxTurn`).
+- **Every command asks** (`aiLinuxRun:<n>`, not kept), showing the line, the drive and whether it
+  can change files, and whether the machine has internet. In a sidebar or phone chat the prompt
+  offers "Allow Linux commands for the rest of this chat" (kept in memory per chat). That offer and
+  that grant don't hold when the machine has internet and the chat has read private data: the
+  machine's connections aren't asked per host (§6), so then each command asks and the prompt warns
+  that it could send the data anywhere. This stands in for ADR-0037's per-host asks.
+- **A drive only when named:** `drive` mounts it at its folder (`folder`), read-only unless
+  `write: true`, which also asks `modifyDrive` once a turn and needs the user to write the drive. A
+  drive whose writes stage in a Draft (Draft Mode, every phone turn) mounts read-only: the machine
+  writes live. Writes show in version history; they are not in the sidebar's Revert.
+- **Private data:** `runLinux` is in `PRIVATE_READS`. Its output can be a drive's files or what an
+  earlier run left on the disk, so later requests to sites the user didn't name ask (ADR-0037).
+- The model reads the exit code and at most 20,000 characters of output (start and end kept).
+
+Jobs still don't get it: nobody is there to say yes.

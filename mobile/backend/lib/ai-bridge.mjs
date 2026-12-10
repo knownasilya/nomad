@@ -169,7 +169,10 @@ export function createAiBridge ({ swarm, getVault }) {
           privateData: opts.privateData === true,
           // The panel's saved chat (in `space`'s Root Drive), so what the AI makes links back to it
           // (ADR-0047).
-          chat: typeof opts.chat === 'string' ? opts.chat : null
+          chat: typeof opts.chat === 'string' ? opts.chat : null,
+          // This phone shows the Linux machine's prompt (mobile/lib/aiPrompts.ts), so the AI panel's
+          // turn may run commands on the computer's Linux machine (ADR-0050 amendment 1).
+          linuxPrompt: opts.personal === true
         }
       })
       if (steer) {

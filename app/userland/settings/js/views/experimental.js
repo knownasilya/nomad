@@ -160,9 +160,9 @@ class ExperimentalSettingsView extends LitElement {
           />
           Run Linux programs inside Nomad
           <span class="hint"
-            >Adds a <code>linux</code> command to the drive terminal: a small
-            Alpine Linux that runs inside Nomad, with the drive you are in as
-            its folder. It can’t see the rest of this computer. Turning it on
+            >Adds a <code>linux</code> command to the drive terminal, and lets
+            your AI run commands after your yes: a small Alpine Linux that runs
+            inside Nomad, with the drive you are in as its folder. It can’t see the rest of this computer. Turning it on
             downloads about 20 MB.</span
           >
         </label>
@@ -267,8 +267,11 @@ class ExperimentalSettingsView extends LitElement {
         To use it, open a drive you can edit, press <code>~</code> (or Ctrl+\`)
         for the terminal, and type <code>linux</code> before a command:
         <code>linux ls -la</code>, <code>linux wc -l *.md</code>. Your AI can
-        run it too when you ask it from the terminal with <code>?</code>, after
-        your yes each time. Heavy number work is much slower than on the
+        run commands in it too: from the terminal with <code>?</code>, the AI
+        sidebar, the @Assistant in a chat, your phone’s AI panel, and other
+        programs on this computer that use Nomad’s AI tools. It asks before
+        each command, and a drive it works in is read-only unless you let it
+        change files there. Heavy number work is much slower than on the
         computer itself.
       </p>
     `;

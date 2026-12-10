@@ -370,6 +370,17 @@ export const PERMS = {
     dangerous: true,
     promptTrusted: true,
   },
+  // A command the user's AI runs in their Linux machine (runLinux, ADR-0050 amendment 1). Asked each
+  // time, with the line shown; the param numbers it. Its "for the rest of this chat" box answers
+  // 'similar', which bg/ai/linux-run.ts keeps in memory for that chat.
+  aiLinuxRun: {
+    persist: false,
+    idempotent: false,
+    alwaysDisallow: false,
+    requiresRefresh: false,
+    dangerous: true,
+    promptTrusted: true,
+  },
   // A plan of clicks the AI will make (planPageActions): one yes covers the ones in it. Asked each
   // time; the param numbers it.
   aiPagePlan: {
@@ -482,6 +493,7 @@ export const PERM_ICONS = {
   aiSendData: 'fas fa-paper-plane',
   aiPagePlan: 'fas fa-list-ol',
   aiCreateDrive: 'fas fa-hdd',
+  aiLinuxRun: 'fas fa-terminal',
 };
 
 export function renderPermDesc({ html, bg, url, permId, permParam, permOpts }) {
@@ -594,6 +606,27 @@ export function renderPermDesc({ html, bg, url, permId, permParam, permOpts }) {
           )}
         </ol>
         <span class="plan-note">Other clicks that buy, send, post or delete still ask.</span></span
+      >`;
+    }
+    case 'aiLinuxRun': {
+      const where = permOpts?.drive
+        ? html`, in <strong>${permOpts.drive}</strong>${permOpts.write ? ', where it can change files' : ' (read-only)'}`
+        : '';
+      const cut = permOpts?.commandLength > String(permOpts?.command || '').length;
+      return html`<span
+        >Run this in your Linux machine${where}:
+        <code class="block">${permOpts?.command || ''}${cut ? '…' : ''}</code>
+        ${permOpts?.privateData
+          ? html`<span class="secret-warning"
+              ><i class="fas fa-exclamation-triangle"></i
+              ><span
+                >The machine can reach the internet, and the assistant has read your private data in this
+                chat, so this command could send some of it anywhere.</span
+              ></span
+            >`
+          : permOpts?.net
+            ? html`<span class="plan-note">The machine can reach the internet.</span>`
+            : ''}</span
       >`;
     }
     case 'aiCreateDrive':

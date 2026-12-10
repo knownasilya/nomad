@@ -110,6 +110,20 @@ import { DRIVE_TEMPLATES } from '../../../lib/drive-templates';
 import { PERMS, getPermId } from '../../../lib/permissions';
 import { keepSite, keepingPermit, siteLabel } from '../../ai/keep-grants.mjs';
 import { isPageAction } from '../../ai/page-control.mjs';
+import * as machines from '../../machines';
+import { driveMount, plainText } from '../../machines/rules';
+import {
+  LINUX_RUN_PERM,
+  createChatGrants,
+  createOutputBuffer,
+  linuxPromptOpts,
+  linuxTurn,
+  linuxPromptText,
+  linuxResultText,
+  linuxRunArgs,
+  mountUrl,
+  runsWithoutAsking,
+} from '../../ai/linux-run';
 import * as pageControl from '../../ui/page-control';
 import { createJobPage } from '../../ai/job-page';
 import * as jobChat from '../../ai/job-chat';
@@ -924,12 +938,21 @@ async function runChat(messages, sender, emitter, opts: any = {}) {
   const allowWrite = opts.allowWrite !== false; // default true
   // Independent lookups — run concurrently rather than paying the sum of their latencies on
   // every single chat turn.
-  const [resolved, active, memoryOn] = await Promise.all([
+  const [resolved, active, memoryOn, linux] = await Promise.all([
     // A Drive's AI Config is for that Drive's own app, so the user's assistant skips it.
     resolveAiConfig(sender, driveUrl, { drive: !currentTab }),
     getActiveRuntime(),
     // What the user's assistant remembers about them (ADR-0032): a personal turn only.
     personal ? aiMemory.isEnabled() : false,
+    // The user's Linux machine (ADR-0050 amendment 1): the sidebar, the loopback MCP, and a phone
+    // that can show its prompt (linux-run.ts linuxTurn).
+    linuxTurn({
+      stage: opts.stage,
+      terminal: typeof opts.terminalRun === 'function',
+      linuxPrompt: opts.linuxPrompt === true,
+    })
+      ? linuxState()
+      : null,
   ]);
   const systemPrompt = resolved.systemPrompt;
   const runtime = active.runtime;
@@ -979,6 +1002,8 @@ async function runChat(messages, sender, emitter, opts: any = {}) {
     scratch: true,
     // Asked from the drive terminal (ai-shell.ts): runTerminalCommand runs its commands there.
     terminal: typeof opts.terminalRun === 'function',
+    // runLinux, while the user's Linux machine is on.
+    linux: !!linux,
     ownerId: opts.ownerId,
   });
   // What the AI saves to use again in this chat: the store the caller passes (a Job's run), the
@@ -1031,6 +1056,7 @@ async function runChat(messages, sender, emitter, opts: any = {}) {
     // The user's skills by name and description; the model opens one with search (ADR-0034).
     offerTools && personal ? aiSkills.promptText() : '',
     offerTools && canControlPage ? PAGE_CONTROL_PROMPT : '',
+    offerTools && linux && hasCapability(catalog, 'runLinux') ? linuxPromptText(linux.net) : '',
     // A remote turn's writes stage into a Draft. Without this the model reads back the published
     // file, doubts its own edit and tells the user the phone can't edit.
     offerTools && opts.draft && !job ? DRAFT_PROMPT : '',
@@ -1088,6 +1114,14 @@ async function runChat(messages, sender, emitter, opts: any = {}) {
     steering: opts.steering || null,
     // The drive terminal the turn was asked from (ai-shell.ts terminalRun).
     terminalRun: typeof opts.terminalRun === 'function' ? opts.terminalRun : null,
+    // The sidebar chat a "for the rest of this chat" yes to Linux commands is kept for.
+    // The phone panel's saved chat stands in for it there.
+    linuxChat:
+      typeof opts.pageChat === 'string' && opts.pageChat
+        ? opts.pageChat
+        : opts.stage === 'phone' && isSessionId(opts.chat)
+          ? `phone:${opts.chat}`
+          : null,
     // Counts calls that give the same result again, so a turn going round in circles ends
     // (loop-guard.mjs). A CLI's loopback MCP calls count too.
     loopGuard: createLoopGuard(),
@@ -1324,6 +1358,7 @@ async function executeToolInner(name, args, sender, opts: any = {}) {
     scratch = null,
     origin = null,
     terminalRun = null,
+    linuxChat = null,
   } = opts;
   // WebMCP page tool — round-trip to the renderer that registered it. Access was already
   // consented per-origin in resolvePageTools(); running it can only do what page JS can do.
@@ -1700,6 +1735,94 @@ async function executeToolInner(name, args, sender, opts: any = {}) {
       }
       return `File written successfully to ${where}. Link: ${target}`;
     }
+    case 'runLinux': {
+      // A shell line in the user's Linux machine (ADR-0050 amendment 1). The catalog offers it only
+      // to the turns linuxTurn names, while the machine is on; checked again here. A phone's turn
+      // stages its writes in a Draft, so it reads drives only (below).
+      if (!catalog?.personal || job || !hasCapability(catalog, 'runLinux')) {
+        throw new Error('runLinux is not available here');
+      }
+      const run = linuxRunArgs(args);
+      const state = await linuxState();
+      if (!state) throw new Error('The Linux machine is off. The user turns it on in Settings → Experimental.');
+      // The drive the command works in, if any: read-only unless `write`, and only with the user's yes
+      // to write that drive.
+      let mount: { url: string; cwd: string; key: string; writable: boolean; title: string } | null = null;
+      if (run.drive) {
+        const drive = driveFor(run.drive, run.write);
+        const cwd = mountUrl(drive.base, run.folder);
+        const place = driveMount(cwd);
+        if ('error' in place) throw new Error(place.error);
+        const info: any = await fsAPI.getInfo.call(ctx, drive.base).catch(() => null);
+        if (run.write) {
+          if (!info?.writable) throw new Error(`The user can't write to ${drive.base}, so a command can only read it.`);
+          if (draftFor(drive.base)) {
+            throw new Error(
+              "This drive's changes stage in its Draft, and Linux commands write it live. Run it without `write`, " +
+                'and save what it makes with writeDriveFile.'
+            );
+          }
+        }
+        mount = {
+          url: drive.base,
+          cwd,
+          key: place.key,
+          writable: run.write,
+          title: info?.title || drive.base,
+        };
+      }
+      // Every command asks, with the line shown, unless the user allowed Linux commands for the rest of
+      // this chat. Not even then when the machine has internet and the chat read private data.
+      const holdsPrivate = !!egress?.holdsPrivate;
+      if (!runsWithoutAsking({ chatAllowed: linuxGrants.has(linuxChat), net: state.net, holdsPrivate })) {
+        const answer = await permit(
+          `${LINUX_RUN_PERM}:${++linuxAsks}`,
+          sender,
+          linuxPromptOpts({
+            command: run.command,
+            drive: mount?.title || '',
+            write: !!mount?.writable,
+            net: state.net,
+            holdsPrivate,
+            chat: linuxChat,
+          })
+        );
+        if (!answer) throw new Error(`The user didn't allow running \`${run.command.slice(0, 200)}\`. Don't run it again; say what you wanted it for.`);
+        if (answer === 'similar') linuxGrants.allow(linuxChat);
+      }
+      if (mount?.writable) {
+        const allowed = await permit('modifyDrive:' + mount.key, sender);
+        if (!allowed) throw new Error('Write permission denied');
+      }
+      // The machine reaches the drive through the fs facade, as the asking tab would, and writes only
+      // with the yes above (fs-write-guard.ts).
+      const driveCtx = mount?.writable ? { ...ctx, approvedDrive: mount.key } : ctx;
+      const api: any = {};
+      for (const fn of ['stat', 'readdir', 'readFile', 'writeFile', 'unlink', 'rmdir', 'rename']) {
+        api[fn] = (...a: any[]) => (fsAPI as any)[fn].call(driveCtx, ...a);
+      }
+      const decoders = { stdout: new TextDecoder(), stderr: new TextDecoder() };
+      const output = createOutputBuffer();
+      const result = await machines.run({
+        command: run.command,
+        cwd: mount ? mount.cwd : undefined,
+        api: mount ? api : undefined,
+        writable: !!mount?.writable,
+        signal,
+        timeoutMs: run.timeoutMs,
+        onData(stream, data) {
+          output.add(plainText(decoders[stream].decode(data, { stream: true })));
+        },
+      });
+      // A run that could change the drive links back to this chat (ADR-0047).
+      if (mount?.writable && origin) aiMade.noteDrive(mount.url, origin, {});
+      return linuxResultText({
+        output: output.text(),
+        result,
+        timeoutMs: run.timeoutMs,
+        mounted: mount ? { where: result.where || mount.cwd, writable: mount.writable, url: mount.url } : null,
+      });
+    }
     case 'createDrive': {
       // A new drive, as the Create Drive dialog makes one (fg/modals/create-drive.js): the user's
       // own AI only, after the user's yes (once a turn), or a Job's `newDrives` grant.
@@ -2007,6 +2130,17 @@ async function readTextOrNull(ctx, url, opts = {}) {
     return null;
   }
 }
+
+// The user's Linux machine (bg/machines), when it is on: whether it reaches the internet.
+async function linuxState(): Promise<{ net: boolean } | null> {
+  const st = await machines.status().catch(() => null);
+  return st && st.enabled ? { net: !!st.net } : null;
+}
+
+// Sidebar chats whose user allowed Linux commands for the rest of the chat (linux-run.ts), and a
+// number for each ask, so no two share an answer.
+const linuxGrants = createChatGrants();
+let linuxAsks = 0;
 
 function hasCapability(catalog, name) {
   return !!catalog?.capabilities?.some((c) => c.name === name);
@@ -2393,6 +2527,8 @@ export async function callLocalTool(name, args, turn = null) {
     // A program on this machine driving the user's browser is the user's own AI (loopback only).
     personal: true,
     memory: await aiMemory.isEnabled(),
+    // runLinux, while the user's Linux machine is on (ADR-0050 amendment 1).
+    linux: !!(await linuxState()),
     skills: aiSkills.enabledList(),
     names: names.list(await vaultApps.spaceKey({ sender }).catch(() => null)).filter((r) => !r.hidden),
   });

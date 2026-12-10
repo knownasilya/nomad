@@ -64,6 +64,12 @@ export function aiPromptText (permission: string, drive?: { name: string; url: s
     }
   }
 
+  // A command the AI wants to run in the computer's Linux machine (ADR-0050 amendment 1):
+  // `aiLinuxRun:<n>`, with the command as `request` (kind 'linux').
+  if (/^aiLinuxRun:\d+$/.test(permission)) {
+    return { icon: 'terminal', title: 'Allow AI to run a Linux command?', ...linuxPrompt(request) }
+  }
+
   const name = drive?.name || 'this drive'
   const url = drive?.url || ''
   return {
@@ -72,6 +78,26 @@ export function aiPromptText (permission: string, drive?: { name: string; url: s
     message: `The AI running on your other device wants to make changes to this drive:\n\n${name}${url ? `\n${url}` : ''}`,
     request: []
   }
+}
+
+// What a Linux command's prompt says: where it runs and the line itself, and a warning when it
+// could send the chat's private data out.
+export function linuxPrompt (r?: AiPromptRequest | null): { message: string; request: { text: string; warn?: boolean }[] } {
+  const where = r?.drive
+    ? ` It works in the drive ${r.drive}${r.write ? ', where it can change files' : ', read-only'}.`
+    : ''
+  const message = `The AI running on your other device wants to run this command in that computer’s Linux machine.${where}`
+  if (!r || r.kind !== 'linux' || typeof r.command !== 'string') {
+    return { message, request: [{ text: 'The command wasn’t sent. Deny unless you know what it is.', warn: true }] }
+  }
+  const cut = (r.commandLength || 0) > r.command.length
+  const lines: { text: string; warn?: boolean }[] = [{ text: r.command + (cut ? '…' : '') }]
+  if (r.privateData) {
+    lines.push({ text: 'The machine can reach the internet, and the AI has read your private data in this chat, so this command could send some of it anywhere.', warn: true })
+  } else if (r.net) {
+    lines.push({ text: 'The machine can reach the internet.' })
+  }
+  return { message, request: lines }
 }
 
 // The request in a phone prompt: method and URL, then what else it sends, in a few lines.

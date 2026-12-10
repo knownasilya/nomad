@@ -1,0 +1,245 @@
+// The user's own AI running a command in the experimental Linux machine (bg/machines, ADR-0050
+// amendment 1): the rules, with no I/O. ai.ts runs the `runLinux` capability with them (the AI
+// Sidebar, the Space Chat's @Assistant and the loopback MCP); tests/unit/linux-run.test.js.
+//
+// Every command asks the user first (`aiLinuxRun`, the line shown). In a sidebar chat the prompt
+// offers to allow Linux commands for the rest of that chat, except when the machine can reach the
+// internet and the chat has read the user's private data: the machine's connections aren't asked
+// per host (ADR-0037), so then every command asks, and the prompt says why.
+
+export const LINUX_RUN_PERM = 'aiLinuxRun';
+export const DEFAULT_TIMEOUT_S = 120;
+export const MAX_TIMEOUT_S = 600;
+// What the model reads of one run's output: the start and the end, with the middle cut.
+export const MODEL_OUTPUT_MAX = 20_000;
+const OUTPUT_HEAD = 4_000;
+// How much of the command the prompt shows.
+export const PROMPT_COMMAND_MAX = 2_000;
+export const CHAT_GRANT_LABEL = 'Allow Linux commands for the rest of this chat';
+
+/**
+ * Whether a turn may run Linux commands, when the machine is on: the user's own AI, as the AI
+ * Sidebar (the Space Chat's @Assistant is one), another program over the loopback MCP, or the
+ * phone's AI panel, whose turn runs here over the AI Bridge. The phone has to say it can show the
+ * prompt (`linuxPrompt`): an older phone would show it as a drive-edit prompt. Never a page's turn,
+ * a Job, or the drive terminal's, which runs `linux` where the user sees it.
+ */
+export function linuxTurn({
+  stage,
+  terminal = false,
+  linuxPrompt = false,
+}: {
+  stage?: string;
+  terminal?: boolean;
+  linuxPrompt?: boolean;
+}): boolean {
+  if (terminal) return false;
+  if (stage === 'sidebar' || stage === 'outside') return true;
+  return stage === 'phone' && linuxPrompt === true;
+}
+
+export interface LinuxRunArgs {
+  command: string;
+  drive: string | null;
+  folder: string;
+  write: boolean;
+  timeoutMs: number;
+}
+
+/** The model's arguments, checked. Throws with what to fix. */
+export function linuxRunArgs(args: any): LinuxRunArgs {
+  const a = args && typeof args === 'object' ? args : {};
+  const command = String(a.command ?? '').trim();
+  if (!command) {
+    throw new Error('Pass `command`: the shell line to run, e.g. "ls -la" or "python3 script.py"');
+  }
+  if (command.length > 20_000) throw new Error('That command is too long');
+  if (command.includes('\0')) throw new Error('That command has a character a shell can’t take');
+  const drive = typeof a.drive === 'string' && a.drive.trim() ? a.drive.trim() : null;
+  const folder = cleanFolder(a.folder);
+  if (folder && !drive) throw new Error('`folder` is a folder in `drive`: pass `drive` too');
+  const write = a.write === true;
+  if (write && !drive) {
+    throw new Error('`write` lets the command change files in `drive`: pass `drive` too');
+  }
+  let secs = Number(a.timeoutSeconds);
+  if (!Number.isFinite(secs) || secs <= 0) secs = DEFAULT_TIMEOUT_S;
+  secs = Math.min(MAX_TIMEOUT_S, Math.max(1, Math.round(secs)));
+  return { command, drive, folder, write, timeoutMs: secs * 1000 };
+}
+
+/** A folder inside a drive, as `a/b` with no leading or trailing slash. Refuses `..`. */
+export function cleanFolder(folder: unknown): string {
+  if (folder == null) return '';
+  const parts = String(folder)
+    .split('/')
+    .filter((p) => p && p !== '.');
+  if (parts.some((p) => p === '..')) throw new Error('`folder` can’t go above the drive with ..');
+  if (parts.some((p) => p.includes('\0'))) throw new Error('That folder has a character a path can’t take');
+  return parts.join('/');
+}
+
+/** The hyper:// URL the machine mounts: the drive's root URL and the folder to work in. */
+export function mountUrl(base: string, folder: string): string {
+  const root = String(base).replace(/\/*$/, '/');
+  if (!folder) return root;
+  return root + folder.split('/').map(encodeURIComponent).join('/') + '/';
+}
+
+interface GrantState {
+  // The user allowed Linux commands for the rest of this chat.
+  chatAllowed?: boolean;
+  // The machine can reach the internet (`linux_machine_net`).
+  net?: boolean;
+  // The chat has read the user's private data (egress.mjs).
+  holdsPrivate?: boolean;
+}
+
+/** Whether a command runs without asking. */
+export function runsWithoutAsking({ chatAllowed, net, holdsPrivate }: GrantState): boolean {
+  return !!chatAllowed && !(net && holdsPrivate);
+}
+
+/** Whether the prompt offers to allow Linux commands for the rest of the chat. */
+export function offersChatGrant({ chat, net, holdsPrivate }: { chat?: string | null } & GrantState): boolean {
+  return !!chat && !(net && holdsPrivate);
+}
+
+/** What the `aiLinuxRun` prompt shows: plain strings and booleans only. */
+export function linuxPromptOpts({
+  command,
+  drive = '',
+  write = false,
+  net = false,
+  holdsPrivate = false,
+  chat = null,
+}: {
+  command: string;
+  drive?: string;
+  write?: boolean;
+  net?: boolean;
+  holdsPrivate?: boolean;
+  chat?: string | null;
+}) {
+  const text = String(command);
+  const shown = {
+    command: text.slice(0, PROMPT_COMMAND_MAX),
+    commandLength: text.length,
+    drive: String(drive || ''),
+    write: !!drive && !!write,
+    net: !!net,
+    privateData: !!net && !!holdsPrivate,
+  };
+  return {
+    ...shown,
+    // The phone's prompt gets the same over the AI Bridge, as the PROMPT frame's `request`
+    // (mobile/lib/aiPrompts.ts).
+    request: { kind: 'linux', ...shown },
+    ...(offersChatGrant({ chat, net, holdsPrivate }) ? { similar: CHAT_GRANT_LABEL } : {}),
+  };
+}
+
+/** One run's output for the model: the start and the end, the middle cut. */
+export function modelOutput(text: string, max = MODEL_OUTPUT_MAX): string {
+  const s = String(text ?? '');
+  if (s.length <= max) return s;
+  const head = Math.min(OUTPUT_HEAD, Math.floor(max / 4));
+  const tail = max - head;
+  return `${s.slice(0, head)}\n… [${s.length - max} characters cut] …\n${s.slice(s.length - tail)}`;
+}
+
+/** A run's output as it arrives, keeping its start and its end; the middle is counted, not kept. */
+export function createOutputBuffer(headMax = 50_000, tailMax = 150_000) {
+  let head = '';
+  let tail = '';
+  let cut = 0;
+  return {
+    add(text: string) {
+      if (!text) return;
+      if (head.length < headMax) {
+        head += text;
+        if (head.length <= headMax) return;
+        text = head.slice(headMax);
+        head = head.slice(0, headMax);
+      }
+      tail += text;
+      if (tail.length > tailMax) {
+        cut += tail.length - tailMax;
+        tail = tail.slice(tail.length - tailMax);
+      }
+    },
+    text(): string {
+      return cut ? `${head}\n… [${cut} characters cut] …\n${tail}` : head + tail;
+    },
+  };
+}
+
+export interface LinuxRunResult {
+  exitCode: number | null;
+  signal: number | null;
+  killed?: boolean;
+  timedOut?: boolean;
+  truncated?: boolean;
+  where?: string;
+}
+
+/** What the model reads back after a run. */
+export function linuxResultText({
+  output,
+  result,
+  timeoutMs,
+  mounted = null,
+}: {
+  output: string;
+  result: LinuxRunResult;
+  timeoutMs: number;
+  // The drive the run had: where, and whether it could change files there.
+  mounted?: { where: string; writable: boolean; url: string } | null;
+}): string {
+  const lines: string[] = [];
+  if (result.timedOut) lines.push(`Stopped after ${Math.round(timeoutMs / 1000)} s (the time limit).`);
+  else if (result.killed) lines.push('Stopped.');
+  else if (result.signal != null) lines.push(`Ended by signal ${result.signal}.`);
+  else lines.push(`Exit code ${result.exitCode ?? 'unknown'}.`);
+  if (mounted) {
+    lines.push(
+      mounted.writable
+        ? `Ran in ${mounted.where}, the drive ${mounted.url}. Changes there are live; each is in the drive's version history.`
+        : `Ran in ${mounted.where}, the drive ${mounted.url}, read-only.`
+    );
+  }
+  if (result.truncated) lines.push('The output passed 1 MB; the rest was dropped.');
+  const out = String(output ?? '');
+  lines.push(out.trim() ? `Output:\n${modelOutput(out)}` : 'No output.');
+  return lines.join('\n');
+}
+
+/** What a turn that may run Linux commands is told, by whether the machine reaches the internet. */
+export function linuxPromptText(net: boolean): string {
+  return (
+    'The user turned on the experimental Linux machine: runLinux runs a shell line in a small Alpine ' +
+    'Linux (arm64, busybox tools) on this computer. It sees no drive unless you pass `drive`, which ' +
+    'becomes its working folder (read-only unless `write: true`). The user approves each command, so put ' +
+    'the work in one line with && or a script. It keeps what you install between runs, and it is slow at ' +
+    'heavy computing. ' +
+    (net
+      ? 'It can reach the internet: `sudo apk add python3` installs a program.'
+      : 'It has no internet, so it can’t install programs; the user can allow that in Settings → Experimental.')
+  );
+}
+
+/** Chats where the user allowed Linux commands, in memory, the newest `max`. */
+export function createChatGrants(max = 50) {
+  const chats = new Set<string>();
+  return {
+    has(chat: string | null | undefined): boolean {
+      return !!chat && chats.has(chat);
+    },
+    allow(chat: string | null | undefined) {
+      if (!chat) return;
+      chats.delete(chat);
+      chats.add(chat);
+      while (chats.size > max) chats.delete(chats.values().next().value as string);
+    },
+  };
+}

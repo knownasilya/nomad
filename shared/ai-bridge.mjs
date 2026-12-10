@@ -25,7 +25,9 @@
 //   Provider → PROMPT { id, permission, request?, similar? } ↔ Client → PROMPT_RESULT { id, allow }
 //                                             (reverse consent; `request` is the URL, method and
 //                                             body an aiSendData prompt names, egress.mjs
-//                                             requestPreview; `similar` labels a box that makes
+//                                             requestPreview, or the Linux command an aiLinuxRun
+//                                             prompt shows, kind 'linux', for a Client whose
+//                                             REQUEST said linuxPrompt; `similar` labels a box that makes
 //                                             the yes last longer, and a yes with it ticked is
 //                                             allow: 'similar'. See promptAnswer.)
 //   Provider → DONE { id } | ERROR { id, message }   (terminal for that id)
