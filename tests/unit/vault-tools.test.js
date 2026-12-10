@@ -36,12 +36,14 @@ describe('vault tools: permissions', () => {
     // createDrive makes a drive, not a Vault record: it asks aiCreateDrive (create-drive.mjs).
     // searchDrives reads the user's drives, like readDriveFile: no Vault data, no prompt.
     // runTerminalCommand runs in the drive terminal, which asks the user there before a change.
+    // runLinux asks aiLinuxRun for each command (linux-run.ts).
     const gated = CAPABILITIES.filter(
       (c) =>
         c.gates?.personal &&
         !c.gates?.tab &&
         !c.gates?.secrets &&
         !c.gates?.terminal &&
+        !c.gates?.linux &&
         !c.namedDescription &&
         c.name !== 'openTab' &&
         c.name !== 'createDrive' &&

@@ -23,6 +23,11 @@ const AI_ASKS = {
   aiCreateDrive: {
     lead: 'The AI assistant wants to:',
   },
+  // runLinux (ADR-0050 amendment 1): a command in the user's own Linux machine, not the site's.
+  aiLinuxRun: {
+    lead: 'The AI assistant wants to:',
+    caution: "Only click 'Allow' if you asked the assistant for this and the command looks right.",
+  },
   // A Job on a run the user watches (ADR-0038): the page may be the one asking it to go further.
   jobPage: {
     lead: 'Your AI Job wants to:',

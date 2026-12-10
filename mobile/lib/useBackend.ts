@@ -374,9 +374,19 @@ export interface NomadResult { ok: boolean; value?: unknown; error?: string }
 
 // Streaming nomad.ai.chat() — runs on a remote AI Provider over the Bridge (ADR-0013). Unlike the
 // single-reply calls above it delivers many events until onDone/onError; cancel() aborts the turn.
-// The request an aiSendData prompt names (app/bg/ai/egress.mjs requestPreview).
+// The request an aiSendData prompt names (app/bg/ai/egress.mjs requestPreview), or, kind 'linux',
+// the command an aiLinuxRun prompt shows (app/bg/ai/linux-run.ts linuxPromptOpts).
 export interface AiPromptRequest {
-  kind: 'fetch' | 'request' | 'tab'
+  kind: 'fetch' | 'request' | 'tab' | 'linux'
+  // kind 'linux': the shell line (cut, with its whole length), the drive it works in, whether it
+  // can change files there, whether the machine reaches the internet, and whether this chat read
+  // private data it could send.
+  command?: string
+  commandLength?: number
+  drive?: string
+  write?: boolean
+  net?: boolean
+  privateData?: boolean
   url: string
   urlLength?: number
   method: string

@@ -268,6 +268,38 @@ export const CAPABILITIES = [
     },
     gates: { personal: true, terminal: true },
   },
+  // The experimental Linux machine (bg/machines, ADR-0050 amendment 1): the user's own AI on this
+  // computer, while the machine is on. Each command asks the user (ai.ts, ai/linux-run.ts).
+  {
+    name: 'runLinux',
+    returns: 'text',
+    description:
+      'Run a shell line in the user\'s Linux machine: a small Alpine Linux (arm64, busybox tools, sh) on this ' +
+      'computer. The whole line goes to `sh -lc`, so pipes, &&, > and here-documents work. It sees no drive unless ' +
+      'you pass `drive`, which becomes its working folder (at /drives/<first 8 of the key>), read-only unless ' +
+      '`write: true`. The user approves each command, so do the work in one line or a script. What you install ' +
+      'stays until the user resets the machine. With internet (the user\'s setting) `sudo apk add <package>` ' +
+      'installs programs. Full-screen programs don\'t work. Returns the exit code and the output (long output is ' +
+      'cut in the middle), or that the user said no.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        command: { type: 'string', description: 'The shell line, e.g. "python3 report.py > out.csv && wc -l out.csv"' },
+        drive: {
+          type: 'string',
+          description: "Optional. A drive to work in: one of the user's names or a hyper:// URL (currentTab gives the tab's)",
+        },
+        folder: { type: 'string', description: 'Optional. A folder in `drive` to start in, e.g. "posts"' },
+        write: {
+          type: 'boolean',
+          description: 'Optional. true lets the command create, change and delete files in `drive` (asks to write it)',
+        },
+        timeoutSeconds: { type: 'number', description: 'Optional. Stop it after this long (default 120, at most 600)' },
+      },
+      required: ['command'],
+    },
+    gates: { personal: true, linux: true },
+  },
   {
     name: 'currentTab',
     description:
@@ -1173,7 +1205,9 @@ const TAB_DRIVE_ARG = {
 // `scratch`: the turn has a scratch space (scratch.mjs): every chat turn and Job run, not the
 // loopback MCP's other programs. It adds saveScratch, readScratch, listScratch and deleteScratch.
 // `terminal`: the turn was asked from the drive terminal (ai-shell.ts). It adds runTerminalCommand.
-/** @param {{ allowWrite?: boolean, allowVision?: boolean, remote?: boolean, personal?: boolean, tab?: boolean, job?: false | { extra?: string[], pages?: boolean }, secrets?: boolean, memory?: boolean, scratch?: boolean, terminal?: boolean }} [opts] */
+// `linux`: the user's Linux machine is on and the turn may use it (ai/linux-run.ts linuxTurn,
+// ADR-0050 amendment 1). It adds runLinux.
+/** @param {{ allowWrite?: boolean, allowVision?: boolean, remote?: boolean, personal?: boolean, tab?: boolean, job?: false | { extra?: string[], pages?: boolean }, secrets?: boolean, memory?: boolean, scratch?: boolean, terminal?: boolean, linux?: boolean }} [opts] */
 export function visibleCapabilities({
   allowWrite = true,
   allowVision = false,
@@ -1185,6 +1219,7 @@ export function visibleCapabilities({
   memory = false,
   scratch = false,
   terminal = false,
+  linux = false,
 } = {}) {
   const jobExtra = job && Array.isArray(job.extra) ? job.extra : []
   return CAPABILITIES.filter((cap) => {
@@ -1200,6 +1235,7 @@ export function visibleCapabilities({
     if (cap.gates?.memory && !memory) return false
     if (cap.gates?.scratch && !scratch) return false
     if (cap.gates?.terminal && (!terminal || job)) return false
+    if (cap.gates?.linux && (!linux || job)) return false
     if (job && (cap.gates?.personal || cap.gates?.job) && !JOB_CAPS.has(cap.name) && !jobExtra.includes(cap.name)) {
       return false
     }
@@ -1376,7 +1412,7 @@ export function dashboardGuide() {
 const GUIDES = [...splitGuides(API_REFERENCE), genuiPagesGuide(), genuiComponentsGuide(), dashboardGuide()]
 
 export function buildCatalog(opts) {
-  const { allowWrite, allowVision, remote, pageTools, listedDrives, personal, tab, job, secrets, memory, scratch, terminal, names, skills, ownerId } =
+  const { allowWrite, allowVision, remote, pageTools, listedDrives, personal, tab, job, secrets, memory, scratch, terminal, linux, names, skills, ownerId } =
     opts || {}
   const caps = visibleCapabilities({
     allowWrite,
@@ -1390,6 +1426,8 @@ export function buildCatalog(opts) {
     scratch: !!scratch,
     // A turn asked from the drive terminal: runTerminalCommand.
     terminal: !!personal && !remote && !!terminal,
+    // The user's Linux machine is on, and the turn may use it (ai/linux-run.ts linuxTurn): runLinux.
+    linux: !!personal && !!linux,
   })
   return {
     capabilities: caps,
