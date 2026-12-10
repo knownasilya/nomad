@@ -666,6 +666,12 @@ ${spinnerCSS}
     background: #eef;
   }
 
+  @media (prefers-color-scheme: dark) {
+    .header button:not(.primary).active {
+      background: #3a3a44;
+    }
+  }
+
   .header .drag-hover,
   .header .drop-target {
     background: #f5f5ff !important;

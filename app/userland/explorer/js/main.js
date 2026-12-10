@@ -17,6 +17,11 @@ import {
   getVFCfg,
 } from './lib/config.js';
 import { validateViewfile } from './lib/viewfile.js';
+import {
+  AUTO_RELOAD_SETTING,
+  PreviewWatcher,
+  previewTarget,
+} from './lib/auto-reload';
 import mainCSS from '../css/main.css.js';
 import './view/file.js';
 import './view/folder.js';
@@ -40,6 +45,8 @@ export class ExplorerApp extends LitElement {
       renderMode: { type: String },
       inlineMode: { type: Boolean },
       sortMode: { type: String },
+      autoReload: { type: Boolean },
+      previewVersion: { type: Number },
       drives: { type: Array },
       profiles: { type: Array },
       // Draft Mode (ADR-0012)
@@ -75,6 +82,13 @@ export class ExplorerApp extends LitElement {
     this.renderMode = undefined;
     this.inlineMode = false;
     this.sortMode = undefined;
+    // Settings → "Reload the side panel when the file changes" (lib/auto-reload.ts)
+    this.autoReload = getGlobalSavedConfig(AUTO_RELOAD_SETTING, '') === '1';
+    this.previewVersion = 0; // bumped on each reload, so the preview reads the file again
+    this.previewWatcher = new PreviewWatcher(
+      (driveUrl, path) => nomad.fs.drive(driveUrl).watch(path),
+      (target) => this.onPreviewChanged(target)
+    );
     // Draft Mode (ADR-0012)
     this.draftMode = false;
     this.draftCount = 0;
@@ -180,7 +194,22 @@ export class ExplorerApp extends LitElement {
     return loc.getPath().endsWith('.view');
   }
 
+  // The open location as the side panel sees it, for the auto-reload watch.
+  get locationAsPreviewItem() {
+    return {
+      realPath: this.realPathname,
+      stat: this.pathInfo,
+      drive: this.currentDriveInfo,
+    };
+  }
+
   updated() {
+    // Follow the file the side panel shows (or stop following, when the setting is off)
+    this.previewWatcher.follow(
+      this.autoReload && this.loadingState === LOADING_STATES.LOADED && this.pathInfo
+        ? previewTarget(this.selection, this.locationAsPreviewItem)
+        : null
+    );
     if (this.loadingState === LOADING_STATES.INITIAL) {
       setTimeout(() => {
         try {
@@ -706,6 +735,7 @@ export class ExplorerApp extends LitElement {
         .currentDriveInfo=${this.currentDriveInfo}
         .pathInfo=${this.pathInfo}
         .selection=${this.selection}
+        .previewVersion=${this.previewVersion}
       ></explorer-view-file>
     `;
   }
@@ -726,6 +756,7 @@ export class ExplorerApp extends LitElement {
                 .pathInfo=${this.pathInfo}
                 .mountInfo=${this.mountInfo}
                 .selection=${this.selection}
+                .previewVersion=${this.previewVersion}
                 ?no-preview=${this.inlineMode}
               ></selection-info>
             `
@@ -856,6 +887,36 @@ export class ExplorerApp extends LitElement {
   onChangeRenderMode(e, renderMode) {
     this.renderMode = renderMode;
     setGlobalSavedConfig('render-mode', this.renderMode);
+    this.requestUpdate();
+  }
+
+  onToggleAutoReload() {
+    this.autoReload = !this.autoReload;
+    setGlobalSavedConfig(AUTO_RELOAD_SETTING, this.autoReload ? '1' : '');
+    this.requestUpdate();
+  }
+
+  // The file the side panel shows changed on the drive (lib/auto-reload.ts).
+  async onPreviewChanged(target) {
+    var isLocation =
+      !this.selection.length && target.path === this.realPathname;
+    if (isLocation) {
+      // the open file: read it all again (header date, the file, the side panel)
+      this.previewVersion++;
+      return this.load();
+    }
+    var stat = await nomad.fs
+      .drive(target.driveUrl)
+      .stat(target.path)
+      .catch(() => null);
+    if (!stat) return this.load(); // gone: the listing will drop it
+    for (let item of this.items) {
+      if (item.realPath === target.path && item.drive?.url === target.driveUrl) {
+        item.stat = stat;
+        this.setItemIcons(item);
+      }
+    }
+    this.previewVersion++;
     this.requestUpdate();
   }
 
