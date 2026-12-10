@@ -55,6 +55,7 @@ import { shortOrigin } from '../../../../shared/personas.mjs';
 import * as vault from '../../hyper/vault';
 import { editSpaceRecord, removeKind, spaceEditError } from '../../../../shared/space-records.mjs';
 import * as saveToReader from '../save-to-reader';
+import * as terminal from '../terminal';
 import { touchRecent, recentOrder } from './recent-order.mjs';
 import { assignGroupSpaces as assignSpacesToGroups, groupsInSpace } from './group-spaces.mjs';
 
@@ -879,14 +880,12 @@ export async function setup() {
     }
     e.returnValue = false;
   });
-  // ~ on a page of a drive the user can edit (webview-preload/terminal-key.js): open or close the
-  // drive terminal under that page.
+  // ~ on a page of a drive the user can edit (webview-preload/terminal-key.ts): open or close the
+  // drive terminal under that page (../terminal.ts).
   ipcMain.on('nomad-terminal:toggle', (e) => {
     var tab = findTab(e.sender);
     var pane = tab && tab.findPane(e.sender);
-    if (!pane || !String(pane.url || '').startsWith('hyper://') || !pane.writable) return;
-    if (tab.activePane !== pane) tab.setActivePane(pane);
-    tab.togglePaneByOrigin({ url: 'nomad://webterm/' });
+    if (pane) terminal.toggleFromKey(tab, pane);
   });
   ipcMain.on('NOMAD_WC_FOCUSED', (e) => {
     // when a pane is focused, we want to set it as the

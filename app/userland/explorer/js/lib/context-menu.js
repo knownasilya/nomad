@@ -59,6 +59,11 @@ export function constructItems(app) {
           nomad.browser.newPane(sel.shareUrl, { splitDir: 'horz' });
         },
       });
+      items.push({
+        icon: 'fas fa-fw fa-terminal',
+        label: 'Open in Terminal',
+        click: () => app.onOpenTerminal(sel),
+      });
       items.push('-');
       if (sel.stat.isFile()) {
         items.push({
@@ -157,6 +162,11 @@ export function constructItems(app) {
       label: 'New folder',
       disabled: !writable,
       click: () => app.onNewFolder(),
+    });
+    items.push({
+      icon: 'fas fa-fw fa-terminal',
+      label: 'Open in Terminal',
+      click: () => app.onOpenTerminal(),
     });
     items.push('-');
     items.push({

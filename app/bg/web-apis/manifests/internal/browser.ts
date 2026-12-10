@@ -60,6 +60,7 @@ export default {
   showModal: 'promise',
   newWindow: 'promise',
   newPane: 'promise',
+  openTerminal: 'promise',
   openUrl: 'promise',
   gotoUrl: 'promise',
   getPageUrl: 'promise',

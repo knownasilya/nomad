@@ -677,6 +677,12 @@ class EditorApp extends LitElement {
           nomad.browser.newPane(item.shareUrl, { splitDir: 'horz' });
         },
       });
+      // the drive terminal in the folder, or the folder the file is in (bg/ui/terminal.ts)
+      items.push({
+        label: 'Open in Terminal',
+        disabled: !String(item.url || '').startsWith('hyper://'),
+        click: () => this.openTerminal(item.url),
+      });
       items.push({ type: 'separator' });
       const isFolder = item.isDir || (item.stat && item.stat.isDirectory && item.stat.isDirectory());
       if (isFolder) {
@@ -745,6 +751,11 @@ class EditorApp extends LitElement {
       });
       items.push({ type: 'separator' });
       items.push({
+        label: 'Open in Terminal',
+        disabled: !this.url.startsWith('hyper:'),
+        click: () => this.openTerminal(this.origin + String(folderPath || '/').replace(/^\/+/, '')),
+      });
+      items.push({
         label: 'Refresh Files',
         click: () => this.loadExplorer(),
       });
@@ -778,6 +789,10 @@ class EditorApp extends LitElement {
 
     var choice = await nomad.browser.showContextMenu(items);
     if (fns[choice]) fns[choice]();
+  }
+
+  openTerminal(url) {
+    nomad.browser.openTerminal(url).catch((e) => toast.create(`Couldn't open the terminal: ${e.message || e}`, 'error'));
   }
 
   // rendering
