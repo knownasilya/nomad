@@ -10,7 +10,6 @@ import {
   listDrives as fsListDrives,
   removeDrive,
 } from '../../filesystem/index';
-import { lookupDrive } from './hyperdrive';
 import { isHyperUrl, parseDriveUrl, normalizeOrigin } from '../../../lib/urls';
 import { joinPath } from '../../../lib/strings';
 import * as permissions from '../../ui/permissions';
@@ -513,10 +512,7 @@ export async function exportFilesDialog(urls) {
     var baseDstPath = res.filePaths[0];
     urls = Array.isArray(urls) ? urls : [urls];
     for (let srcUrl of urls) {
-      var urlp = parseDriveUrl(srcUrl);
-      let { checkoutFS } = await lookupDrive(this.sender, urlp.hostname, urlp.version);
-      let dstPath = joinPath(baseDstPath, urlp.pathname.split('/').pop());
-      await _exportToFs(checkoutFS.drive, urlp.pathname, dstPath, { overwriteExisting: false });
+      await _exportToFs({ sender: this.sender }, srcUrl, baseDstPath, { overwriteExisting: false });
     }
     return { numExported: res.filePaths.length };
   }
@@ -530,39 +526,42 @@ function isStrArray(v) {
   return Array.isArray(v) && v.every((el) => typeof el === 'string');
 }
 
+// Import and export go through nomad.fs (the facade), so they write the drive's real backend
+// (an Autobase for every drive made since ADR-0010) and stage into a Draft when Draft Mode is on.
+// They used to write a raw Hyperdrive session, which on an Autobase drive landed nowhere.
 async function doImport(wc, url, filePaths) {
-  var urlp = parseDriveUrl(url);
-  var { checkoutFS, isHistoric } = await lookupDrive(wc, urlp.hostname, urlp.version);
-  if (isHistoric) throw new ArchiveNotWritableError('Cannot modify a historic version');
+  if (parseDriveUrl(url).version) throw new ArchiveNotWritableError('Cannot modify a historic version');
+  const ctx = { sender: wc };
+  const origin = url.replace(/^(hyper:\/\/[^/]+).*$/, '$1');
+  const folder = (parseDriveUrl(url).pathname || '/').replace(/\/+$/, '');
 
   var numImported = 0;
-  var prompt = await prompts.create(wc, 'progress', { label: 'Importing files...' });
+  // the progress bar is a nicety: an import still runs when it can't show
+  var prompt: any = await prompts.create(wc, 'progress', { label: 'Importing files...' }).catch(() => null);
   try {
     for (let srcPath of filePaths) {
-      numImported += await _importFsItem(checkoutFS.drive, srcPath, urlp.pathname || '/', {
-        ignore: ['index.json'],
-      });
+      numImported += await _importFsItem(ctx, origin, srcPath, folder);
     }
   } finally {
-    prompts.close(prompt.tab);
+    if (prompt) prompts.close(prompt.tab);
   }
 
   return { numImported };
 }
 
-// filesystem helpers (replaces pauls-dat-api2 export functions)
+// filesystem helpers
 // =
 
-async function _importFsItem(drive, srcPath, dstPath, { ignore = [] }: any = {}) {
-  const ignoreSet = new Set(ignore);
+// The drive's own manifest (/index.json) is never written over by an import.
+async function _importFsItem(ctx, origin, srcPath, dstFolder) {
   const srcStat = await nodefs.stat(srcPath);
   const name = pathBasename(srcPath);
-  if (ignoreSet.has(name)) return 0;
+  const dst = dstFolder.replace(/\/+$/, '') + '/' + name;
+  if (dst === '/index.json') return 0;
 
   if (srcStat.isFile()) {
-    const fullDst = (dstPath.endsWith('/') ? dstPath : dstPath + '/') + name;
     const buf = await nodefs.readFile(srcPath);
-    await drive.put(fullDst, buf);
+    await fsAPI.writeFile.call(ctx, origin + dst, buf, { encoding: 'binary' });
     return 1;
   }
 
@@ -570,10 +569,7 @@ async function _importFsItem(drive, srcPath, dstPath, { ignore = [] }: any = {})
     let count = 0;
     const entries = await nodefs.readdir(srcPath, { withFileTypes: true });
     for (const entry of entries) {
-      if (ignoreSet.has(entry.name)) continue;
-      const fullSrc = joinPath2(srcPath, entry.name);
-      const fullDst = (dstPath.endsWith('/') ? dstPath : dstPath + '/') + name;
-      count += await _importFsItem(drive, fullSrc, fullDst, { ignore });
+      count += await _importFsItem(ctx, origin, joinPath2(srcPath, entry.name), dst);
     }
     return count;
   }
@@ -581,21 +577,34 @@ async function _importFsItem(drive, srcPath, dstPath, { ignore = [] }: any = {})
   return 0;
 }
 
-async function _exportToFs(drive, srcFolder, dstPath, { overwriteExisting = true }: any = {}) {
-  await nodefs.mkdir(dstPath, { recursive: true });
-  for await (const entry of drive.list(srcFolder, { recursive: true })) {
-    const relPath = entry.key.slice(srcFolder.length).replace(/^\//, '');
-    const dstFile = joinPath2(dstPath, relPath);
+// Copy a drive file, or a folder and everything in it, into `dstDir` on disk.
+async function _exportToFs(ctx, srcUrl, dstDir, { overwriteExisting = true }: any = {}) {
+  const urlp = parseDriveUrl(srcUrl);
+  const origin = srcUrl.replace(/^(hyper:\/\/[^/]+).*$/, '$1');
+  const srcPath = (urlp.pathname || '/').replace(/\/+$/, '') || '/';
+  const st: any = await fsAPI.stat.call(ctx, srcUrl).catch(() => null);
+  const isDir = srcPath === '/' || (st && typeof st.isDirectory === 'function' && st.isDirectory());
+  const name = srcPath === '/' ? '' : srcPath.split('/').pop();
+  const writeOne = async (drivePath, dstFile) => {
     if (!overwriteExisting) {
       try {
         await nodefs.access(dstFile);
-        continue;
+        return;
       } catch {}
     }
-    const buf = await drive.get(entry.key);
-    if (buf) {
-      await nodefs.mkdir(joinPath2(dstFile, '..'), { recursive: true });
-      await nodefs.writeFile(dstFile, buf);
-    }
+    const buf = await fsAPI.get.call(ctx, origin + drivePath, { encoding: 'binary' });
+    if (buf == null) return;
+    await nodefs.mkdir(joinPath2(dstFile, '..'), { recursive: true });
+    await nodefs.writeFile(dstFile, buf);
+  };
+  if (!isDir) return writeOne(srcPath, joinPath2(dstDir, name));
+  const base = joinPath2(dstDir, name);
+  await nodefs.mkdir(base, { recursive: true });
+  const prefix = srcPath === '/' ? '/' : srcPath + '/';
+  const entries: any[] = await fsAPI.list.call(ctx, srcUrl, { recursive: true });
+  for (const entry of entries) {
+    const key = '/' + String(typeof entry === 'string' ? entry : entry.key).replace(/^\/+/, '');
+    if (!key.startsWith(prefix) || key.startsWith('/.data/nomad/')) continue;
+    await writeOne(key, joinPath2(base, key.slice(prefix.length)));
   }
 }
