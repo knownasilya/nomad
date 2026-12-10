@@ -2,6 +2,18 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+## [1.65.0](https://github.com/knownasilya/nomad/compare/v1.64.0...v1.65.0) (2026-12-10)
+
+
+### Features
+
+* **webterm:** multi-line command line ([01da02d](https://github.com/knownasilya/nomad/commit/01da02d033def481ed171a5022a8fde996975157))
+
+
+### Bug Fixes
+
+* **webterm:** the command wraps under the prompt, as in a terminal ([ad97c08](https://github.com/knownasilya/nomad/commit/ad97c087aa389e1f574ead9d44a9b73244a53050))
+
 ## [1.64.0](https://github.com/knownasilya/nomad/compare/v1.63.0...v1.64.0) (2026-12-10)
 
 
