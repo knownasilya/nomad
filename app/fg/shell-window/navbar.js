@@ -123,6 +123,7 @@ class ShellWindowNavbar extends LitElement {
       <button
         class="sidebar-toggle-btn"
         title=${this.sidebarCollapsed ? 'Show sidebar' : 'Hide sidebar'}
+        aria-label=${this.sidebarCollapsed ? 'Show sidebar' : 'Hide sidebar'}
         @click=${this.onClickSidebarToggle}
         style="margin: 0 4px 0 0"
       >
@@ -400,6 +401,18 @@ ShellWindowNavbar.styles = css`
     height: 28px;
     padding: 6px 0;
     border-bottom: 1px solid var(--border-color--navbar);
+  }
+
+  /* In the sidebar layout there is no tab strip, so the navbar is the window's top bar: drag the
+     window by its empty parts. With the sidebar open its header is draggable too (sidebar.js), but
+     collapsed the navbar is the only thing up there. Its controls stay clickable. */
+  :host([tab-layout='sidebar']) {
+    -webkit-app-region: drag;
+  }
+  :host([tab-layout='sidebar']) button,
+  :host([tab-layout='sidebar']) shell-window-navbar-location,
+  :host([tab-layout='sidebar']) shell-window-navbar-inpage-find {
+    -webkit-app-region: no-drag;
   }
 
   ${buttonResetCSS}
