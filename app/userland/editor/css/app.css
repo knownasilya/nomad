@@ -71,3 +71,33 @@ editor-app #loading-notice {
   border: 1px solid #fff4;
   border-radius: 8px;
 }
+
+/* Files dragged in from the computer, over the editor (js/pane-drop.ts) */
+editor-app .drop-overlay {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 26px;
+  bottom: 0;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin: 8px;
+  border: 2px dashed #3b82c4;
+  border-radius: 8px;
+  background: rgba(43, 61, 85, 0.75);
+  color: #fff;
+  font-size: 15px;
+  pointer-events: none;
+}
+
+editor-app.files-open .drop-overlay {
+  left: 200px;
+}
+
+editor-app .drop-overlay.refused {
+  border-color: #888;
+  background: rgba(40, 40, 40, 0.8);
+  color: #ccc;
+}

@@ -17,6 +17,9 @@ import { ResizeImagePopup } from './com/resize-image-popup.js';
 import { configureLanguageService } from './language-service.js';
 import { registerHtmlEmbeddedProviders } from './html-embedded-ts.js';
 import { CodeNavigation } from './code-navigation';
+import { attachPaneDrop } from './pane-drop';
+import { importDropped } from './drop-import';
+import { addedMessage, fileToOpen } from './file-drop';
 
 class EditorApp extends LitElement {
   static get properties() {
@@ -135,6 +138,16 @@ class EditorApp extends LitElement {
       prepareForAgentRun: () => this.prepareForAgentRun(),
       onAgentWroteFile: (path) => this.onAgentWroteFile(path),
     };
+
+    // Files dragged in from the computer (see pane-drop.ts; the files panel has its own).
+    attachPaneDrop(this, {
+      target: () => {
+        if (!this.url || !this.url.startsWith('hyper:')) return { refuse: 'Files can only be added to a drive' };
+        if (this.readOnly) return { refuse: 'This drive is read-only' };
+        return { folder: this.resolvedPath ? this.resolvedDirname : '/' };
+      },
+      onDrop: (folder, dropped) => this.addDroppedFiles(folder, dropped, { open: true }),
+    });
 
     nomad.panes.addEventListener('pane-attached', (e) => {
       this.attachedPane = nomad.panes.getAttachedPane();
@@ -665,7 +678,8 @@ class EditorApp extends LitElement {
         },
       });
       items.push({ type: 'separator' });
-      if (item.isDir || (item.stat && item.stat.isDirectory && item.stat.isDirectory())) {
+      const isFolder = item.isDir || (item.stat && item.stat.isDirectory && item.stat.isDirectory());
+      if (isFolder) {
         items.push({
           label: 'New File',
           disabled: this.readOnly,
@@ -677,6 +691,19 @@ class EditorApp extends LitElement {
           click: () => this.onClickNewFolder(item.path),
         });
       }
+      // into the folder, or the folder a file is in
+      const importInto = isFolder ? item.path : folderPath;
+      items.push({
+        label: isFolder ? 'Import Files Here…' : 'Import Files…',
+        disabled: this.readOnly,
+        click: () => this.onClickImportFiles(importInto),
+      });
+      items.push({
+        label: isFolder ? 'Import Folders Here…' : 'Import Folders…',
+        disabled: this.readOnly,
+        click: () => this.onClickImportFolders(importInto),
+      });
+      items.push({ type: 'separator' });
       items.push({
         label: 'Rename',
         disabled: this.readOnly,
@@ -723,12 +750,12 @@ class EditorApp extends LitElement {
       });
       items.push({ type: 'separator' });
       items.push({
-        label: 'Import File(s)',
+        label: 'Import Files…',
         disabled: this.readOnly,
         click: () => this.onClickImportFiles(folderPath),
       });
       items.push({
-        label: 'Import Folder(s)',
+        label: 'Import Folders…',
         disabled: this.readOnly,
         click: () => this.onClickImportFolders(folderPath),
       });
@@ -775,6 +802,9 @@ class EditorApp extends LitElement {
               @show-menu=${this.onShowMenu}
               @create-entry=${this.onExplorerCreate}
               @rename-entry=${this.onExplorerRename}
+              @drop-files=${(e) => this.addDroppedFiles(e.detail.folder, e.detail.dropped)}
+              @import-files=${(e) => this.onClickImportFiles(e.detail.folder)}
+              @notice=${(e) => toast.create(e.detail.message, e.detail.type || '')}
             ></files-explorer>
           `
         : ''}
@@ -1169,6 +1199,38 @@ class EditorApp extends LitElement {
     })();
   }
 
+  // Files dropped on the files panel or the editor: write them into `folder`. A drop on the
+  // editor opens the first one it can show.
+  async addDroppedFiles(folder, droppedPromise, { open = false } = {}) {
+    let dropped;
+    try {
+      dropped = await droppedPromise;
+    } catch (e) {
+      toast.create(`Couldn’t read what was dropped: ${e.message || e}`, 'error');
+      return;
+    }
+    if (!dropped.files.length) {
+      toast.create('Only files and folders can be dropped here', 'error');
+      return;
+    }
+    toast.create('Adding files…', '', 60000);
+    let res;
+    try {
+      res = await importDropped(this.drive, folder, dropped);
+    } catch (e) {
+      toast.create(e.message || String(e), 'error');
+      return;
+    }
+    toast.create(res.message, res.failed.length ? 'error' : 'success');
+    if (!res.written.length) return;
+    const fe = this.isFilesOpen ? this.querySelector('files-explorer') : null;
+    if (fe) fe.showAdded(folder, res.written);
+    if (open) {
+      const path = fileToOpen(res.written, isFilenameBinary, dropped.hadFolder);
+      if (path) this.load(this.origin + path.slice(1));
+    }
+  }
+
   async onClickActions(e) {
     let el = e.currentTarget;
     if (el.classList.contains('active')) return;
@@ -1468,34 +1530,29 @@ class EditorApp extends LitElement {
     if (fe) fe.startCreate('file', folderPath || '/', defaultName);
   }
 
-  async onClickImportFiles(folderPath) {
-    toast.create('Importing...');
-    try {
-      var { numImported } = await nomad.shell.importFilesDialog(
-        joinPath(this.drive.url, folderPath)
-      );
-      if (numImported > 0) toast.create('Import complete', 'success');
-      else toast.destroy();
-    } catch (e) {
-      console.log(e);
-      toast.create(e.toString(), 'error');
-    }
-    this.loadExplorer();
+  onClickImportFiles(folderPath) {
+    return this.importFromDialog(folderPath, 'importFilesDialog');
   }
 
-  async onClickImportFolders(folderPath) {
-    toast.create('Importing...');
+  onClickImportFolders(folderPath) {
+    return this.importFromDialog(folderPath, 'importFoldersDialog');
+  }
+
+  // Import through the system file picker (the files panel's menu and its Import button).
+  async importFromDialog(folderPath, method) {
+    if (this.readOnly || !this.url.startsWith('hyper:')) return;
+    const folder = folderPath || '/';
     try {
-      var { numImported } = await nomad.shell.importFoldersDialog(
-        joinPath(this.drive.url, folderPath)
-      );
-      if (numImported > 0) toast.create('Import complete', 'success');
-      else toast.destroy();
+      const res = await nomad.shell[method](this.origin + folder.replace(/^\/+/, ''));
+      const n = (res && res.numImported) || 0;
+      if (n > 0) toast.create(addedMessage(n, folder), 'success');
     } catch (e) {
       console.log(e);
-      toast.create(e.toString(), 'error');
+      toast.create(e.message || e.toString(), 'error');
     }
-    this.loadExplorer();
+    const fe = this.isFilesOpen ? this.querySelector('files-explorer') : null;
+    if (fe) fe.showAdded(folder, []);
+    else this.loadExplorer();
   }
 
   async onClickExportFiles(urls) {

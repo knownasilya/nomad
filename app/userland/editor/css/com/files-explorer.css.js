@@ -186,6 +186,28 @@ const cssStr = css`
     border-color: #be1100;
   }
 
+  /* a drag over the panel: the folder it would drop into, and everything showing in it */
+  .tree.drop-root,
+  .row.in-drop:not(.selected) {
+    background: #2b3d55;
+  }
+
+  .tree.drop-root {
+    box-shadow: inset 0 0 0 1px #3b82c4;
+  }
+
+  .row.drop-target {
+    box-shadow: inset 0 1px 0 #3b82c4;
+  }
+
+  .row.in-drop:not(.selected):hover {
+    background: #2b3d55;
+  }
+
+  .row.dragging {
+    opacity: 0.5;
+  }
+
   .name-error {
     margin: 0 8px 2px 34px;
     padding: 3px 6px;

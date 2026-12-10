@@ -2,7 +2,9 @@
 // keys), the open file's folders open to show it, and new files, new folders and renames are typed
 // into the tree itself. The editor (main.js) does the writes: it answers `create-entry` and
 // `rename-entry` by setting `detail.wait` to the promise of the write.
-// Rules (rows, names, targets) are ../file-tree.ts.
+// Files dragged in from the computer drop into the folder under the pointer (`drop-files`, the
+// editor writes them), and a row dragged onto a folder moves there (`move-entry`).
+// Rules (rows, names, targets) are ../file-tree.ts; drag and drop rules are ../file-drop.ts.
 
 import { LitElement, html } from 'lit';
 import { classMap } from 'lit/directives/class-map.js';
@@ -21,6 +23,8 @@ import {
   type TreeEntry,
   type TreeRow,
 } from '../file-tree';
+import { TREE_DRAG_TYPE, dropFolderFor, isFileDrag, isTreeDrag, moveError, moveTarget, relativePath } from '../file-drop';
+import { readDrop } from '../drop-import';
 
 /** An entry as the editor's context menu knows it (`stat` is the drive's own). */
 export type ExplorerItem = TreeEntry & {
@@ -51,6 +55,8 @@ export class FilesExplorer extends LitElement {
     driveTitle: { state: true },
     edit: { state: true },
     focusedPath: { state: true },
+    dropFolder: { state: true },
+    dragging: { state: true },
   };
 
   static styles = [sidebarFilesViewCSS];
@@ -62,6 +68,10 @@ export class FilesExplorer extends LitElement {
   declare driveTitle: string;
   declare edit: TreeEdit | null;
   declare focusedPath: string | null;
+  /** The folder a drag over the panel would drop into ('/' for the drive), or null. */
+  declare dropFolder: string | null;
+  /** The row being dragged, while one is. */
+  declare dragging: string | null;
 
   /** Each loaded folder's entries. */
   listings = new Map<string, ExplorerItem[]>();
@@ -71,6 +81,9 @@ export class FilesExplorer extends LitElement {
   private watcher: any = null;
   private reloadTimer: any = null;
   private committing = false;
+  private dragLeaveTimer: any = null;
+  private hoverOpenTimer: any = null;
+  private hoverOpenPath: string | null = null;
 
   constructor() {
     super();
@@ -81,6 +94,11 @@ export class FilesExplorer extends LitElement {
     this.driveTitle = '';
     this.edit = null;
     this.focusedPath = null;
+    this.dropFolder = null;
+    this.dragging = null;
+    this.addEventListener('dragover', (e) => this.onDragover(e));
+    this.addEventListener('dragleave', () => this.onDragleave());
+    this.addEventListener('drop', (e) => this.onDrop(e));
   }
 
   disconnectedCallback() {
@@ -456,6 +474,133 @@ export class FilesExplorer extends LitElement {
     }
   }
 
+  // --- Drag and drop ---
+
+  /** The entry under a drag event, if any (the header and empty space have none). */
+  private entryFromEvent(e: DragEvent): ExplorerItem | null {
+    for (const el of e.composedPath()) {
+      const path = (el as HTMLElement)?.dataset?.path;
+      if (path) return this.entryAt(path) || null;
+      if (el === this) break;
+    }
+    return null;
+  }
+
+  private onDragover(e: DragEvent) {
+    const types = e.dataTransfer?.types;
+    const files = isFileDrag(types);
+    const move = isTreeDrag(types) && !!this.dragging;
+    if (!files && !move) return;
+    clearTimeout(this.dragLeaveTimer);
+    // the editor around the panel must not take a drop meant for it
+    e.stopPropagation();
+    const entry = this.entryFromEvent(e);
+    const folder = dropFolderFor(entry);
+    const ok =
+      this.isDrive &&
+      !this.readOnly &&
+      (files || moveError(this.dragging!, folder, this.siblings(folder)) === null);
+    if (!ok) {
+      e.dataTransfer!.dropEffect = 'none';
+      this.dropFolder = null;
+      this.hoverOpen(null);
+      return;
+    }
+    e.preventDefault();
+    e.dataTransfer!.dropEffect = files ? 'copy' : 'move';
+    this.dropFolder = folder;
+    // hovering a closed folder opens it, so a drop can go deeper
+    this.hoverOpen(entry?.isDir && !this.expanded.has(entry.path) ? entry.path : null);
+  }
+
+  private hoverOpen(path: string | null) {
+    if (path === this.hoverOpenPath) return;
+    clearTimeout(this.hoverOpenTimer);
+    this.hoverOpenPath = path;
+    if (path) this.hoverOpenTimer = setTimeout(() => this.toggle(path, true), 700);
+  }
+
+  private onDragleave() {
+    // dragleave fires going from row to row too; only clear once no dragover follows
+    clearTimeout(this.dragLeaveTimer);
+    this.dragLeaveTimer = setTimeout(() => this.clearDrop(), 80);
+  }
+
+  private clearDrop() {
+    this.dropFolder = null;
+    this.hoverOpen(null);
+  }
+
+  private onDrop(e: DragEvent) {
+    const folder = this.dropFolder;
+    const dt = e.dataTransfer;
+    this.clearDrop();
+    if (!dt || folder === null) return;
+    e.preventDefault();
+    e.stopPropagation();
+    if (isTreeDrag(dt.types)) {
+      const from = dt.getData(TREE_DRAG_TYPE) || this.dragging;
+      this.dragging = null;
+      if (from) this.moveEntry(from, folder);
+      return;
+    }
+    if (isFileDrag(dt.types)) {
+      // read the drop now: the DataTransfer empties once this handler returns
+      emit(this, 'drop-files', { detail: { folder, dropped: readDrop(dt) } });
+    }
+  }
+
+  private onDragstartRow(e: DragEvent, item: ExplorerItem) {
+    if (!e.dataTransfer) return;
+    e.stopPropagation();
+    this.dragging = item.path;
+    e.dataTransfer.effectAllowed = 'copyMove';
+    e.dataTransfer.setData(TREE_DRAG_TYPE, item.path);
+    // dropped into the code, a row writes its path from the open file
+    e.dataTransfer.setData('text/plain', relativePath(this.openFilePath, item.path));
+    e.dataTransfer.setData('text/uri-list', item.url);
+  }
+
+  private onDragendRow() {
+    this.dragging = null;
+    this.clearDrop();
+  }
+
+  /** Move a file or folder into another folder (the editor does the write). */
+  async moveEntry(from: string, toFolder: string) {
+    const error = moveError(from, toFolder, this.siblings(toFolder));
+    if (error === 'same') return;
+    if (error) {
+      emit(this, 'notice', { detail: { message: error, type: 'error' } });
+      return;
+    }
+    const entry = this.entryAt(from);
+    const to = moveTarget(from, toFolder);
+    const detail: any = { from, to, isDir: !!entry?.isDir };
+    emit(this, 'rename-entry', { detail });
+    try {
+      await detail.wait;
+    } catch (e: any) {
+      emit(this, 'notice', { detail: { message: e?.message || String(e), type: 'error' } });
+      return;
+    }
+    await this.loadDir(parentOf(from));
+    await this.loadDir(toFolder);
+    if (entry?.isDir && this.expanded.delete(from)) await this.toggle(to, true);
+    this.focusedPath = to;
+    await this.reveal(to);
+  }
+
+  /** After files land: show the folder they went into, and the first of them. */
+  async showAdded(folder: string, paths: string[]) {
+    await this.load();
+    if (folder !== '/') await this.toggle(folder, true);
+    if (paths[0]) {
+      this.focusedPath = paths[0];
+      await this.reveal(paths[0]);
+    }
+  }
+
   // --- Rendering ---
 
   render() {
@@ -482,6 +627,14 @@ export class FilesExplorer extends LitElement {
               <button class="icon-btn" title="New folder" aria-label="New folder" @click=${() => this.startCreate('folder')}>
                 <span class="fas fa-fw fa-folder-plus"></span>
               </button>
+              <button
+                class="icon-btn"
+                title="Import files (or drop them here)"
+                aria-label="Import files"
+                @click=${() => emit(this, 'import-files', { detail: { folder: this.headerTarget() } })}
+              >
+                <span class="fas fa-fw fa-file-import"></span>
+              </button>
             `
           : ''}
         <button class="icon-btn" title="Collapse folders" aria-label="Collapse folders" @click=${() => this.collapseAll()}>
@@ -492,7 +645,7 @@ export class FilesExplorer extends LitElement {
         </button>
       </div>
       <div
-        class="tree"
+        class=${classMap({ tree: true, 'drop-root': this.dropFolder === '/' })}
         role="tree"
         aria-label="Files"
         tabindex="0"
@@ -501,7 +654,9 @@ export class FilesExplorer extends LitElement {
       >
         ${rootLoading ? html`<div class="empty">Loading…</div>` : ''}
         ${rows.map((row) => this.renderRow(row))}
-        ${!rootLoading && !rows.length ? html`<div class="empty">No files yet</div>` : ''}
+        ${!rootLoading && !rows.length
+          ? html`<div class="empty">No files yet${this.readOnly ? '' : html`<br />Drop files here to add them`}</div>`
+          : ''}
       </div>
     `;
   }
@@ -551,6 +706,9 @@ export class FilesExplorer extends LitElement {
       `;
     }
     const item = row.entry as ExplorerItem;
+    const drop = this.dropFolder;
+    const inDrop = !!drop && drop !== '/' && (item.path === drop || item.path.startsWith(drop + '/'));
+    const draggable = !this.readOnly && !row.editing && !this.isNewFolder(item.path);
     const icon = item.isMount
       ? 'fas fa-external-link-square-alt'
       : item.isDir
@@ -566,7 +724,13 @@ export class FilesExplorer extends LitElement {
           selected: !item.isDir && item.path === this.openFilePath,
           focused: item.path === this.focusedPath,
           editing: row.editing,
+          'in-drop': inDrop,
+          'drop-target': item.path === drop,
+          dragging: item.path === this.dragging,
         })}
+        draggable=${draggable ? 'true' : 'false'}
+        @dragstart=${(e: DragEvent) => this.onDragstartRow(e, item)}
+        @dragend=${() => this.onDragendRow()}
         role="treeitem"
         aria-level=${row.depth + 1}
         aria-expanded=${item.isDir ? String(row.expanded) : (undefined as any)}
