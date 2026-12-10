@@ -17,8 +17,8 @@ NonSwitch "non-switch"
 
 String "string"
   = head:Char rest:CharOrQuote* { return head + rest.join('') }
-  / '"' value:CharOr_OrSingleQuote* '"' { return value.join('') }
-  / '\'' value:CharOr_OrDoubleQuote* '\'' { return value.join('') }
+  / '"' value:CharOr_OrSingleQuote* '"' { return value.flat().join('') }
+  / '\'' value:CharOr_OrDoubleQuote* '\'' { return value.flat().join('') }
 
 CharOr_OrDoubleQuote "character, whitespace, or double quote"
   = CharOr_
@@ -41,5 +41,7 @@ Char "character"
   = '\\ ' { return ' ' } // escaped space
   / [^ "'\f\n\r\t\v\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff]i // regular characters
 
+// A newline is whitespace too: by the time a command is parsed, its lines were split
+// (lib/line.js splitCommands), so one left is inside quotes and stays in the word.
 _ "whitespace"
-  = [ \t]+
+  = [ \t\r\n]+

@@ -9,6 +9,7 @@ import { diffLines, hunks, stats, unified } from '../../app/userland/webterm/js/
 import * as fmt from '../../app/userland/webterm/js/lib/format.js'
 import { friendlyError, cleanMessage } from '../../app/userland/webterm/js/lib/errors.js'
 import { classifyAiLine } from '../../app/userland/webterm/js/lib/ai-run.js'
+import { parser } from '../../app/userland/webterm/js/lib/parser.js'
 
 const at = (value, start, end = start) => ({ value, start, end })
 
@@ -23,6 +24,28 @@ describe('editing keys', () => {
   it('Ctrl+U and Ctrl+K cut before and after the caret', () => {
     expect(line.deleteToStart(at('rm -r old', 6))).toEqual(at('old', 0))
     expect(line.deleteToEnd(at('rm -r old', 5))).toEqual(at('rm -r', 5))
+  })
+
+  it('Ctrl+U and Ctrl+K cut within the line the caret is on', () => {
+    expect(line.deleteToStart(at('ls\ncat a.md', 7))).toEqual(at('ls\na.md', 3))
+    expect(line.deleteToEnd(at('ls -l\ncat', 2))).toEqual(at('ls\ncat', 2))
+    // At the end of a line, Ctrl+K joins the next one (as Emacs does).
+    expect(line.deleteToEnd(at('ls\ncat', 2))).toEqual(at('lscat', 2))
+  })
+
+  it('knows the line the caret is on, for Ctrl+A, Ctrl+E, Up and Down', () => {
+    expect(line.lineAt('ls\ncat a\npwd', 5)).toEqual({ start: 3, end: 8 })
+    expect(line.lineAt('ls', 1)).toEqual({ start: 0, end: 2 })
+    expect(line.onFirstLine('ls\ncat', 2)).toBe(true)
+    expect(line.onFirstLine('ls\ncat', 3)).toBe(false)
+    expect(line.onLastLine('ls\ncat', 2)).toBe(false)
+    expect(line.onLastLine('ls\ncat', 3)).toBe(true)
+  })
+
+  it('keeps the lines of a paste, without Windows line ends or the newline at its end', () => {
+    expect(line.cleanPaste('ls\r\ncat a.md\r\n')).toBe('ls\ncat a.md')
+    expect(line.cleanPaste('one\n\ntwo\n  \n')).toBe('one\n\ntwo')
+    expect(line.cleanPaste('ls')).toBe('ls')
   })
 
   it('Alt+D, Alt+B and Alt+F work by words', () => {
@@ -44,6 +67,37 @@ describe('splitting a line', () => {
     expect(line.splitCommands(' ; ')).toEqual([])
   })
 
+  it('runs text of several lines a command a line, as a script', () => {
+    expect(line.splitCommands('mkdir a &&\ncd a\n\nls -l \\\n  posts/')).toEqual([
+      { line: 'mkdir a', and: false },
+      { line: 'cd a', and: true },
+      { line: 'ls -l   posts/', and: false },
+    ])
+    // A newline inside quotes stays in the word.
+    expect(line.splitCommands('write a.md "one\ntwo"\nls')).toEqual([
+      { line: 'write a.md "one\ntwo"', and: false },
+      { line: 'ls', and: false },
+    ])
+    expect(line.splitCommands('ls\r\npwd')).toEqual([
+      { line: 'ls', and: false },
+      { line: 'pwd', and: false },
+    ])
+  })
+
+  it('gives all of the text to the AI and to linux', () => {
+    const q = '? why does this fail;\nfoo && bar > out.txt'
+    expect(line.splitCommands(q)).toEqual([{ line: q, and: false }])
+    expect(line.splitRedirect(q)).toEqual({ line: q, redirect: null })
+    expect(line.splitCommands('ai -n\nsummarize posts/')).toHaveLength(1)
+    expect(line.splitCommands('linux cd src\nmake')).toEqual([{ line: 'linux cd src\nmake', and: false }])
+  })
+
+  it('reads quoted words with their spaces and newlines', () => {
+    const words = (l) => parser.parse(l).map((t) => t.value)
+    expect(words('write a.md "one\ntwo"')).toEqual(['write', 'a.md', 'one\ntwo'])
+    expect(words("echo 'a  b'")).toEqual(['echo', 'a  b'])
+  })
+
   it('takes > and >> at the end as where the output goes', () => {
     expect(line.splitRedirect('ls -l > files.txt')).toEqual({ line: 'ls -l', redirect: { path: 'files.txt', append: false } })
     expect(line.splitRedirect('echo hi >> "my notes.md"')).toEqual({ line: 'echo hi', redirect: { path: 'my notes.md', append: true } })
@@ -57,6 +111,9 @@ describe('splitting a line', () => {
     expect(line.wordAt('cat my\\ fi', 10)).toMatchObject({ start: 4, word: 'my\\ fi', index: 1 })
     expect(line.wordAt('l', 1)).toMatchObject({ word: 'l', index: 0 })
     expect(line.wordAt('', 0)).toMatchObject({ word: '', index: 0 })
+    // Only the caret's line counts: its first word is a command.
+    expect(line.wordAt('ls posts\nca', 11)).toMatchObject({ start: 9, end: 11, word: 'ca', index: 0 })
+    expect(line.wordAt('ls\ncat po', 9)).toMatchObject({ start: 7, end: 9, word: 'po', index: 1 })
   })
 
   it('agrees on a common prefix, escapes words and finds near names', () => {
@@ -169,6 +226,8 @@ describe('commands the AI runs', () => {
   it("refuses the user's own commands and what isn't there", () => {
     expect(kind('edit /a.md')).toBe('refuse')
     expect(kind('? hello')).toBe('refuse')
+    expect(kind('? hello; rm -r drafts')).toBe('refuse')
+    expect(kind('ls\nrm a')).toBe('refuse')
     expect(kind('go https://example.com')).toBe('refuse')
     expect(kind('@deploy')).toBe('refuse')
     expect(kind('versions --open')).toBe('refuse')

@@ -346,12 +346,13 @@ const cssStr = css`
 
   .prompt {
     display: flex;
-    align-items: center;
+    align-items: flex-start;
     gap: 6px;
     margin-top: 2px;
     padding: 2px 0;
   }
   .prompt .ps {
+    line-height: 20px;
     flex: 0 1 auto;
     flex-wrap: nowrap;
     max-width: 55%;
@@ -367,7 +368,9 @@ const cssStr = css`
     flex: 1;
     min-width: 40px;
   }
-  .line input,
+  /* The ghost (what's typed, then the greyed suggestion) sets the height, so the textarea over it
+     grows with its lines; the two wrap the same way. */
+  .line textarea,
   .line .ghost {
     font: inherit;
     letter-spacing: inherit;
@@ -375,29 +378,34 @@ const cssStr = css`
     margin: 0;
     border: 0;
     line-height: 20px;
-    height: 20px;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    word-break: normal;
+    tab-size: 4;
   }
-  .line input {
-    position: relative;
+  .line textarea {
+    position: absolute;
+    inset: 0;
     z-index: 1;
+    display: block;
     width: 100%;
+    height: 100%;
+    resize: none;
+    overflow: hidden;
     background: transparent;
     color: var(--term-fg);
     outline: 0;
     caret-color: var(--term-caret);
   }
   .line .ghost {
-    position: absolute;
-    inset: 0;
-    white-space: pre;
-    overflow: hidden;
+    min-height: 20px;
     color: var(--term-faint);
     pointer-events: none;
   }
   .line .ghost .typed {
     visibility: hidden;
   }
-  .prompt.busy .line input {
+  .prompt.busy .line textarea {
     color: var(--term-muted);
   }
 
@@ -616,6 +624,9 @@ const cssStr = css`
   table.rows td.wrap {
     white-space: normal;
     word-break: break-word;
+  }
+  table.rows td.wrap.lines {
+    white-space: pre-wrap;
   }
   table.rows td.r {
     text-align: right;

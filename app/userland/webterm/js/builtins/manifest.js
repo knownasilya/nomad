@@ -320,7 +320,7 @@ export default {
       help: 'Ask your AI about this drive, or to change it (? works too)',
       usage: 'ai {question} [-n] | ai --open',
       details:
-        'Your own assistant, with the drive and page under the terminal. It keeps the conversation until -n starts a new one, and the chat is saved with your AI chats.',
+        'Your own assistant, with the drive and page under the terminal. It keeps the conversation until -n starts a new one, and the chat is saved with your AI chats. Shift+Enter adds a line, and everything after ai (or ?) is the question, pasted code included.',
       options: [
         { name: 'new', abbr: 'n', help: 'Start a new chat', boolean: true },
         { name: 'open', abbr: 'o', help: 'Open this chat in the AI sidebar', boolean: true },
@@ -336,7 +336,7 @@ export default {
       help: 'Run a Linux program in this drive (turn it on in Settings, under Experimental)',
       usage: 'linux {command}',
       details:
-        'A small Alpine Linux that runs inside Nomad, with this drive as its folder. The whole line goes to its shell, so pipes, &&, ; and > work as they do there. It sees this drive and nothing else on your computer. Programs that draw a full screen (vim, top) don’t work here. Install more with sudo apk add, once you let it use the internet in Settings.',
+        'A small Alpine Linux that runs inside Nomad, with this drive as its folder. The whole line goes to its shell, so pipes, &&, ; and > work as they do there, and so do several lines (Shift+Enter). It sees this drive and nothing else on your computer. Programs that draw a full screen (vim, top) don’t work here. Install more with sudo apk add, once you let it use the internet in Settings.',
       examples: ['linux ls -la', 'linux wc -l *.md | sort -n', 'linux sudo apk add python3', 'linux python3 build.py > out.txt'],
     },
 

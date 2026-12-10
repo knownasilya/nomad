@@ -2,9 +2,22 @@
 // word under the caret. Pure (no DOM, no nomad.*), so tests/unit/webterm.test.js runs them.
 
 // The line's state: its text and the selection (start === end is a caret).
-// Every edit returns a new { value, start, end }.
+// Every edit returns a new { value, start, end }. The text can have several lines (Shift+Enter, or
+// a paste); the keys that work on "the line" (Ctrl+U, Ctrl+K, Ctrl+A, Ctrl+E) take the one the
+// caret is on.
 
-const isSpace = (c) => c === ' ' || c === '\t';
+const isSpace = (c) => c === ' ' || c === '\t' || c === '\n' || c === '\r';
+
+// Where the line the caret is on starts and ends: { start, end }, `end` before its newline.
+export function lineAt(value, at) {
+  const start = value.lastIndexOf('\n', at - 1) + 1;
+  const nl = value.indexOf('\n', at);
+  return { start, end: nl === -1 ? value.length : nl };
+}
+
+// Whether the caret is on the first or the last line, where Up and Down go through history.
+export const onFirstLine = (value, at) => value.lastIndexOf('\n', at - 1) === -1;
+export const onLastLine = (value, at) => value.indexOf('\n', at) === -1;
 
 // Ctrl+W, Alt+Backspace: the word before the caret, and the spaces after it.
 export function deleteWordBack({ value, start, end }) {
@@ -26,14 +39,17 @@ export function deleteWordForward({ value, start, end }) {
   return { value: value.slice(0, start) + value.slice(i), start, end: start };
 }
 
-// Ctrl+U: everything before the caret.
+// Ctrl+U: everything before the caret on its line.
 export function deleteToStart({ value, end }) {
-  return { value: value.slice(end), start: 0, end: 0 };
+  const { start } = lineAt(value, end);
+  return { value: value.slice(0, start) + value.slice(end), start, end: start };
 }
 
-// Ctrl+K: everything after the caret.
+// Ctrl+K: everything after the caret on its line; at the end of a line, the newline (as Emacs does).
 export function deleteToEnd({ value, start }) {
-  return { value: value.slice(0, start), start, end: start };
+  let { end } = lineAt(value, start);
+  if (end === start && end < value.length) end++;
+  return { value: value.slice(0, start) + value.slice(end), start, end: start };
 }
 
 // Alt+B / Alt+F: the caret one word back or forward.
@@ -51,9 +67,15 @@ export function wordRight(value, at) {
   return i;
 }
 
-// Commands that take the rest of the line as it is, `;`, `&&` and `>` included: a Linux shell reads
-// those itself.
-export const WHOLE_LINE = new Set(['linux']);
+// Pasted text keeps its lines. Windows line ends become newlines, and the newline (and blank lines)
+// at its end go, so Enter runs it rather than leaving an empty line under it.
+export function cleanPaste(text) {
+  return String(text || '').replace(/\r\n?/g, '\n').replace(/\n\s*$/, '');
+}
+
+// Commands that take the rest of the text as it is, `;`, `&&`, `>` and newlines included: a Linux
+// shell reads those itself, and a question for the AI is prose (or a pasted page of code).
+export const WHOLE_LINE = new Set(['linux', 'ai', '?']);
 
 export function takesWholeLine(input) {
   return WHOLE_LINE.has(String(input || '').trim().split(/\s+/)[0]);
@@ -61,6 +83,10 @@ export function takesWholeLine(input) {
 
 // Splits a line on `;` and `&&` outside quotes: [{ line, and }], where `and` says the command runs
 // only when the one before it worked. A backslash keeps the next character as it is.
+//
+// Text with several lines runs as a shell script would: each line is a command, as if `;` ended it.
+// A backslash at the end of a line carries the command on to the next one, and a newline inside
+// quotes stays in the word (`write notes.md "two\nlines"`).
 export function splitCommands(input) {
   if (takesWholeLine(input)) return [{ line: input.trim(), and: false }];
   const out = [];
@@ -74,7 +100,9 @@ export function splitCommands(input) {
   };
   for (let i = 0; i < input.length; i++) {
     const c = input[i];
-    if (c === '\\' && i + 1 < input.length) {
+    if (c === '\\' && (input[i + 1] === '\n' || (input[i + 1] === '\r' && input[i + 2] === '\n'))) {
+      i += input[i + 1] === '\r' ? 2 : 1; // carried on to the next line
+    } else if (c === '\\' && i + 1 < input.length) {
       cur += c + input[i + 1];
       i++;
     } else if (quote) {
@@ -83,6 +111,8 @@ export function splitCommands(input) {
     } else if (c === '"' || c === "'") {
       quote = c;
       cur += c;
+    } else if (c === '\n') {
+      if (cur.trim()) push(false); // a blank line, or one after `&&`, ends nothing
     } else if (c === ';') {
       push(false);
     } else if (c === '&' && input[i + 1] === '&') {
@@ -124,8 +154,14 @@ function unquote(s) {
 }
 
 // The word the caret is in (or right after): { start, end, word, index } where `index` is which
-// word of the line it is (0 is the command). Quotes and escaped spaces stay inside a word.
+// word of the line it is (0 is the command). Quotes and escaped spaces stay inside a word. With
+// several lines, only the caret's line counts (`start` and `end` are still in the whole text).
 export function wordAt(value, caret) {
+  const ln = lineAt(value, caret);
+  if (ln.start > 0 || ln.end < value.length) {
+    const w = wordAt(value.slice(ln.start, ln.end), caret - ln.start);
+    return { ...w, start: w.start + ln.start, end: w.end + ln.start };
+  }
   const words = [];
   let quote = null;
   let start = null;

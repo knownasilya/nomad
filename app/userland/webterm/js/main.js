@@ -5,9 +5,12 @@
 // look back through its versions (versions, diff, restore), search it (find, grep, search) and ask
 // the user's own AI (ai, or ?).
 //
-// The command line is an <input> with readline's keys, history (Up/Down, Ctrl+R, `!!`), a greyed
-// suggestion from history, and Tab completion of commands, options and paths. The pure rules are
-// in js/lib/ (tests/unit/webterm.test.js); the commands are js/builtins/.
+// The command line is a <textarea> that grows to fit, with readline's keys, history (Up/Down,
+// Ctrl+R, `!!`), a greyed suggestion from history, and Tab completion of commands, options and
+// paths. Enter runs it; Shift+Enter (or a `\` at the end of a line) adds a line, and a paste keeps
+// its lines. Text with several lines runs as a script, a command a line (lib/line.js
+// splitCommands); after `ai` or `?` all of it is the question. The pure rules are in js/lib/
+// (tests/unit/webterm.test.js); the commands are js/builtins/.
 
 import { LitElement, html, TemplateResult } from 'nomad://app-stdlib/vendor/lit-element/lit-element.js';
 import { repeat } from 'nomad://app-stdlib/vendor/lit-element/lit-html/directives/repeat.js';
@@ -105,7 +108,7 @@ class WebTerm extends LitElement {
   }
 
   get input() {
-    return this.shadowRoot && this.shadowRoot.querySelector('.line input');
+    return this.shadowRoot && this.shadowRoot.querySelector('.line textarea');
   }
 
   async load(url) {
@@ -1048,6 +1051,7 @@ class WebTerm extends LitElement {
           )}
         <div class="tip muted" style="margin-top: 8px">
           <code>help &lt;command&gt;</code> explains one · <kbd>Tab</kbd> completes · <kbd>↑</kbd> history ·
+          <kbd>Shift</kbd>+<kbd>Enter</kbd> adds a line ·
           <kbd>Ctrl</kbd>+<kbd>R</kbd> searches it · <code>? question</code> asks the AI ·
           <code>a &amp;&amp; b</code>, <code>a; b</code> and <code>&gt; file</code> work too
         </div>
@@ -1144,9 +1148,10 @@ class WebTerm extends LitElement {
                       <strong>${this.search.query}</strong> ❯</span>`
                   : this.renderPs(this.cwd)}
                 <div class="line">
-                  <div class="ghost" aria-hidden="true"><span class="typed">${this.lineValue}</span>${sugg}</div>
-                  <input
-                    aria-label="Command"
+                  <div class="ghost" aria-hidden="true"><span class="typed">${this.lineValue}</span>${sugg}\u200b</div>
+                  <textarea
+                    rows="1"
+                    aria-label="Command (Shift+Enter adds a line)"
                     spellcheck="false"
                     autocomplete="off"
                     autocapitalize="off"
@@ -1154,7 +1159,7 @@ class WebTerm extends LitElement {
                     @input=${this.onInput}
                     @paste=${this.onPaste}
                     @blur=${() => this.requestUpdate()}
-                  />
+                  ></textarea>
                 </div>
               </div>
               ${this.renderMenu()} ${this.renderHint()}
@@ -1178,6 +1183,7 @@ class WebTerm extends LitElement {
         <span><kbd>Tab</kbd> completes</span>
         <span><kbd>↑</kbd> <kbd>Ctrl</kbd>+<kbd>R</kbd> history</span>
         <span><code class="k">? question</code> asks the AI</span>
+        <span><kbd>Shift</kbd>+<kbd>Enter</kbd> adds a line</span>
         <span><a class="link" data-run="tree">tree</a> · <a class="link" data-run="versions">versions</a></span>
         <span><kbd>Ctrl</kbd>+<kbd>\`</kbd>${place.writable ? html` or <kbd>~</kbd> on the page` : ''} toggles this</span>
       </div>
@@ -1262,6 +1268,7 @@ class WebTerm extends LitElement {
   // Under the prompt: what the command being typed takes.
   renderHint() {
     const value = this.lineValue.trim();
+    if (value.includes('\n') && !this.search) return this.renderLinesHint(value);
     if (!value || this.search) {
       if (!this.search) return '';
       const found = this.search.index >= 0 ? this.history[this.search.index] : '';
@@ -1291,7 +1298,24 @@ class WebTerm extends LitElement {
     </div>`;
   }
 
+  // Under a prompt of several lines: what Enter will do with them.
+  renderLinesHint(value) {
+    const lines = value.split('\n').length;
+    const more = html` · ${b2('Shift')}+${b2('Enter')} adds a line`;
+    const head = value.split(/\s+/)[0];
+    if (head === 'ai' || head === '?') return html`<div class="hint">${b2('Enter')} asks the AI all ${lines} lines${more}</div>`;
+    if (line.takesWholeLine(value)) return html`<div class="hint">${b2('Enter')} gives all ${lines} lines to the Linux shell${more}</div>`;
+    let n = 0;
+    try {
+      n = line.splitCommands(value).length;
+    } catch (e) {}
+    return html`<div class="hint">${b2('Enter')} runs ${n === 1 ? 'it' : html`${n} commands, one after another`}${more}</div>`;
+  }
+
   updated() {
+    // The textarea scrolls itself as a new line comes, before the ghost under it has grown.
+    const ta = this.input;
+    if (ta && ta.scrollTop) ta.scrollTop = 0;
     if (this.stick) {
       const screen = this.shadowRoot.querySelector('.screen');
       if (screen) screen.scrollTop = screen.scrollHeight;
@@ -1341,7 +1365,7 @@ class WebTerm extends LitElement {
       }
     }
     // A click that isn't selecting text goes to the prompt.
-    if (window.getSelection().type !== 'Range' && !path.some((n) => n instanceof HTMLInputElement || n instanceof HTMLButtonElement)) {
+    if (window.getSelection().type !== 'Range' && !path.some((n) => n instanceof HTMLInputElement || n instanceof HTMLTextAreaElement || n instanceof HTMLButtonElement)) {
       this.setFocus();
     }
   }
@@ -1374,7 +1398,7 @@ class WebTerm extends LitElement {
     // Typing while focus is elsewhere in the terminal (after a click on output) goes to the prompt.
     if (!this.running && e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) {
       const active = this.shadowRoot.activeElement;
-      if (!active || !(active instanceof HTMLInputElement)) this.setFocus();
+      if (!active || !(active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement)) this.setFocus();
     }
   }
 
@@ -1391,20 +1415,20 @@ class WebTerm extends LitElement {
     this.requestUpdate();
   }
 
+  // A paste keeps its lines, to look at before Enter; only Windows line ends and the newline at
+  // its end go, so Enter runs it and doesn't leave an empty line.
   onPaste(e) {
     const text = (e.clipboardData || window.clipboardData)?.getData('text') || '';
-    if (!text.includes('\n')) return;
-    // Several lines become one line of commands, to look at before Enter.
+    const clean = line.cleanPaste(text);
+    if (clean === text) return;
     e.preventDefault();
-    const joined = text
-      .split(/\r?\n/)
-      .map((s) => s.trim())
-      .filter(Boolean)
-      .join('; ');
-    const input = e.currentTarget;
-    const v = input.value;
-    const s = input.selectionStart;
-    this.setLine(v.slice(0, s) + joined + v.slice(input.selectionEnd), s + joined.length);
+    // insertText keeps the paste in the field's own undo (Ctrl+Z).
+    if (!document.execCommand('insertText', false, clean)) {
+      const input = e.currentTarget;
+      const v = input.value;
+      const s = input.selectionStart;
+      this.setLine(v.slice(0, s) + clean + v.slice(input.selectionEnd), s + clean.length);
+    }
   }
 
   onKeyDown(e) {
@@ -1418,8 +1442,20 @@ class WebTerm extends LitElement {
     if (this.search) return this.onSearchKey(e);
 
     if (key === 'Enter') {
+      if (this.menu && !e.shiftKey) return (e.preventDefault(), this.acceptMenu());
+      // Shift+Enter, or Enter after a `\` (a shell's carry-on), adds a line.
+      if (e.shiftKey || (input.selectionStart === input.selectionEnd && input.value.slice(0, input.selectionStart).endsWith('\\'))) {
+        this.menu = null;
+        if (!e.shiftKey) {
+          e.preventDefault();
+          if (!document.execCommand('insertText', false, '\n')) {
+            const s = state();
+            this.setLine(s.value.slice(0, s.start) + '\n' + s.value.slice(s.end), s.start + 1);
+          }
+        }
+        return; // Shift+Enter: the textarea adds it
+      }
       e.preventDefault();
-      if (this.menu) return this.acceptMenu();
       const v = input.value;
       this.setLine('');
       this.runLine(v);
@@ -1445,7 +1481,12 @@ class WebTerm extends LitElement {
       this.requestUpdate();
       return;
     }
-    if (key === 'ArrowUp' || key === 'ArrowDown' || (ctrl && (key === 'p' || key === 'n'))) {
+    // Up and Down go through history from the first and the last line; between, they move the caret.
+    const historyKey =
+      (ctrl && (key === 'p' || key === 'n')) ||
+      (key === 'ArrowUp' && !e.shiftKey && line.onFirstLine(input.value, input.selectionStart)) ||
+      (key === 'ArrowDown' && !e.shiftKey && line.onLastLine(input.value, input.selectionEnd));
+    if (historyKey) {
       e.preventDefault();
       const dir = key === 'ArrowUp' || key === 'p' ? -1 : 1;
       if (!this.histNav) this.histNav = { index: this.history.length, prefix: input.value };
@@ -1500,8 +1541,14 @@ class WebTerm extends LitElement {
       return apply(line.deleteWordBack(state()));
     }
     if (alt && (key === 'd' || key === '∂')) return (e.preventDefault(), apply(line.deleteWordForward(state())));
-    if (ctrl && key === 'a') return (e.preventDefault(), input.setSelectionRange(0, 0));
-    if (ctrl && key === 'e') return (e.preventDefault(), input.setSelectionRange(input.value.length, input.value.length));
+    if (ctrl && key === 'a') {
+      const at = line.lineAt(input.value, input.selectionStart).start;
+      return (e.preventDefault(), input.setSelectionRange(at, at));
+    }
+    if (ctrl && key === 'e') {
+      const at = line.lineAt(input.value, input.selectionEnd).end;
+      return (e.preventDefault(), input.setSelectionRange(at, at));
+    }
     if (alt && (key === 'b' || key === '∫')) {
       e.preventDefault();
       const i = line.wordLeft(input.value, input.selectionStart);

@@ -922,7 +922,7 @@ export function history(opts = {}, ...words) {
               ${shown.map(
                 (r) => html`<tr>
                   <td class="r faint">${r.n}</td>
-                  <td class="wrap"><a data-fill=${r.line} title="Put it in the prompt">${r.line}</a></td>
+                  <td class="wrap lines"><a data-fill=${r.line} title="Put it in the prompt">${r.line}</a></td>
                 </tr>`
               )}
             </table>

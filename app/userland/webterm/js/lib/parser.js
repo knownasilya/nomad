@@ -188,7 +188,7 @@ export const parser =
         peg$c11 = '"',
         peg$c12 = peg$literalExpectation('"', false),
         peg$c13 = function (value) {
-          return value.join('');
+          return value.flat().join('');
         },
         peg$c14 = "'",
         peg$c15 = peg$literalExpectation("'", false),
@@ -234,8 +234,8 @@ export const parser =
           true
         ),
         peg$c26 = peg$otherExpectation('whitespace'),
-        peg$c27 = /^[ \t]/,
-        peg$c28 = peg$classExpectation([' ', '\t'], false, false),
+        peg$c27 = /^[ \t\r\n]/,
+        peg$c28 = peg$classExpectation([' ', '\t', '\r', '\n'], false, false),
         peg$currPos = 0,
         peg$savedPos = 0,
         peg$posDetailsCache = [{ line: 1, column: 1 }],
