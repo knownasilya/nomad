@@ -20,6 +20,9 @@ import { CodeNavigation } from './code-navigation';
 import { attachPaneDrop } from './pane-drop';
 import { importDropped } from './drop-import';
 import { addedMessage, fileToOpen } from './file-drop';
+import { readWrap, wrapKind, wrapLabel, wrapOption, writeWrap } from './word-wrap';
+
+const IS_MAC = navigator.platform.includes('Mac');
 
 class EditorApp extends LitElement {
   static get properties() {
@@ -32,6 +35,8 @@ class EditorApp extends LitElement {
       readOnly: { type: Boolean },
       dne: { type: Boolean },
       isBinary: { type: Boolean },
+      // long lines wrap (true) or scroll sideways (false); see word-wrap.ts
+      wrapLines: { type: Boolean },
       // Draft Mode (ADR-0012)
       draftMode: { type: Boolean },
       draftCount: { type: Number },
@@ -119,6 +124,8 @@ class EditorApp extends LitElement {
     this.lastSavedVersionId = undefined;
     this.dne = false;
     this.isBinary = false;
+    this.wrapLines = false;
+    this.wrapKind = null; // 'code' | 'prose' once a file is in the editor
     this.resolvedPath = '';
     this.setFocusOnLoad = false;
     this.isCollaborative = false;
@@ -294,6 +301,12 @@ class EditorApp extends LitElement {
               document.querySelector('editor-app').onClickSave();
             }
           );
+          this.editor.addAction({
+            id: 'nomad.toggleWordWrap',
+            label: 'Toggle Word Wrap',
+            keybindings: [monaco.KeyMod.Alt | monaco.KeyCode.KeyZ],
+            run: () => this.onToggleWordWrap(),
+          });
 
           // wire up the TypeScript language service: nomad.* + schema types,
           // DOM/JS built-ins, and autocomplete/hover inside HTML <script>
@@ -345,6 +358,7 @@ class EditorApp extends LitElement {
     this.readOnly = true;
     this.dne = false;
     this.isBinary = false;
+    this.wrapKind = null;
     this.resolvedPath = '';
     this.isCollaborative = false;
     this.showLoadingNotice = true;
@@ -433,6 +447,9 @@ class EditorApp extends LitElement {
           }
         }
 
+        // code scrolls sideways, prose wraps, unless the user chose otherwise (Alt+Z)
+        this.wrapKind = wrapKind(model.getLanguageId());
+        this.wrapLines = readWrap(this.wrapKind, window.localStorage);
         this.editor.updateOptions({
           // only enable autocomplete for html/css/js/ts/json
           quickSuggestions: [
@@ -443,7 +460,7 @@ class EditorApp extends LitElement {
             'json',
           ].includes(model.getLanguageId()),
           wordBasedSuggestions: false,
-          wordWrap: 'on',
+          wordWrap: wrapOption(this.wrapLines),
           readOnly: this.readOnly,
         });
         model.updateOptions({ tabSize: 2 });
@@ -930,6 +947,16 @@ class EditorApp extends LitElement {
               <span class="fas fa-fw fa-search"></span>
             </button>`
           : ''}
+        <button
+          class="transparent ${this.wrapLines ? 'active' : ''}"
+          title=${wrapLabel(!!this.wrapLines, IS_MAC)}
+          aria-label=${wrapLabel(!!this.wrapLines, IS_MAC)}
+          aria-pressed=${this.wrapLines ? 'true' : 'false'}
+          @click=${this.onToggleWordWrap}
+          ?disabled=${this.isUnloaded || this.isBinary || !this.wrapKind}
+        >
+          <span class="fas fa-fw fa-level-down-alt fa-rotate-90"></span>
+        </button>
         <span class="divider"></span>
         ${!this.readOnly
           ? html`
@@ -1052,6 +1079,16 @@ class EditorApp extends LitElement {
 
   onToggleFilesOpen(e) {
     this.isFilesOpen = !this.isFilesOpen;
+  }
+
+  // Word wrap is kept per kind of file (code or prose), so turning it on for a Markdown file
+  // doesn't make every script wrap.
+  onToggleWordWrap() {
+    if (!this.editor || !this.wrapKind) return;
+    this.wrapLines = !this.wrapLines;
+    writeWrap(this.wrapKind, this.wrapLines, window.localStorage);
+    this.editor.updateOptions({ wordWrap: wrapOption(this.wrapLines) });
+    this.editor.focus();
   }
 
   // --- Draft Mode (ADR-0012) ---

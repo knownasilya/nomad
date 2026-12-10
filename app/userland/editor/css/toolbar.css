@@ -77,3 +77,9 @@ editor-app .toolbar .spacer {
     display: none;
   }
 }
+
+/* a toggle that is on (word wrap, Draft Mode) */
+editor-app .toolbar button.active {
+  background: rgba(255, 255, 255, 0.14);
+  color: #fff;
+}
