@@ -13,6 +13,7 @@ export class SelectionInfo extends LitElement {
       selection: { type: Array },
       noPreview: { type: Boolean, attribute: 'no-preview' },
       metadataHasChanged: { type: Boolean },
+      previewVersion: { type: Number },
     };
   }
 
@@ -25,6 +26,7 @@ export class SelectionInfo extends LitElement {
     this.selection = [];
     this.noPreview = undefined;
     this.metadataHasChanged = false;
+    this.previewVersion = 0;
   }
 
   createRenderRoot() {
@@ -57,6 +59,7 @@ export class SelectionInfo extends LitElement {
                 <file-display
                   drive-url=${sel.drive.url}
                   pathname=${sel.realPath}
+                  .version=${this.previewVersion}
                   .info=${sel}
                 ></file-display>
               </section>

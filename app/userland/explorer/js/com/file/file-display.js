@@ -1,7 +1,9 @@
 import { LitElement, html } from 'lit';
 import { until } from 'lit/directives/until.js';
+import { keyed } from 'lit/directives/keyed.js';
 import { unsafeHTML } from 'lit/directives/unsafe-html.js';
 import { joinPath } from '../../lib/strings.js';
+import { freshUrl } from '../../lib/auto-reload';
 import MarkdownIt from '../../../vendor/markdown-it.js';
 import css from '../../../css/com/file/file-display.css.js';
 
@@ -31,6 +33,8 @@ export class FileDisplay extends LitElement {
       pathname: { type: String },
       info: { type: Object },
       renderMode: { type: String, attribute: 'render-mode' },
+      // bumped when the file changed on the drive (Settings → auto-reload): read it again
+      version: { type: Number },
     };
   }
 
@@ -48,6 +52,13 @@ export class FileDisplay extends LitElement {
     this.pathname = undefined;
     this.info = undefined;
     this.renderMode = undefined;
+    this.version = 0;
+    this._shown = undefined; // { url, view }: the last text shown, kept up while it's read again
+  }
+
+  // A media file's address, with a cache-buster once the file has been reloaded.
+  get mediaUrl() {
+    return freshUrl(this.url, this.version);
   }
 
   // rendering
@@ -75,19 +86,29 @@ export class FileDisplay extends LitElement {
     if (this.info.stat.size > 1000000) {
       return html`<div class="too-big">This file is too big to display</div>`;
     }
-    return html`${until(this.readAndRenderFile(), 'Loading...')}`;
+    // While a reload reads the file, keep the last text up rather than flash "Loading..."
+    const shown =
+      this._shown && this._shown.url === this.url ? this._shown.view : 'Loading...';
+    return html`${until(this.readAndRenderFile(), shown)}`;
   }
 
   renderImage() {
-    return html`<img src=${this.url} />`;
+    return html`<img src=${this.mediaUrl} />`;
   }
 
   renderVideo() {
-    return html`<video controls><source src=${this.url} /></video>`;
+    // keyed: a <video> only loads its <source> once, so a reload needs a new element
+    return keyed(
+      this.mediaUrl,
+      html`<video controls><source src=${this.mediaUrl} /></video>`
+    );
   }
 
   renderAudio() {
-    return html`<audio controls><source src=${this.url} /></audio>`;
+    return keyed(
+      this.mediaUrl,
+      html`<audio controls><source src=${this.mediaUrl} /></audio>`
+    );
   }
 
   renderIcon(icon) {
@@ -118,6 +139,13 @@ export class FileDisplay extends LitElement {
   }
 
   async readAndRenderFile() {
+    const url = this.url;
+    const view = await this.readFileView();
+    this._shown = { url, view };
+    return view;
+  }
+
+  async readFileView() {
     try {
       var drive = nomad.fs.drive(this.driveUrl);
       var file = await drive.readFile(this.pathname, 'utf8');

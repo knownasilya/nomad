@@ -13,6 +13,11 @@ export function create(app, { x, y }) {
     this.requestUpdate();
   }
 
+  function onToggleAutoReload(e) {
+    app.onToggleAutoReload();
+    this.requestUpdate();
+  }
+
   function onChangeSortMode(e) {
     app.onChangeSortMode(e);
     this.requestUpdate();
@@ -79,6 +84,25 @@ export function create(app, { x, y }) {
                 </div>
               `
             : ''}
+          <div
+            class="btn toggle ${app.autoReload ? 'pressed' : ''}"
+            role="checkbox"
+            tabindex="0"
+            aria-checked=${app.autoReload ? 'true' : 'false'}
+            title="When the file shown on the right changes on the drive, show the new version"
+            @click=${onToggleAutoReload.bind(this)}
+            @keydown=${(e) => {
+              if (e.key === ' ' || e.key === 'Enter') {
+                e.preventDefault();
+                onToggleAutoReload.call(this, e);
+              }
+            }}
+          >
+            <span
+              class="far fa-fw fa-${app.autoReload ? 'check-square' : 'square'}"
+            ></span>
+            Reload the side panel when the file changes
+          </div>
         </div>
         <style>
           .settings-menu {
@@ -162,6 +186,26 @@ export function create(app, { x, y }) {
             color: #667;
             border-color: #ccd;
             background: #eeeef5;
+          }
+          @media (prefers-color-scheme: dark) {
+            .settings-menu {
+              background: #2a2a2a;
+              color: #eee;
+              box-shadow: 0 2px 15px rgba(0, 0, 0, 0.6);
+            }
+            .btn,
+            select {
+              background: #2a2a2a;
+              border-color: #555;
+              color: #ddd;
+            }
+            .btn.pressed,
+            .btn:hover,
+            select:hover {
+              background: #3a3a44;
+              border-color: #777;
+              color: #fff;
+            }
           }
         </style>
       `;

@@ -12,6 +12,7 @@ export class FileView extends LitElement {
       realUrl: { type: String, attribute: 'real-url' },
       realPathname: { type: String, attribute: 'real-pathname' },
       renderMode: { type: String, attribute: 'render-mode' },
+      previewVersion: { type: Number },
     };
   }
 
@@ -27,6 +28,7 @@ export class FileView extends LitElement {
     this.realUrl = undefined;
     this.realPathname = undefined;
     this.renderMode = undefined;
+    this.previewVersion = 0;
   }
 
   // rendering
@@ -40,6 +42,7 @@ export class FileView extends LitElement {
           drive-url=${loc.getOrigin()}
           pathname=${loc.getPath()}
           render-mode=${this.renderMode}
+          .version=${this.previewVersion}
           .info=${{ stat: this.pathInfo }}
         ></file-display>
       </div>
