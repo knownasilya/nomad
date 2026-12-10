@@ -76,6 +76,7 @@ class WebTerm extends LitElement {
 
     this.addEventListener('click', (e) => this.onClick(e));
     this.addEventListener('keydown', (e) => this.onHostKeyDown(e));
+    window.addEventListener('resize', () => this.indentLine());
     (async () => {
       const params = new URLSearchParams(location.search);
       // ?cwd= is where "Open in Terminal" asked it to start (bg/ui/terminal.ts); it wins over the
@@ -1316,10 +1317,23 @@ class WebTerm extends LitElement {
     // The textarea scrolls itself as a new line comes, before the ghost under it has grown.
     const ta = this.input;
     if (ta && ta.scrollTop) ta.scrollTop = 0;
+    this.indentLine();
     if (this.stick) {
       const screen = this.shadowRoot.querySelector('.screen');
       if (screen) screen.scrollTop = screen.scrollHeight;
     }
+  }
+
+  // As in a terminal, the command starts after the prompt and every line after its first starts at
+  // the left edge, under the prompt: the prompt sits over the field, and its first line is indented
+  // by the prompt's width.
+  indentLine() {
+    const prompt = this.shadowRoot?.querySelector('.prompt');
+    const lead = prompt?.firstElementChild;
+    const lineEl = prompt?.querySelector('.line');
+    if (!lead || !lineEl) return;
+    const indent = `${Math.ceil(lead.getBoundingClientRect().width) + 6}px`;
+    if (lineEl.style.getPropertyValue('--indent') !== indent) lineEl.style.setProperty('--indent', indent);
   }
 
   // events

@@ -320,6 +320,13 @@ const cssStr = css`
   .ps .caret.failed {
     color: var(--term-error);
   }
+  /* A command that ran wraps as in a terminal: its later lines start at the left edge. */
+  .block .ps {
+    display: block;
+  }
+  .block .ps > * + * {
+    margin-left: 6px;
+  }
   .block .ps .cmd {
     color: var(--term-fg);
     white-space: pre-wrap;
@@ -344,19 +351,25 @@ const cssStr = css`
 
   /* The prompt. */
 
+  /* The prompt sits over the field's first line, which is indented by its width (indentLine in
+     main.js), so the lines after it start at the left edge, under the prompt. */
   .prompt {
-    display: flex;
-    align-items: flex-start;
-    gap: 6px;
+    position: relative;
     margin-top: 2px;
     padding: 2px 0;
   }
-  .prompt .ps {
+  .prompt > .ps,
+  .prompt > .search-mode {
+    position: absolute;
+    top: 2px;
+    left: 0;
+    z-index: 2;
     line-height: 20px;
-    flex: 0 1 auto;
-    flex-wrap: nowrap;
     max-width: 55%;
     overflow: hidden;
+  }
+  .prompt .ps {
+    flex-wrap: nowrap;
     white-space: nowrap;
   }
   .prompt .ps .path {
@@ -365,8 +378,6 @@ const cssStr = css`
   }
   .line {
     position: relative;
-    flex: 1;
-    min-width: 40px;
   }
   /* The ghost (what's typed, then the greyed suggestion) sets the height, so the textarea over it
      grows with its lines; the two wrap the same way. */
@@ -382,6 +393,7 @@ const cssStr = css`
     overflow-wrap: anywhere;
     word-break: normal;
     tab-size: 4;
+    text-indent: var(--indent, 0);
   }
   .line textarea {
     position: absolute;
