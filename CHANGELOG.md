@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+## [1.61.0](https://github.com/knownasilya/nomad/compare/v1.60.1...v1.61.0) (2026-12-10)
+
+
+### Features
+
+* **ai:** let the user's own AI run commands in the Linux machine ([a95a88c](https://github.com/knownasilya/nomad/commit/a95a88ce4ae0f70ecf650d7c4a048f08e70718b1))
+
 ### [1.60.1](https://github.com/knownasilya/nomad/compare/v1.60.0...v1.60.1) (2026-12-09)
 
 
