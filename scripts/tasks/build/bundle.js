@@ -189,6 +189,8 @@ module.exports = function (src, dest, opts) {
           rollupOptions: {
             input: src,
             external: external,
+            // A module a page imports (`exports: true`) keeps its exports; Vite drops an app entry's.
+            ...(opts && opts.exports ? { preserveEntrySignatures: 'strict' } : {}),
             onwarn: function (warning, warn) {
               if (warning.code === 'CIRCULAR_DEPENDENCY') return;
               if (warning.code === 'UNRESOLVED_IMPORT') return;

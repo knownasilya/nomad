@@ -117,3 +117,33 @@ only, so it sent the PNG and GLB to Assets. Ilya asked for binary files in the D
 - A staged file is kept inline in the Vault at about 1.78 times its size, and a Vault block over
   16 MB can't replicate, so `stagePut` (desktop and phone) refuses a file over 8 MB
   (`shared/draft-rules.mjs`). Moving big files into a Draft blob core is the TODO in `drafts.js`.
+
+## Amendment 3 (2026-12-11): allow commands like this one
+
+Ilya asked for the AI's command prompts to "accept for current prompt and others that are similar",
+so a chat that runs `git status`, then `git status -s`, then `npm test` doesn't ask each time. The
+`aiLinuxRun` prompt now offers three answers in a sidebar or phone chat: only this time, **commands
+that start with** this line's prefixes, or all Linux commands (the old box).
+
+- **What "like this" means** (`app/lib/command-prefix.ts`, tests `tests/unit/command-prefix.test.js`):
+  each command in the line has a prefix, its program, plus the subcommand of a tool that has them
+  (`git status`, `apk add`), what a subcommand runs where it names it (`npm run build`,
+  `docker compose up`, `gh pr list`), the script an interpreter runs (`python3 gen.py`,
+  `python3 -m pytest`) or the package a launcher runs (`npx prettier`). A later line runs without
+  asking only when every one of its commands has a prefix the user allowed, in the same drive with the
+  same access (`linuxGrantScope`: none, read, write, or writes staged in its Draft, per drive URL).
+- **Lines that never match**, so they always ask and offer only "all": anything that runs another
+  command from inside (`$(…)`, backticks, `<(…)`, subshells, `xargs`, `env`, `timeout`, `sudo -u`,
+  `sh -c`/`python3 -c`, `find -exec`/`-delete`), output written to a file with `>` (`/dev/null` and
+  `2>&1` are fine), heredocs, variables set before the program, a program named by an expansion,
+  options before a subcommand (`git -C`), and comments.
+- **The prompt** (desktop `perm-prompt`, the phone's `AiPromptSheet`) shows the prefixes as code.
+  On the AI Bridge, PROMPT keeps `similar` for the narrower choice and adds `wider` for the second;
+  a yes with it is `allow: 'wider'` (`promptAnswer`). An older phone sees only `similar`, the
+  narrower one. A line with no prefixes sends "all" as `similar`, as before.
+- The rule above still holds: with internet on and private data read, nothing is offered and every
+  command asks.
+- **The drive terminal's AI** (`?`) gets the same for the commands that change the drive: **Allow
+  `rm` for this chat** (key `a`) runs it and keeps the line's keys for that AI chat (`aiLineKeys` in
+  `webterm/js/lib/ai-run.js`: each changing command's name, `>` for a write, and `linux` plus the
+  shell prefixes, from `command-prefix.ts` bundled as `webterm/js/lib/command-prefix.build.js`).

@@ -11,7 +11,13 @@ export interface AiPrompt extends AiPromptText {
   // Provider sends it): "Allow api.example.com for 3 months…", or "Don't ask again on …" for a
   // permission desktop keeps for the site. None: the yes is for this answer only.
   similar?: string | null
+  // A second, wider choice beside `similar`, which is then the narrower one: "Allow all Linux
+  // commands…" beside "Allow commands that start with `git status`…". With it, the sheet offers
+  // three choices (this one only, `similar`, `wider`) instead of a box.
+  wider?: string | null
 }
+
+type Keep = 'once' | 'similar' | 'wider'
 
 interface Props {
   prompt: AiPrompt | null
@@ -21,18 +27,28 @@ interface Props {
 // The phone's prompt for a relayed AI permission (ADR-0013 §6), drawn like desktop's: what the AI
 // wants, the request it would send, the box that makes the yes last longer when the Provider offers
 // one, then Deny and Allow. Allow with the box ticked answers 'similar', and the Provider keeps the
-// yes where desktop keeps it (send-grants.js for a site the AI sends to, sitedata for the rest).
+// yes where desktop keeps it (send-grants.js for a site the AI sends to, sitedata for the rest, the
+// chat for a Linux command). With `wider` too, the box is three choices, and Allow answers the one
+// picked. Text in backticks in a label (a command) is drawn as code.
 // Closing the sheet any other way (back, a tap outside, dragging it down) denies.
 export default function AiPromptSheet ({ prompt, onAnswer }: Props) {
   const t = useTheme()
   const s = useMemo(() => makeStyles(t), [t])
   const { height } = useWindowDimensions()
-  const [keep, setKeep] = useState(false)
+  const [keep, setKeep] = useState<Keep>('once')
   // The sheet slides away after an answer, still showing the prompt it answered.
   const shown = useRef<AiPrompt | null>(null)
   if (prompt) shown.current = prompt
   const p = prompt || shown.current
-  useEffect(() => { setKeep(false) }, [prompt])
+  useEffect(() => { setKeep('once') }, [prompt])
+  const choices: { value: Keep; label: string }[] = p?.similar && p.wider
+    ? [{ value: 'once', label: 'Only this time' }, { value: 'similar', label: p.similar }, { value: 'wider', label: p.wider }]
+    : []
+  const answer = (): AiPromptAnswer => {
+    if (!p?.similar || keep === 'once') return true
+    if (keep === 'wider') return p.wider ? 'wider' : true
+    return 'similar'
+  }
 
   return (
     <BottomSheet visible={!!prompt} onClose={() => onAnswer(false)} style={s.sheet}>
@@ -61,23 +77,42 @@ export default function AiPromptSheet ({ prompt, onAnswer }: Props) {
               </View>
             ) : null}
           </ScrollView>
-          {p.similar ? (
+          {choices.length ? (
+            <View accessibilityRole='radiogroup' style={s.choices}>
+              {choices.map((c) => {
+                const on = keep === c.value
+                return (
+                  <Pressable
+                    key={c.value}
+                    style={s.check}
+                    onPress={() => setKeep(c.value)}
+                    accessibilityRole='radio'
+                    accessibilityState={{ checked: on }}
+                    android_ripple={{ color: t.ripple }}
+                  >
+                    <Icon name={on ? 'dot-circle' : 'circle'} regular size={20} color={on ? t.accent : t.textMuted} />
+                    <Text style={s.checkText}>{withCode(c.label, s.code)}</Text>
+                  </Pressable>
+                )
+              })}
+            </View>
+          ) : p.similar ? (
             <Pressable
               style={s.check}
-              onPress={() => setKeep((k) => !k)}
+              onPress={() => setKeep((k) => (k === 'similar' ? 'once' : 'similar'))}
               accessibilityRole='checkbox'
-              accessibilityState={{ checked: keep }}
+              accessibilityState={{ checked: keep === 'similar' }}
               android_ripple={{ color: t.ripple }}
             >
-              <Icon name={keep ? 'check-square' : 'square'} regular={!keep} size={20} color={keep ? t.accent : t.textMuted} />
-              <Text style={s.checkText}>{p.similar}</Text>
+              <Icon name={keep === 'similar' ? 'check-square' : 'square'} regular={keep !== 'similar'} size={20} color={keep === 'similar' ? t.accent : t.textMuted} />
+              <Text style={s.checkText}>{withCode(p.similar, s.code)}</Text>
             </Pressable>
           ) : null}
           <View style={s.actions}>
             <Pressable style={[s.btn, s.btnGhost]} onPress={() => onAnswer(false)} android_ripple={{ color: t.ripple }} accessibilityRole='button'>
               <Text style={s.btnGhostText}>Deny</Text>
             </Pressable>
-            <Pressable style={[s.btn, s.btnPrimary]} onPress={() => onAnswer(keep && p.similar ? 'similar' : true)} android_ripple={{ color: t.ripple }} accessibilityRole='button'>
+            <Pressable style={[s.btn, s.btnPrimary]} onPress={() => onAnswer(answer())} android_ripple={{ color: t.ripple }} accessibilityRole='button'>
               <Text style={s.btnText}>Allow</Text>
             </Pressable>
           </View>
@@ -85,6 +120,13 @@ export default function AiPromptSheet ({ prompt, onAnswer }: Props) {
       ) : null}
     </BottomSheet>
   )
+}
+
+// A label with `code` in backticks: the code drawn in monospace.
+function withCode (label: string, code: object) {
+  const parts = label.split('`')
+  if (parts.length < 3) return label
+  return parts.map((part, i) => (i % 2 ? <Text key={i} style={code}>{part}</Text> : part))
 }
 
 function makeStyles (t: Theme) {
@@ -103,6 +145,8 @@ function makeStyles (t: Theme) {
     warnText: { color: t.warn },
     check: { flexDirection: 'row', alignItems: 'center', gap: space.md, minHeight: touch, paddingVertical: space.sm, borderRadius: radius.md, marginTop: space.xs },
     checkText: { flex: 1, color: t.text, fontSize: 14, lineHeight: 19 },
+    choices: { marginTop: space.xs },
+    code: { fontFamily: 'monospace', fontSize: 13, color: t.text },
     actions: { flexDirection: 'row', gap: space.sm, marginTop: space.md },
     btn: { flex: 1, minHeight: touch, borderRadius: radius.pill, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
     btnGhost: { backgroundColor: t.surfaceAlt },

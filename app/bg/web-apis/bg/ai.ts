@@ -117,6 +117,9 @@ import {
   createChatGrants,
   createOutputBuffer,
   linuxPromptOpts,
+  linuxCommandPrefixes,
+  linuxGrantOf,
+  linuxGrantScope,
   linuxTurn,
   linuxPromptText,
   LINUX_OFF_PROMPT,
@@ -1765,10 +1768,20 @@ async function executeToolInner(name, args, sender, opts: any = {}) {
           title: info?.title || drive.base,
         };
       }
-      // Every command asks, with the line shown, unless the user allowed Linux commands for the rest of
-      // this chat. Not even then when the machine has internet and the chat read private data.
+      // Every command asks, with the line shown, unless the user allowed, for the rest of this chat,
+      // commands like it (the same programs and subcommands, with the same drive access) or every
+      // Linux command. Not even then when the machine has internet and the chat read private data.
       const holdsPrivate = !!egress?.holdsPrivate;
-      if (!runsWithoutAsking({ chatAllowed: linuxGrants.has(linuxChat), net: state.net, holdsPrivate })) {
+      const prefixes = linuxCommandPrefixes(run.command);
+      const scope = linuxGrantScope({ drive: mount?.url, write: !!mount?.writable, draft: !!mount?.draft });
+      if (
+        !runsWithoutAsking({
+          chatAllowed: linuxGrants.has(linuxChat),
+          commandsAllowed: linuxGrants.covers(linuxChat, scope, prefixes),
+          net: state.net,
+          holdsPrivate,
+        })
+      ) {
         const answer = await permit(
           `${LINUX_RUN_PERM}:${++linuxAsks}`,
           sender,
@@ -1779,10 +1792,13 @@ async function executeToolInner(name, args, sender, opts: any = {}) {
             net: state.net,
             holdsPrivate,
             chat: linuxChat,
+            prefixes,
           })
         );
         if (!answer) throw new Error(`The user didn't allow running \`${run.command.slice(0, 200)}\`. Don't run it again; say what you wanted it for.`);
-        if (answer === 'similar') linuxGrants.allow(linuxChat);
+        const grant = linuxGrantOf(answer, prefixes);
+        if (grant === 'all') linuxGrants.allow(linuxChat);
+        else if (grant === 'commands') linuxGrants.allowCommands(linuxChat, scope, prefixes);
       }
       if (mount?.writable) {
         const allowed = await permit('modifyDrive:' + mount.key, sender);

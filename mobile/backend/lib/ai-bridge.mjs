@@ -250,10 +250,12 @@ export function createAiBridge ({ swarm, getVault }) {
           texts: Array.isArray(f.texts) ? f.texts : []
         })
       case FRAME.PROMPT: {
-        // `similar`: the label of the box that keeps the yes longer (shared/ai-bridge.mjs).
+        // `similar`: the label of the box that keeps the yes longer; `wider`: a wider choice beside
+        // it (shared/ai-bridge.mjs).
         const similar = typeof f.similar === 'string' && f.similar ? f.similar.slice(0, 300) : null
-        return Promise.resolve(req.onPrompt ? req.onPrompt(f.permission, f.request || null, similar) : false)
-          .then((allow) => sendFrame(peer, { t: FRAME.PROMPT_RESULT, id: f.id, allow: promptAnswer(allow, !!similar) }))
+        const wider = similar && typeof f.wider === 'string' && f.wider ? f.wider.slice(0, 300) : null
+        return Promise.resolve(req.onPrompt ? req.onPrompt(f.permission, f.request || null, similar, wider) : false)
+          .then((allow) => sendFrame(peer, { t: FRAME.PROMPT_RESULT, id: f.id, allow: promptAnswer(allow, !!similar, !!wider) }))
           .catch(() => sendFrame(peer, { t: FRAME.PROMPT_RESULT, id: f.id, allow: false }))
       }
       case FRAME.HEARTBEAT:

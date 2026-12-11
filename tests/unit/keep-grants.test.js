@@ -155,6 +155,13 @@ describe('promptAnswer', () => {
     expect(promptAnswer(1, true)).toBe(false);
     expect(promptAnswer(undefined, false)).toBe(false);
   });
+  it("takes 'wider' only when the prompt offered the wider choice", () => {
+    expect(promptAnswer('wider', true, true)).toBe('wider');
+    // Not offered: a yes for this time only.
+    expect(promptAnswer('wider', true, false)).toBe(true);
+    expect(promptAnswer('wider', false, false)).toBe(true);
+    expect(promptAnswer('similar', true, true)).toBe('similar');
+  });
 });
 
 describe("the phone's prompt text", () => {

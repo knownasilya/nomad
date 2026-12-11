@@ -64,6 +64,9 @@ export class TermAI {
   reset() {
     this.id = null;
     this.messages = [];
+    // Commands like ones the user allowed for this chat (lib/ai-run.js aiLineKeys): they run
+    // without asking until the chat ends.
+    this.allowed = new Set();
     this.privateData = false;
     if (this.term) this.term.requestUpdate();
   }
@@ -73,7 +76,7 @@ export class TermAI {
     const run = view.addRun();
     let result;
     try {
-      result = await this.term.runForAI(e.command, run, signal);
+      result = await this.term.runForAI(e.command, run, signal, this.allowed);
     } catch (err) {
       result = { ok: false, output: `Error: ${err && err.message ? err.message : err}` };
     }

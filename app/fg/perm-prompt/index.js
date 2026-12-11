@@ -156,6 +156,13 @@ function durationsOf(opts) {
   return PRIVATE_GRANT_DURATIONS.filter((d) => want.includes(d.minutes));
 }
 
+// A label with `code` in backticks (a command the AI would run): the code as <code>.
+function withCode(label) {
+  const parts = String(label).split('`');
+  if (parts.length < 3) return label;
+  return parts.map((part, i) => (i % 2 ? html`<code>${part}</code>` : part));
+}
+
 // A Job's own click asks under aiPageAction with `job` set: it reads as the Job's, like jobPage.
 function aiAsk(permId, opts) {
   return AI_ASKS[permId] || (permId === 'aiPageAction' && opts?.job ? AI_ASKS.jobAction : null);
@@ -171,6 +178,8 @@ class PermPrompt extends LitElement {
     this.permOpts = null;
     this.isPermExperimental = false;
     this.allowSimilar = false;
+    // With `wider` beside `similar`, the yes is one of three: 'once', 'similar' or 'wider'.
+    this.keep = 'once';
     this.durations = [];
     this.duration = 0;
 
@@ -204,6 +213,7 @@ class PermPrompt extends LitElement {
     this.permParam = getPermParam(permission);
     this.permOpts = opts || {};
     this.allowSimilar = false;
+    this.keep = 'once';
     this.durations = durationsOf(this.permOpts);
     this.duration = this.durations[0]?.minutes || 0;
     const PERM = PERMS[this.permId];
@@ -260,7 +270,28 @@ class PermPrompt extends LitElement {
               onToggle: () => this.fitHeight(),
             })
           : ''}
-        ${this.permOpts?.similar
+        ${this.permOpts?.similar && this.permOpts?.wider
+          ? html`<div class="keep" role="radiogroup" aria-label="How long to allow">
+              ${[
+                ['once', 'Only this time'],
+                ['similar', this.permOpts.similar],
+                ['wider', this.permOpts.wider],
+              ].map(
+                ([value, label]) => html`<label class="similar">
+                  <input
+                    type="radio"
+                    name="keep"
+                    value=${value}
+                    .checked=${this.keep === value}
+                    @change=${() => {
+                      this.keep = value;
+                    }}
+                  />
+                  <span>${withCode(label)}</span>
+                </label>`
+              )}
+            </div>`
+          : this.permOpts?.similar
           ? html`<label class="similar">
               <input
                 type="checkbox"
@@ -269,7 +300,7 @@ class PermPrompt extends LitElement {
                   this.allowSimilar = e.target.checked;
                 }}
               />
-              <span>${this.permOpts.similar}</span>
+              <span>${withCode(this.permOpts.similar)}</span>
             </label>`
           : ''}
         ${this.durations.length
@@ -330,11 +361,16 @@ class PermPrompt extends LitElement {
     e.preventDefault(); // disable context menu
   }
 
-  // Allow with "allow similar" checked answers 'similar' (page control, ADR-0028). Allow on a prompt
-  // with an "Allow for" select answers the minutes picked (private-drive-guard.ts).
+  // Allow with "allow similar" checked answers 'similar' (page control, ADR-0028). With a `wider`
+  // choice too, Allow answers the choice picked: 'similar', 'wider', or true for only this time
+  // (a Linux command, bg/ai/linux-run.ts). Allow on a prompt with an "Allow for" select answers the
+  // minutes picked (private-drive-guard.ts).
   onClickDecision(v) {
     return (e) => {
       if (v && this.durations.length) return this.resolve(this.duration || true);
+      if (this.permOpts?.similar && this.permOpts?.wider) {
+        return this.resolve(v && this.keep !== 'once' ? this.keep : v);
+      }
       this.resolve(v && this.allowSimilar ? 'similar' : v);
     };
   }
@@ -403,6 +439,22 @@ PermPrompt.styles = [
 
     .similar input {
       margin: 1px 0 0;
+    }
+
+    .keep {
+      margin: -4px 0 12px;
+    }
+
+    .keep .similar {
+      margin: 0 0 6px;
+    }
+
+    .similar code {
+      font-size: 11.5px;
+      padding: 0 3px;
+      border-radius: 3px;
+      background: rgba(0, 0, 0, 0.06);
+      word-break: break-all;
     }
 
     .duration {
@@ -605,6 +657,10 @@ PermPrompt.styles = [
       .block {
         background: #232325;
         border-color: #4a4a4e;
+      }
+
+      .similar code {
+        background: rgba(255, 255, 255, 0.1);
       }
 
       summary:focus-visible,

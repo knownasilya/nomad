@@ -22,7 +22,9 @@ import { writeToClipboard } from 'nomad://app-stdlib/js/clipboard.js';
 import * as line from './lib/line.js';
 import * as hist from './lib/history.js';
 import { friendlyError } from './lib/errors.js';
-import { classifyAiLine } from './lib/ai-run.js';
+import { aiLineAllowed, aiLineKeys, classifyAiLine } from './lib/ai-run.js';
+// app/lib/command-prefix.ts, bundled by scripts/build.js.
+import { commandPrefixes } from './lib/command-prefix.build.js';
 import { render as litRender } from 'nomad://app-stdlib/vendor/lit-element/lit-html/lit-html.js';
 import * as builtinsFns from './builtins/index.js';
 import builtinsManifest, { GROUPS, ALIASES } from './builtins/manifest.js';
@@ -496,8 +498,10 @@ class WebTerm extends LitElement {
   }
 
   // A line the AI runs (runTerminalCommand). It shows in its answer as `run.block`; one that
-  // changes the drive waits for the user's Run (lib/ai-run.js). The text output goes back to the AI.
-  async runForAI(command, run, signal) {
+  // changes the drive waits for the user's Run (lib/ai-run.js), unless the user allowed commands
+  // like it for the chat (`allowed`, kept by TermAI; Allow … for this chat adds this line's keys).
+  // The text output goes back to the AI.
+  async runForAI(command, run, signal, allowed = null) {
     const block = {
       id: ++blockIds,
       cwd: new URL(this.cwd.toString()),
@@ -516,8 +520,13 @@ class WebTerm extends LitElement {
       update();
       return { refused: verdict.reason };
     }
-    if (verdict.kind === 'change') {
+    const keys = verdict.kind === 'change' ? aiLineKeys(command, { expand: expandAlias, shellPrefixes: commandPrefixes }) : null;
+    if (verdict.kind === 'change' && aiLineAllowed(keys, allowed)) {
+      block.approved = true;
+      block.allowedBefore = true;
+    } else if (verdict.kind === 'change') {
       block.status = 'asking';
+      block.keys = allowed ? keys : null;
       update();
       const yes = await new Promise((resolve) => {
         block.answer = resolve;
@@ -533,6 +542,7 @@ class WebTerm extends LitElement {
         this.setFocus();
         return { declined: true };
       }
+      if (yes === 'similar' && block.keys) for (const k of block.keys) allowed.add(k);
       block.approved = true;
       block.status = 'running';
       update();
@@ -1202,11 +1212,21 @@ class WebTerm extends LitElement {
       ${asking
         ? html`<div class="ask" role="group" aria-label="The AI wants to run this">
             <span>The AI wants to run this. It changes the drive.</span>
-            <span class="faint">${b2('y')} / ${b2('n')}</span>
+            <span class="faint">${b2('y')}${b.keys ? html` / ${b2('a')}` : ''} / ${b2('n')}</span>
             <button class="btn primary small" data-ai-allow=${b.id} @click=${() => b.answer && b.answer(true)}>Run it</button>
+            ${b.keys
+              ? html`<button
+                  class="btn small allow-like"
+                  title="Run it, and run commands that start with ${b.keys.join(', ')} without asking for the rest of this AI chat"
+                  @click=${() => b.answer && b.answer('similar')}
+                >
+                  Allow ${keyList(b.keys)} for this chat
+                </button>`
+              : ''}
             <button class="btn small" @click=${() => b.answer && b.answer(false)}>Don't</button>
           </div>`
         : ''}
+      ${b.allowedBefore ? html`<div class="faint">Ran without asking: you allowed commands like this in this chat.</div>` : ''}
       ${b.status === 'declined' ? html`<div class="faint">You said no, so it didn't run.</div>` : ''}
       ${b.entries.length || b.status === 'running'
         ? html`<div class="out" data-block=${b.id}>
@@ -1386,11 +1406,13 @@ class WebTerm extends LitElement {
 
   // Keys that work while a command runs, and anywhere in the terminal.
   onHostKeyDown(e) {
-    // The AI asks to run a command that changes the drive: y runs it, n or Esc doesn't.
+    // The AI asks to run a command that changes the drive: y runs it, a runs it and allows commands
+    // like it for the chat, n or Esc doesn't.
     const asking = this.aiAsking;
-    if (asking && asking.answer && !e.ctrlKey && !e.metaKey && !e.altKey && /^(y|n|Escape)$/.test(e.key)) {
+    if (asking && asking.answer && !e.ctrlKey && !e.metaKey && !e.altKey && /^(y|a|n|Escape)$/.test(e.key)) {
+      if (e.key === 'a' && !asking.keys) return;
       e.preventDefault();
-      asking.answer(e.key === 'y');
+      asking.answer(e.key === 'a' ? 'similar' : e.key === 'y');
       return;
     }
     if (e.ctrlKey && !e.metaKey && !e.altKey && e.key === 'c' && this.running) {
@@ -1628,6 +1650,11 @@ customElements.define('web-term', WebTerm);
 // =
 
 const b2 = (k) => html`<kbd>${k}</kbd>`;
+// The keys an "Allow … for this chat" button names: `rm`, `>` (writing a file), `linux git status`.
+const keyList = (keys) => {
+  const shown = keys.slice(0, 3);
+  return html`${shown.map((k, i) => html`${i ? (i === shown.length - 1 && keys.length <= 3 ? ' and ' : ', ') : ''}<code>${k}</code>`)}${keys.length > 3 ? ` and ${keys.length - 3} more` : ''}`;
+};
 
 function shortenHash(str = '') {
   return str.replace(/[0-9a-f]{64}/gi, (v) => `${v.slice(0, 6)}..${v.slice(-2)}`);

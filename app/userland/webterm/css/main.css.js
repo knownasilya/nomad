@@ -859,6 +859,10 @@ const cssStr = css`
     font-family: system-ui, -apple-system, 'Segoe UI', sans-serif;
     font-size: 12px;
   }
+  .ai .ai-run .allow-like code {
+    font-family: var(--font);
+    font-size: 11.5px;
+  }
   .btn {
     display: inline-flex;
     align-items: center;
