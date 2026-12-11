@@ -25,6 +25,7 @@ body {
   --as-kind-audio: #9c36b5;
   --as-kind-pdf: #d6336c;
   --as-kind-book: #a0612a;
+  --as-kind-model: #1c7ed6;
   --as-kind-doc: #4263eb;
   --as-kind-data: #2b8a3e;
   --as-kind-code: #5f3dc4;
@@ -61,6 +62,7 @@ body {
     --as-kind-audio: #d38cf0;
     --as-kind-pdf: #ff7aa2;
     --as-kind-book: #e3a66b;
+    --as-kind-model: #74c0fc;
     --as-kind-doc: #8ea5ff;
     --as-kind-data: #69db7c;
     --as-kind-code: #b197fc;
@@ -760,6 +762,11 @@ main.dropping {
   color: #fff;
 }
 
+/* A 3D model's thumbnail is drawn square, around the model. */
+.tile.cover .doc-face.kind-model img {
+  object-position: center;
+}
+
 .cell.picked .tile.cover .doc-face img {
   transform: none;
   border-radius: 0;
@@ -770,6 +777,7 @@ main.dropping {
 .doc-face.kind-audio { color: var(--as-kind-audio); }
 .doc-face.kind-pdf { color: var(--as-kind-pdf); }
 .doc-face.kind-book { color: var(--as-kind-book); }
+.doc-face.kind-model { color: var(--as-kind-model); }
 .doc-face.kind-markdown,
 .doc-face.kind-text,
 .doc-face.kind-document { color: var(--as-kind-doc); }
@@ -1041,6 +1049,17 @@ main.dropping {
 .viewer .doc .loading {
   color: inherit;
   opacity: 0.6;
+}
+
+/* a 3D model (js/model/view.ts draws its own backdrop and buttons) */
+
+.viewer .doc.model {
+  align-self: stretch;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+  border-radius: 6px;
 }
 
 /* a web page, in its sandboxed frame: it draws its own background */

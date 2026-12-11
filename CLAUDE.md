@@ -555,6 +555,13 @@ tag or remove at once: desktop's internal `nomad.vault.updateAssets`/`deleteAsse
 (`assetFolderLink`, `assetTagLink`). A Note links one with `[[` (files and folders) or `[[#` (tags),
 from `notes/js/editor/asset-links.js`: rerun `npm run build:note-editor` after changing it.
 
+A 3D model (glTF/GLB, OBJ, STL, PLY, FBX, 3MF; `MODEL_EXT`) is kind `model` (ADR-0044 amendment,
+2026-12-11): `app/userland/assets/js/model/view.ts` draws it with three.js (turn, zoom, move, Spin,
+Reset view) and its thumbnail. Desktop loads it as `assets/js/model.build.js` (bundled by
+`scripts/build.js`, only when needed); the phone's viewer page carries it as text (`kind=model`), so
+rerun `npm run build:doc-viewer` after changing it or three.js. It never fetches a file a model names
+beside it (a `.gltf`'s `.bin`, textures): a model that needs one says so.
+
 An HTML file is kind `html` and runs sandboxed (ADR-0044 amendment, 2026-11-11): desktop in a frame
 from `nomad://assets/html-frame` (served with `HTML_PREVIEW_CSP` and `sandbox allow-scripts`; the
 page is posted in and written over the frame), the phone in a WebView from a string

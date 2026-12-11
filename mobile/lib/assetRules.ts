@@ -37,6 +37,7 @@ const EXT_MIME: Record<string, string> = {
   odt: 'application/vnd.oasis.opendocument.text', ods: 'application/vnd.oasis.opendocument.spreadsheet', rtf: 'application/rtf',
   epub: 'application/epub+zip', mobi: 'application/x-mobipocket-ebook', prc: 'application/x-mobipocket-ebook',
   azw: 'application/vnd.amazon.ebook', azw3: 'application/vnd.amazon.mobi8-ebook',
+  glb: 'model/gltf-binary', gltf: 'model/gltf+json', obj: 'model/obj', stl: 'model/stl', ply: 'model/x-ply', fbx: 'model/x-fbx', '3mf': 'model/3mf',
 }
 
 const HTML_EXT = new Set(['html', 'htm', 'xhtml'])
@@ -45,6 +46,9 @@ const DATA_EXT = new Set(['json', 'csv', 'tsv', 'ics', 'vcf'])
 const ARCHIVE_EXT = new Set(['zip', 'gz', 'tgz', 'tar', '7z', 'rar'])
 const DOCUMENT_EXT = new Set(['doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx', 'odt', 'ods', 'rtf'])
 const BOOK_EXT = new Set(['epub', 'mobi', 'prc', 'azw', 'azw3'])
+// 3D models the viewer draws (app/userland/assets/js/model/): glTF (binary or JSON with its buffers
+// inside), OBJ, STL, PLY, FBX and 3MF.
+export const MODEL_EXT = new Set(['glb', 'gltf', 'obj', 'stl', 'ply', 'fbx', '3mf'])
 
 export function extOf (name: string) {
   const m = /\.([a-z0-9]{1,8})$/i.exec(String(name || ''))
@@ -67,9 +71,9 @@ export function mimeOf (name: string, given = '') {
 }
 
 // What a file is, for the icon, the filter and the preview: image, video, audio, pdf, book (an
-// e-book: EPUB or MOBI), markdown, html (a web page, shown in a sandbox), code, data, text,
-// document, archive, other.
-export const KINDS = ['image', 'video', 'audio', 'pdf', 'book', 'markdown', 'html', 'code', 'data', 'text', 'document', 'archive', 'other']
+// e-book: EPUB or MOBI), model (a 3D model), markdown, html (a web page, shown in a sandbox), code,
+// data, text, document, archive, other.
+export const KINDS = ['image', 'video', 'audio', 'pdf', 'book', 'model', 'markdown', 'html', 'code', 'data', 'text', 'document', 'archive', 'other']
 export function kindOf (mime: string, name = '') {
   const m = String(mime || '').toLowerCase()
   const ext = extOf(name)
@@ -78,6 +82,8 @@ export function kindOf (mime: string, name = '') {
   if (m.startsWith('audio/')) return 'audio'
   if (m === 'application/pdf') return 'pdf'
   if (BOOK_EXT.has(ext) || m === 'application/epub+zip' || m === 'application/x-mobipocket-ebook' || m.startsWith('application/vnd.amazon.')) return 'book'
+  // By its extension first: a picker says application/json for a .gltf, text/plain for an .obj.
+  if (MODEL_EXT.has(ext) || m.startsWith('model/')) return 'model'
   if (m === 'text/markdown' || ext === 'md' || ext === 'markdown') return 'markdown'
   if (HTML_EXT.has(ext) || m === 'text/html' || m === 'application/xhtml+xml') return 'html'
   if (DATA_EXT.has(ext) || m === 'application/json' || m === 'text/csv') return 'data'
@@ -88,8 +94,9 @@ export function kindOf (mime: string, name = '') {
   return 'other'
 }
 
-// Kinds a thumbnail can be made for: a picture, a frame of a video, a PDF's first page, a book's cover.
-export const THUMB_KINDS = ['image', 'video', 'pdf', 'book']
+// Kinds a thumbnail can be made for: a picture, a frame of a video, a PDF's first page, a book's
+// cover, a 3D model drawn from the front and a little above.
+export const THUMB_KINDS = ['image', 'video', 'pdf', 'book', 'model']
 
 // An Asset with no thumbnail that one could be made for (shared/assets.mjs needsThumb).
 export function needsThumb (rec: { thumb?: boolean, kind?: string, mime?: string, name?: string } | null | undefined) {
@@ -139,6 +146,7 @@ export const KIND_ICONS: Record<string, string> = {
   audio: 'music',
   pdf: 'file-pdf',
   book: 'book',
+  model: 'cube',
   markdown: 'file-alt',
   html: 'globe',
   code: 'file-code',
@@ -155,6 +163,7 @@ export const KIND_LABELS: Record<string, string> = {
   audio: 'Audio',
   pdf: 'PDF',
   book: 'Book',
+  model: '3D model',
   markdown: 'Markdown',
   html: 'Web page',
   code: 'Code',
@@ -171,7 +180,7 @@ export const FILTERS = [
   { id: 'media', label: 'Photos & videos', kinds: ['image', 'video'] },
   { id: 'docs', label: 'Documents', kinds: ['pdf', 'book', 'markdown', 'html', 'code', 'data', 'text', 'document'] },
   { id: 'audio', label: 'Audio', kinds: ['audio'] },
-  { id: 'other', label: 'Other', kinds: ['archive', 'other'] },
+  { id: 'other', label: 'Other', kinds: ['model', 'archive', 'other'] },
 ]
 
 // A file name with no folders or control characters, at most MAX_NAME, keeping its extension.

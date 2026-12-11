@@ -36,6 +36,7 @@
     "app/lib/**/*",
     "app/bg/**/*",
     "app/types/**/*",
+    "app/userland/assets/js/model/**/*",
     "shared/**/*"
   ],
   "exclude": [

@@ -6,8 +6,8 @@
 //
 // - Everything comes from nomad.vault (bg/web-apis/bg/assets.ts; the rules are shared/assets.mjs).
 // - A camera photo bigger than MAX_SIDE is scaled here before it is sent, as the phone does; any
-//   other file is kept as it is. Pictures, videos, PDFs (the first page) and e-books (the cover)
-//   get a THUMB_SIDE thumbnail (js/thumbs.js). One added without (from the phone, by the AI, before
+//   other file is kept as it is. Pictures, videos, PDFs (the first page), e-books (the cover) and
+//   3D models (drawn, js/model/view.ts) get a THUMB_SIDE thumbnail (js/thumbs.js). One added without (from the phone, by the AI, before
 //   PDFs had them) gets it here once: as its tile comes into view, if the file is small enough to
 //   read for it (MAKE_THUMB_BYTES), else when it is opened (makeMissingThumb).
 // - Files move in pieces of CHUNK_BYTES both ways (nomad.vault.assetChunk to read; beginAssetUpload/
@@ -16,7 +16,8 @@
 // - Previews: pictures, video and audio play from a blob: URL of the file's bytes; a PDF renders
 //   with pdf.js (js/pdf.build.js, copied in by scripts/build.js; pages drawn as they scroll in,
 //   js/pdf-view.js); an EPUB or MOBI opens in the book reader (js/book/, shared with the phone's
-//   viewer page); Markdown renders with markdown-it, its HTML kept to an allowlist (js/safe-html.js);
+//   viewer page); a 3D model (glTF, OBJ, STL, PLY, FBX, 3MF) turns and zooms in three.js
+//   (js/model.build.js, from js/model/view.ts, loaded only when needed; renderModel); Markdown renders with markdown-it, its HTML kept to an allowlist (js/safe-html.js);
 //   CSV is a table, JSON is pretty-printed, code and text are shown as text. An HTML file runs in a sandboxed frame
 //   (renderHtml): nomad://assets/html-frame, served with shared/assets.mjs HTML_PREVIEW_CSP and
 //   `sandbox allow-scripts`, so it has no origin, no network and no way out of the frame. Markdown
@@ -40,6 +41,8 @@ import { showAiOrigins } from '../../app-stdlib/js/ai-origin.js'
 const MD_URL = 'nomad://app-stdlib/vendor/markdown-it.js'
 const PDF_URL = '/js/pdf.build.js'
 const PDF_WORKER_URL = '/js/pdf.worker.build.js'
+// three.js and the 3D model viewer (js/model/view.ts, bundled by scripts/build.js).
+const MODEL_URL = '/js/model.build.js'
 // A picture with no thumbnail (the AI saved a GIF) shows itself in the grid up to this size.
 const SMALL_PICTURE = 3 * 1024 * 1024
 // A file with no thumbnail is read for one as its tile shows up to this size; a bigger one gets it
@@ -638,6 +641,9 @@ async function thumbFor(a, file) {
     blob = await pdfThumb(await loadPdfjs(), new Uint8Array(await file.arrayBuffer()), opts)
   } else if (kind === 'book') {
     blob = await bookThumb(openBook(new Uint8Array(await file.arrayBuffer())), opts)
+  } else if (kind === 'model') {
+    const { modelThumb } = await loadModelView()
+    blob = await modelThumb(new Uint8Array(await file.arrayBuffer()), file.name, opts)
   }
   return blob ? base64(blob) : ''
 }
@@ -926,6 +932,9 @@ function renderPreview(a, f) {
   } else if (a.kind === 'book') {
     node = el('div', { class: 'doc book' }, [el('div', { class: 'loading' }, ['Opening the book…'])])
     renderBook(node, a, f.blob).catch((err) => node.replaceChildren(noPreview(a, f, err instanceof BookError ? err.message : `This book can’t be shown here (${err?.message || err})`)))
+  } else if (a.kind === 'model') {
+    node = el('div', { class: 'doc model' }, [el('div', { class: 'loading' }, ['Opening the model…'])])
+    renderModel(node, a, f.blob).catch((err) => node.replaceChildren(noPreview(a, f, err?.name === 'ModelError' ? err.message : `This model can’t be shown here (${err?.message || err})`)))
   } else if (a.kind === 'html' && !asSource) {
     node = el('div', { class: 'doc html' }, [el('div', { class: 'loading' }, ['Opening the page…'])])
     renderHtml(node, a, f.blob).catch(() => node.replaceChildren(noPreview(a, f, 'This page can’t be shown here')))
@@ -1058,6 +1067,20 @@ async function renderBook(node, a, blob) {
   const scheme = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'
   const theme = { scheme, bg: style.getPropertyValue('--as-paper').trim(), text: style.getPropertyValue('--as-paper-text').trim(), link: style.getPropertyValue('--as-accent').trim() }
   readers.set(node, createReader(node, book, { key: a.id, theme, onLink: (url) => window.open(url, '_blank', 'noopener') }))
+}
+
+// A 3D model you can turn and zoom (js/model/view.ts). It stays open (previewCache) while the viewer
+// re-renders; its WebGL context goes when the viewer moves on (readers).
+let modelView = null
+async function loadModelView() {
+  if (!modelView) modelView = await import(/* @vite-ignore */ MODEL_URL)
+  return modelView
+}
+
+async function renderModel(node, a, blob) {
+  const { showModel } = await loadModelView()
+  const view = await showModel(node, new Uint8Array(await blob.arrayBuffer()), a.name, { buttons: 'icons' })
+  readers.set(node, view)
 }
 
 let pdfjs = null

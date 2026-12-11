@@ -41,8 +41,8 @@ interface Props {
 // A Space's Assets (ADR-0044): every file it keeps, newest first by month, filtered by kind, and
 // Add from the gallery, the camera or the file picker. A photo is scaled here (lib/assetFiles.ts),
 // the same sizes as desktop's nomad://assets; any other file is kept as it is. Tap one to see it:
-// pictures, video and audio play here, PDFs and e-books (EPUB, MOBI) open in a viewer page
-// (lib/docViewerHtml.ts), Markdown and text show as text, and anything else opens in another app.
+// pictures, video and audio play here, PDFs, e-books (EPUB, MOBI) and 3D models (glTF, OBJ, STL,
+// PLY, FBX, 3MF) open in a viewer page (lib/docViewerHtml.ts), Markdown and text show as text, and anything else opens in another app.
 // In a shared Space a file shows who added it, and its adder, or the Space's owner, can remove it;
 // in any other Space they are the user's own.
 //
@@ -631,7 +631,7 @@ export default function Assets ({ visible, onClose, openAssetId, openFolder, ope
                             <>
                               {hasCover(a) && thumbs[a.id] ? (
                                 <View style={s.docFace}>
-                                  <Image source={{ uri: thumbs[a.id] }} style={a.kind === 'book' ? s.bookCover : s.pageCover} resizeMode={a.kind === 'book' ? 'contain' : 'cover'} />
+                                  <Image source={{ uri: thumbs[a.id] }} style={a.kind === 'book' ? s.bookCover : a.kind === 'model' ? s.modelCover : s.pageCover} resizeMode={a.kind === 'book' ? 'contain' : 'cover'} />
                                   {columns < 6 && <View style={s.coverBadge}><Text style={s.coverBadgeText}>{as.extOf(a.name).toUpperCase() || as.KIND_LABELS[a.kind]}</Text></View>}
                                 </View>
                               ) : (
@@ -985,8 +985,8 @@ function Viewer ({ asset, many, canEdit, thumb, makeThumb, onThumb, call, onClos
     return () => { gone = true }
   }, [id]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  // A picture's or a video's missing thumbnail, from the file (or the stream) once it is here. A PDF's
-  // or a book's comes from the viewer page (DocView).
+  // A picture's or a video's missing thumbnail, from the file (or the stream) once it is here. A PDF's,
+  // a book's or a model's comes from the viewer page (DocView).
   const media = asset && (asset.kind === 'image' || asset.kind === 'video') ? asset : null
   const mediaUri = media && file?.id === media.id ? file.uri : media && stream?.id === media.id ? stream.url : ''
   useEffect(() => {
@@ -1044,7 +1044,7 @@ function Viewer ({ asset, many, canEdit, thumb, makeThumb, onThumb, call, onClos
       )
     } else if (a.kind === 'image') body = <Image source={{ uri: file!.uri }} style={s.full} resizeMode='contain' />
     else if (a.kind === 'video' || a.kind === 'audio') body = <Player a={a} uri={streaming ? stream!.url : file!.uri} poster={thumb} onFailed={setFailed} />
-    else if (a.kind === 'pdf' || a.kind === 'book') body = <DocView a={a} uri={file!.uri} onFailed={setFailed} onThumb={wantThumb && !thumbTried.current.has(a.id) ? (data) => { thumbTried.current.add(a.id); onThumb(a.id, data) } : undefined} />
+    else if (a.kind === 'pdf' || a.kind === 'book' || a.kind === 'model') body = <DocView a={a} uri={file!.uri} onFailed={setFailed} onThumb={wantThumb && !thumbTried.current.has(a.id) ? (data) => { thumbTried.current.add(a.id); onThumb(a.id, data) } : undefined} />
     else if (a.kind === 'html' && !source) {
       body = text == null ? <ActivityIndicator color='#fff' /> : <PageView html={text} />
     } else if (as.isTextKind(a.kind) || a.kind === 'html') {
@@ -1225,8 +1225,8 @@ function PageView ({ html }: { html: string }) {
 // A text file bigger than this opens in another app.
 const MAX_TEXT_FILE = 8 * 1024 * 1024
 
-// A PDF or an e-book in the viewer page (lib/docViewerHtml.ts: pdf.js, and the reader desktop's
-// nomad://assets uses), which reads the file from this phone's cache. The page is written once per
+// A PDF, an e-book or a 3D model in the viewer page (lib/docViewerHtml.ts: pdf.js, and the reader
+// and the model viewer desktop's nomad://assets uses), which reads the file from this phone's cache. The page is written once per
 // version of it, next to the cached files.
 function DocView ({ a, uri, onFailed, onThumb }: { a: AssetRecord; uri: string; onFailed: (why: string) => void; onThumb?: (data: string) => void }) {
   const t = useTheme()
@@ -1245,8 +1245,9 @@ function DocView ({ a, uri, onFailed, onThumb }: { a: AssetRecord; uri: string; 
   const askThumb = useMemo(() => !!onThumb, [a.id]) // eslint-disable-line react-hooks/exhaustive-deps
   const thumbTo = useRef(onThumb)
   thumbTo.current = onThumb
-  const src = `${page}?kind=${a.kind === 'pdf' ? 'pdf' : 'book'}&key=${encodeURIComponent(a.id)}&file=${encodeURIComponent(uri)}&theme=${encodeURIComponent(theme)}${askThumb ? '&thumb=1' : ''}`
-  const what = a.kind === 'pdf' ? 'PDF' : 'book'
+  const kind = a.kind === 'pdf' || a.kind === 'model' ? a.kind : 'book'
+  const src = `${page}?kind=${kind}&key=${encodeURIComponent(a.id)}&name=${encodeURIComponent(a.name)}&file=${encodeURIComponent(uri)}&theme=${encodeURIComponent(theme)}${askThumb ? '&thumb=1' : ''}`
+  const what = kind === 'pdf' ? 'PDF' : kind === 'model' ? '3D model' : 'book'
   // The page says each step it takes (phone-viewer.js). Until a PDF's first page is drawn (a book's
   // first screen), going quiet for VIEWER_QUIET_MS means it's stuck: say so, with the file to open
   // elsewhere, and keep the last step in the log.
@@ -1381,6 +1382,7 @@ function kindColor (t: Theme, kind: string) {
     audio: ['#9c36b5', '#d38cf0'],
     pdf: ['#d6336c', '#ff7aa2'],
     book: ['#a0612a', '#e3a66b'],
+    model: ['#1c7ed6', '#74c0fc'],
     markdown: ['#4263eb', '#8ea5ff'],
     text: ['#4263eb', '#8ea5ff'],
     document: ['#4263eb', '#8ea5ff'],
@@ -1445,6 +1447,8 @@ function makeStyles (t: Theme) {
     // A page's top shows, as desktop's does (a page is taller than the tile's face).
     pageCover: { position: 'absolute', top: 0, left: 0, width: '100%', aspectRatio: 0.7 },
     bookCover: { position: 'absolute', top: 6, left: 6, right: 6, bottom: 6 },
+    // A model's thumbnail is square, drawn around the model: it fills the face, centered.
+    modelCover: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 },
     coverBadge: { position: 'absolute', left: 5, bottom: 5, paddingHorizontal: 6, paddingVertical: 1, borderRadius: 8, backgroundColor: 'rgba(0,0,0,0.6)' },
     coverBadgeText: { color: '#fff', fontSize: 9, fontWeight: '700', letterSpacing: 0.6 },
     ext: { fontSize: 9, fontWeight: '700', letterSpacing: 0.6 },

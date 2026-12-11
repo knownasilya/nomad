@@ -100,6 +100,14 @@ function bundleApplication() {
     bundle(p(userlandDir, 'assets/js/main.js'), p(userlandDir, 'assets/js/main.build.js'), {
       browserify: true,
     }),
+    // nomad://assets draws a 3D model with three.js (js/model/view.ts), loaded only when one is
+    // opened or needs a thumbnail, so the page doesn't carry it.
+    bundle(p(userlandDir, 'assets/js/model/view.ts'), p(userlandDir, 'assets/js/model.build.js'), {
+      browserify: true,
+      format: 'es',
+      exports: true,
+      minify: true,
+    }),
     // nomad://notes carries CodeMirror (its editor) and the repo-root shared/vault-apps.mjs.
     bundle(p(userlandDir, 'notes/js/main.js'), p(userlandDir, 'notes/js/main.build.js'), {
       browserify: true,
