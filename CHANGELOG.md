@@ -2,6 +2,17 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+## [1.67.0](https://github.com/knownasilya/nomad/compare/v1.66.0...v1.67.0) (2026-12-11)
+
+
+### Features
+
+* **assets:** preview 3D models (glTF, OBJ, STL, PLY, FBX, 3MF) ([8857b00](https://github.com/knownasilya/nomad/commit/8857b006bfaa03b76678b7e57ef7e131ad01d999))
+* **drives:** let a drive opt into cross-origin isolation for threaded wasm ([334e1ae](https://github.com/knownasilya/nomad/commit/334e1ae1312436de658b1f6235eb07ed3e54cc72))
+* **linux:** graphs of what the Linux machine uses in Settings ([b8f3946](https://github.com/knownasilya/nomad/commit/b8f3946e631aba328b15afcc7d2e50b55735643f))
+* **linux:** size the Linux machine, and let the AI ask for a bigger one ([fcf533f](https://github.com/knownasilya/nomad/commit/fcf533fca864897b0cf0f6583c995ea36e3fda16))
+* run wasm from AI code and the drive terminal, and an http command with secrets ([8e499e1](https://github.com/knownasilya/nomad/commit/8e499e186da601d0721bada1da009147ed264193))
+
 ## [1.66.0](https://github.com/knownasilya/nomad/compare/v1.65.0...v1.66.0) (2026-12-11)
 
 
