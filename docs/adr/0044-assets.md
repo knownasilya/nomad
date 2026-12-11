@@ -168,3 +168,27 @@ page, `thumb=1`). `nomad.vault.setAssetThumb` and the phone's `assets`/`setThumb
 where there is none, and change only `thumb` on the record (`withThumb`: not an edit, `updatedAt`
 stays). The drawing is `app/userland/assets/js/thumbs.js`, shared by desktop and the phone's viewer
 page. Markdown, HTML and other documents keep their icon.
+
+## Amendment: 3D models (2026-12-11)
+
+The user's AI saves models it makes (a gear as `gear.glb`), and people keep models to print. A
+glTF/GLB, OBJ, STL, PLY, FBX or 3MF file is kind `model` (`MODEL_EXT`, `model/*` types; label
+"3D model", icon `cube`, in the Other filter), whatever type the picker gave it.
+
+Desktop and the phone draw it with the same module, `app/userland/assets/js/model/view.ts`
+(three.js): drag to turn, wheel or pinch to zoom, right-drag or two fingers to move, a slow spin
+until it's touched (none when the system asks for reduced motion), Spin and Reset view, and a line
+with its triangles, parts and animations. A model made Z-up (STL, 3MF) is stood up; an OBJ's or
+STL's missing colors are a neutral gray; a glTF's animations play. Desktop imports it as
+`js/model.build.js` only when a model is opened or needs a thumbnail; the phone's viewer page
+(`kind=model`) imports it from text it carries.
+
+Nothing reaches the network: every file a model names beside it (a `.gltf`'s `.bin`, an FBX's
+textures) is answered with nothing. A model that can't do without one says which file it needs and
+to save it as one `.glb`; missing textures are named under it. Draco and KTX2 compression aren't
+supported yet and say so; meshopt is.
+
+`model` is in `THUMB_KINDS`: the thumbnail is the model drawn from the front and a little above, on
+a light backdrop, square, made like a PDF's (desktop as the tile shows or the file opens, the phone
+from the viewer page with `thumb=1`).
+

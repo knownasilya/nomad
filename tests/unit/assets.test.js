@@ -64,6 +64,7 @@ for (const [name, m] of [['shared', as], ['phone', phone]]) {
         ['app.js', 'code'], ['page.html', 'html'], ['old.htm', 'html'], ['doc.xhtml', 'html'], ['style.css', 'code'], ['list.csv', 'data'], ['data.json', 'data'], ['readme.txt', 'text'],
         ['letter.docx', 'document'], ['backup.zip', 'archive'], ['thing.bin', 'other'],
         ['novel.epub', 'book'], ['novel.mobi', 'book'], ['novel.azw3', 'book'],
+        ['gear.glb', 'model'], ['scene.gltf', 'model'], ['teapot.obj', 'model'], ['part.STL', 'model'], ['scan.ply', 'model'], ['rig.fbx', 'model'], ['print.3mf', 'model'],
       ]
       for (const [file, kind] of cases) expect(m.kindOf(m.mimeOf(file), file), file).toBe(kind)
       expect(m.isTextKind('code')).toBe(true)
@@ -73,6 +74,13 @@ for (const [name, m] of [['shared', as], ['phone', phone]]) {
       expect(m.hasSource('markdown')).toBe(true)
       expect(m.hasSource('code')).toBe(false)
       expect(m.kindOf('text/html', 'download')).toBe('html')
+      // A picker's guess doesn't hide a model: JSON for a .gltf, plain text for an .obj, none at all.
+      expect(m.kindOf(m.mimeOf('scene.gltf', 'application/json'), 'scene.gltf')).toBe('model')
+      expect(m.mimeOf('teapot.obj', 'text/plain')).toBe('model/obj')
+      expect(m.mimeOf('gear.glb', 'application/octet-stream')).toBe('model/gltf-binary')
+      expect(m.kindOf('model/gltf-binary', 'download')).toBe('model')
+      expect(m.KIND_LABELS.model).toBe('3D model')
+      expect(m.FILTERS.find((f) => f.id === 'other').kinds).toContain('model')
       for (const k of m.KINDS) {
         expect(m.KIND_ICONS[k], k).toBeTruthy()
         expect(m.KIND_LABELS[k], k).toBeTruthy()
@@ -80,7 +88,8 @@ for (const [name, m] of [['shared', as], ['phone', phone]]) {
     })
 
     it('says which files a thumbnail can still be made for', () => {
-      expect(m.THUMB_KINDS).toEqual(['image', 'video', 'pdf', 'book'])
+      expect(m.THUMB_KINDS).toEqual(['image', 'video', 'pdf', 'book', 'model'])
+      expect(m.needsThumb({ mime: 'model/gltf-binary', name: 'gear.glb' })).toBe(true)
       expect(m.needsThumb({ kind: 'pdf' })).toBe(true)
       expect(m.needsThumb({ kind: 'book', thumb: false })).toBe(true)
       expect(m.needsThumb({ mime: 'video/mp4', name: 'trip.mp4' })).toBe(true)

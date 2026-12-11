@@ -1,30 +1,36 @@
-// The phone's viewer page for a PDF or an e-book in Assets: mobile/components/Assets.tsx writes
-// it (mobile/lib/docViewerHtml.ts, made by scripts/build-doc-viewer.mjs) next to the file the
+// The phone's viewer page for a PDF, an e-book or a 3D model in Assets: mobile/components/Assets.tsx
+// writes it (mobile/lib/docViewerHtml.ts, made by scripts/build-doc-viewer.mjs) next to the file the
 // backend put in the app's cache, and opens it in a WebView as
 //
-//   viewer.html?kind=pdf|book&file=<file: URL, or a name next to the page>&key=<asset id>&theme=<JSON { scheme, bg, text, link }>[&thumb=1]
+//   viewer.html?kind=pdf|book|model&file=<file: URL, or a name next to the page>&key=<asset id>&name=<file name>&theme=<JSON { scheme, bg, text, link }>[&thumb=1]
 //
-// With `thumb=1` (the Asset has no thumbnail yet) it also draws one, the PDF's first page or the
-// book's cover (./thumbs.js), and posts it to the app as { type: 'thumb', data: <base64 JPEG> }.
+// With `thumb=1` (the Asset has no thumbnail yet) it also draws one, the PDF's first page, the
+// book's cover (./thumbs.js) or the model (./model/view.ts), and posts it to the app as
+// { type: 'thumb', data: <base64 JPEG> }.
 //
-// pdf.js and its worker ride in the page as text (<script type="text/plain">) and load as blob:
-// modules. The page reads the file next to it; nothing here reaches the network.
+// pdf.js and its worker, and three.js with the model viewer, ride in the page as text
+// (<script type="text/plain">) and load as blob: modules. The page reads the file next to it;
+// nothing here reaches the network.
 
 import { showPdf } from './pdf-view.js'
 import { openBook, BookError } from './book/parse.js'
 import { createReader } from './book/reader.js'
-import { pdfThumb, bookThumb, toBase64 } from './thumbs.js'
+import { pdfThumb, bookThumb, toBase64, SIDE, QUALITY } from './thumbs.js'
 
 const q = new URLSearchParams(location.search)
 const kind = q.get('kind')
 const wantThumb = q.get('thumb') === '1'
 const file = q.get('file') || ''
+const name = q.get('name') || file
 let theme = { scheme: 'light', bg: '#fff', text: '#1f2328', link: '#4040e7' }
 try {
   theme = { ...theme, ...JSON.parse(q.get('theme') || '{}') }
 } catch {}
 document.documentElement.dataset.scheme = theme.scheme
+// A book is on the theme's paper; a PDF and a model on black, whatever the scheme.
+document.documentElement.dataset.kind = kind || ''
 document.documentElement.style.setProperty('--page-bg', kind === 'book' ? theme.bg : '#000')
+const WHAT = { pdf: 'PDF', book: 'book', model: '3D model' }
 
 const app = document.getElementById('app')
 
@@ -138,6 +144,12 @@ async function start() {
     step('opened', { pages: doc.numPages, width: innerWidth, height: innerHeight })
     post({ type: 'ready' })
     await sendThumb(() => pdfThumb(pdfjs, doc))
+  } else if (kind === 'model') {
+    const view = await import(/* @vite-ignore */ moduleUrl('model-view'))
+    step('three')
+    await view.showModel(app, data, name, { buttons: 'labels', onShown: () => step('drawn') })
+    post({ type: 'ready' })
+    await sendThumb(() => view.modelThumb(data, name, { side: SIDE, quality: QUALITY }))
   } else {
     const book = openBook(data)
     createReader(app, book, { key: q.get('key') || file, theme })
@@ -146,4 +158,4 @@ async function start() {
   }
 }
 
-start().catch((err) => fail(err instanceof BookError ? err.message : `This ${kind === 'pdf' ? 'PDF' : 'book'} can’t be shown here (${err?.message || err})`))
+start().catch((err) => fail(err instanceof BookError || err?.name === 'ModelError' ? `${err.message}.` : `This ${WHAT[kind] || 'file'} can’t be shown here (${err?.message || err})`))
