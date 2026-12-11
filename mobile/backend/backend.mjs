@@ -38,6 +38,7 @@ import { createLogStore } from './lib/log-store.mjs'
 import { createAiChats } from './lib/ai-chats.mjs'
 import { createDriveHistory } from './lib/drive-history.mjs'
 import { createDriveSearch } from './lib/drive-search.mjs'
+import { createDriveTitles } from './lib/drive-titles.mjs'
 import { createPhoneLiveNotes } from './lib/live-notes.mjs'
 import { createPhoneChat } from './lib/space-chat.mjs'
 import { createPeersockets } from './lib/peersockets.mjs'
@@ -958,9 +959,10 @@ async function homeDashboard (space, now) {
   }, { now })
 }
 
-// --- Version history and search in drives ---------------------------------
+// --- Version history, search and titles of drives ---------------------------------
 const driveHistory = createDriveHistory(manager)
 const driveSearch = createDriveSearch(manager)
+const driveTitles = createDriveTitles(manager)
 
 async function handleDrives (action, args) {
   const drive = args.drive || {}
@@ -970,6 +972,8 @@ async function handleDrives (action, args) {
   if (action === 'restorePreview') return driveHistory.restorePreview(drive, args.version)
   if (action === 'restoreDrive') return driveHistory.restoreDrive(drive, args.version)
   if (action === 'search') return driveSearch.search(args.query, args.drives)
+  // My Library's names for its drives, read before anyone opens them (lib/drive-titles.mjs).
+  if (action === 'titles') return driveTitles.titles(args.drives)
   throw new Error(`Unknown drives action: ${action}`)
 }
 
