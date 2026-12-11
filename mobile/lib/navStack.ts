@@ -174,12 +174,15 @@ export function planStep<S> (h: TabHistory<S>, delta: -1 | 1, webCan: boolean): 
 
 // --- Android's back on the browser screen --------------------------------
 
-export type BackAction = 'closeAiChats' | 'closeAi' | 'closeFind' | 'history'
+export type BackAction = 'exitFullscreen' | 'closeAiChats' | 'closeAi' | 'closeFind' | 'history'
 
-// What one press of Android's back does on the browser screen, first match wins: close the AI
-// panel, close the find-in-page bar, then step back in the tab's history. An address is typed in
-// the recent-sites card, a Modal that closes on back by itself, so it never reaches this.
-export function backAction ({ aiOpen, aiChatsOpen = false, finding = false }: { aiOpen: boolean; aiChatsOpen?: boolean; finding?: boolean }): BackAction {
+// What one press of Android's back does on the browser screen, first match wins: take the page out
+// of fullscreen (a video), close the AI panel, close the find-in-page bar, then step back in the
+// tab's history. An address is typed in the recent-sites card, a Modal that closes on back by
+// itself, so it never reaches this.
+export function backAction ({ aiOpen, aiChatsOpen = false, finding = false, fullscreen = false }: { aiOpen: boolean; aiChatsOpen?: boolean; finding?: boolean; fullscreen?: boolean }): BackAction {
+  // A page in fullscreen covers everything else, so back leaves fullscreen and stays on the page.
+  if (fullscreen) return 'exitFullscreen'
   // The AI panel's past chats go back to the chat before back closes the panel.
   if (aiOpen && aiChatsOpen) return 'closeAiChats'
   if (aiOpen) return 'closeAi'

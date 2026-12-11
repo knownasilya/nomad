@@ -187,8 +187,10 @@ function setBounds(view: PromptView, tab: Tab, { width, height }: Size = {}) {
   height = Math.min(height || getDefaultHeight(view), parentBounds.height - 20);
   // Toasts sit right under the navbar, using the tab's own content-area top edge so it lands in
   // the right place whether tabs are on top (Y_POSITION) or in the sidebar (Y_POSITION_SIDEBAR).
-  var y =
-    view.promptName === 'toast'
+  // Over a page in fullscreen there's no shell, so they sit at the top of the window.
+  var y = tab.pageFullscreenPane
+    ? 10
+    : view.promptName === 'toast'
       ? tab.tabBounds.y + 6
       : getAddedWindowSettings(tab.browserWindow).isShellInterfaceHidden
         ? 10

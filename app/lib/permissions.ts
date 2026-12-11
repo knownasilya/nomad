@@ -96,7 +96,8 @@ export const PERMS = {
     experimental: false,
   },
   pointerLock: {
-    persist: false,
+    // a game asks again on every click after Esc, so a yes holds for the site (a no doesn't)
+    persist: 'allow',
     idempotent: true,
     alwaysDisallow: false,
     requiresRefresh: false,

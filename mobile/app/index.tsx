@@ -65,7 +65,7 @@ import { useNames, useNamesForUrl, mayBeName } from '../lib/useNames'
 import NameSheet from '../components/NameSheet'
 import { resolveAddress, isHyperUrl, shortKey, hyperKeyOf, type DriveType } from '../lib/hyperUrl'
 import { useTheme, radius, type Theme } from '../lib/theme'
-import { CONSOLE_SHIM, WEB_NOMAD_SHIM, FAVICON_JS, THEME_COLOR_JS, PAGE_BG_JS, VIEW_SOURCE_JS, type ContentMsg, type StatusMsg, type ErrorMsg, type LogEntry } from '../lib/types'
+import { CONSOLE_SHIM, WEB_NOMAD_SHIM, FAVICON_JS, THEME_COLOR_JS, PAGE_BG_JS, FULLSCREEN_JS, EXIT_FULLSCREEN_JS, VIEW_SOURCE_JS, type ContentMsg, type StatusMsg, type ErrorMsg, type LogEntry } from '../lib/types'
 import { publishTabs, setTabActions, type TabThumb } from '../lib/tabSwitcher'
 import { useShareOpenTabs, type DeviceTabsList, type SyncedSpace } from '../lib/openTabs'
 import { checkForUpdate, onUpdateState } from '../lib/updater'
@@ -275,6 +275,8 @@ export default function Browser () {
   const activeIdRef = useRef(activeId)
   activeIdRef.current = activeId
   const webviews = useRef<Record<string, WebView | null>>({})
+  // Tabs whose page is in fullscreen now (FULLSCREEN_JS), so Android's back leaves fullscreen first.
+  const fullscreenTabs = useRef(new Set<string>())
   // In-flight nomad.ai.chat() turns from drive pages, by stream id, so a page's cancel can abort them.
   const aiHandles = useRef<Record<string, { cancel: () => void }>>({})
   // Each tab's newest page load that used nomad.peersockets (lib/peersocketBridge.ts).
@@ -883,7 +885,10 @@ export default function Browser () {
   // A tab's WebView keeps its ref here while it is mounted.
   const registerWebView = useCallback((id: string, ref: WebView | null) => {
     if (ref) webviews.current[id] = ref
-    else delete webviews.current[id]
+    else {
+      delete webviews.current[id]
+      fullscreenTabs.current.delete(id)
+    }
   }, [])
 
   const reload = useCallback(() => {
@@ -980,6 +985,11 @@ export default function Browser () {
         const color = parseColor(msg.color) ? String(msg.color) : null
         const tab = tabsRef.current.find((tb) => tb.id === tabId)
         if (tab && tab.kind !== 'home' && (tab.pageBg ?? null) !== color) patch(tab.id, { pageBg: color })
+      }
+      // The page entered or left fullscreen (FULLSCREEN_JS), for Android's back.
+      else if (msg.type === 'page-fullscreen') {
+        if (msg.on === true) fullscreenTabs.current.add(tabId)
+        else fullscreenTabs.current.delete(tabId)
       }
       // nomad.session from the page (SESSION_SHIM): getCurrent, revoke, 'change', and the login sheet.
       else if (msg.type === 'nomad-session' && msg.payload && msg.payload.id) personaLoginRef.current.handle(tabId, msg.payload)
@@ -1643,7 +1653,12 @@ export default function Browser () {
     useCallback(() => {
       if (Platform.OS !== 'android') return
       const sub = BackHandler.addEventListener('hardwareBackPress', () => {
-        switch (backAction({ aiOpen, aiChatsOpen, finding: findOpenRef.current })) {
+        const fullscreen = fullscreenTabs.current.has(activeIdRef.current)
+        switch (backAction({ aiOpen, aiChatsOpen, finding: findOpenRef.current, fullscreen })) {
+          case 'exitFullscreen':
+            fullscreenTabs.current.delete(activeIdRef.current)
+            webviews.current[activeIdRef.current]?.injectJavaScript(EXIT_FULLSCREEN_JS)
+            return true
           case 'closeAiChats': setAiChatsOpen(false); return true
           case 'closeAi': closeAi(); return true
           case 'closeFind': closeFind(); return true
@@ -2348,7 +2363,9 @@ function TabPane ({
       userAgent={tab.desktop ? DESKTOP_UA : BROWSER_UA}
       onMessage={(e) => onMessage(e.nativeEvent.data)}
       injectedJavaScriptBeforeContentLoaded={CONSOLE_SHIM + WEB_NOMAD_SHIM}
-      injectedJavaScript={FEED_JS + FAVICON_JS + THEME_COLOR_JS + PAGE_BG_JS}
+      injectedJavaScript={FEED_JS + FAVICON_JS + THEME_COLOR_JS + PAGE_BG_JS + FULLSCREEN_JS}
+      // A page's fullscreen (a video's button, element.requestFullscreen()) fills the screen.
+      allowsFullscreenVideo
       onRenderProcessGone={onRendererGone}
       // A page that doesn't load gets our own page over the WebView (lib/pageErrors.ts), not
       // react-native-webview's raw "Error loading page / Domain / Error Code" text.

@@ -199,6 +199,10 @@ export class Pane extends EventEmitter {
   declare wasDriveTimeout: boolean;
   /** Kept by pane-layout. */
   declare layoutHeight: number | undefined;
+  /** The page has an element in fullscreen (element.requestFullscreen()): the pane fills the window. */
+  declare isPageFullscreen: boolean;
+  /** Waits for the page to leave fullscreen, while exitPageFullscreen asks it to. */
+  declare leavingFullscreen: Promise<void> | null;
 
   constructor(tab: Tab) {
     super();
@@ -267,6 +271,8 @@ export class Pane extends EventEmitter {
     this.donateLinkHref = null; // the URL of the donate site, if set by the index.json
     this.wasDriveTimeout = false; // did the last navigation result in a timed-out hyperdrive?
     this.layoutHeight = undefined; // used by pane-layout to track height
+    this.isPageFullscreen = false;
+    this.leavingFullscreen = null;
 
     // wire up events
     this.webContents.on('will-navigate', this.onWillNavigate.bind(this));
@@ -286,6 +292,10 @@ export class Pane extends EventEmitter {
     this.webContents.on('audio-state-changed', this.onAudioStateChanged.bind(this));
     this.webContents.on('found-in-page', this.onFoundInPage.bind(this));
     this.webContents.on('zoom-changed', this.onZoomChanged.bind(this));
+    // A page's element.requestFullscreen(): Electron makes the window fullscreen, and the tab
+    // gives this pane the whole window (Tab.resize). Esc leaves through Electron's own handling.
+    this.webContents.on('enter-html-full-screen', () => this.onPageFullscreen(true));
+    this.webContents.on('leave-html-full-screen', () => this.onPageFullscreen(false));
   }
 
   get id() {
@@ -576,13 +586,44 @@ export class Pane extends EventEmitter {
     this.loadURL(url);
   }
 
-  setBounds(bounds) {
+  // `fill`: the bounds are the whole window (page fullscreen), with no status bar under the page.
+  setBounds(bounds, { fill = false } = {}) {
     this.browserView.setBounds({
       x: bounds.x,
       y: bounds.y,
       width: bounds.width,
-      height: bounds.height - STATUS_BAR_HEIGHT,
+      height: fill ? bounds.height : bounds.height - STATUS_BAR_HEIGHT,
     });
+  }
+
+  onPageFullscreen(on: boolean) {
+    if (this.isPageFullscreen === on) return;
+    this.isPageFullscreen = on;
+    this.tab?.onPaneFullscreen(this, on);
+  }
+
+  // Take the page out of fullscreen, the way Esc does. It must happen while the view is still in
+  // its window: Electron only restores the window from a view it owns, and a page asked to leave
+  // fullscreen once its view is gone never hears back. Resolves when it has left (or after 1 s),
+  // on a later turn: Electron still uses the view's window after it emits leave-html-full-screen,
+  // and taking the view out of the window inside that event crashes it.
+  exitPageFullscreen(): Promise<void> {
+    if (!this.isPageFullscreen || this.webContents.isDestroyed()) return Promise.resolve();
+    if (this.leavingFullscreen) return this.leavingFullscreen;
+    this.leavingFullscreen = new Promise<void>((resolve) => {
+      const done = () => {
+        clearTimeout(timer);
+        this.webContents.removeListener('leave-html-full-screen', left);
+        this.leavingFullscreen = null;
+        resolve();
+      };
+      const left = () => setTimeout(done, 0);
+      const timer = setTimeout(done, 1000);
+      this.webContents.once('leave-html-full-screen', left);
+      // the preload keeps the real exit function, so the page can't swap it for a no-op
+      this.webContents.send('exit-full-screen-hackfix');
+    });
+    return this.leavingFullscreen;
   }
 
   show({ noFocus } = { noFocus: false }) {
@@ -600,17 +641,40 @@ export class Pane extends EventEmitter {
 
   hide() {
     if (!this.browserWindow) return;
+    if (this.isPageFullscreen) {
+      // Switching away from a fullscreen page ends its fullscreen, as in other browsers. The view
+      // leaves the window once the page has left fullscreen (see exitPageFullscreen).
+      const win = this.browserWindow;
+      this.exitPageFullscreen().then(() => {
+        if (!this.isShown()) win.removeBrowserView(this.browserView);
+      });
+      return;
+    }
     this.browserWindow.removeBrowserView(this.browserView);
+  }
+
+  // Is the pane's view meant to be in its window now (its tab showing)?
+  isShown() {
+    const tab = this.tab;
+    return Boolean(tab && tab.isActive && !tab.isHidden && !tab.dropPreview && tab.panes.includes(this));
   }
 
   destroy() {
     if (this.url && !this.url.startsWith('nomad://')) {
       historyDb.addTabClose(0, { url: this.url, title: this.title });
     }
-    this.hide();
     this.stopLiveReloading();
-    // destroy() is Electron's own but not in its typings (close() runs the page's unload).
-    this.browserView.webContents.destroy();
+    // A page closed while fullscreen takes the window out of fullscreen first (exitPageFullscreen).
+    const leaving = this.isPageFullscreen ? this.exitPageFullscreen() : null;
+    const finish = () => {
+      if (this.browserWindow && !this.browserWindow.isDestroyed()) {
+        this.browserWindow.removeBrowserView(this.browserView);
+      }
+      // destroy() is Electron's own but not in its typings (close() runs the page's unload).
+      if (!this.browserView.webContents.isDestroyed()) this.browserView.webContents.destroy();
+    };
+    if (leaving) leaving.then(finish);
+    else finish();
     this.emit('destroyed');
   }
 
