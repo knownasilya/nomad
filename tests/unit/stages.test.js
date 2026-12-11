@@ -73,11 +73,11 @@ describe('the catalog of a turn with a tab', () => {
 
   it('makes writeDriveFile take a drive, and keeps it optional for reads', () => {
     const list = caps({ personal: true, tab: true })
-    expect(find(list, 'writeDriveFile').inputSchema.required).toEqual(['path', 'content', 'drive'])
+    expect(find(list, 'writeDriveFile').inputSchema.required).toEqual(['path', 'drive'])
     expect(find(list, 'readDriveFile').inputSchema.required).toEqual(['path'])
     expect(find(list, 'readDriveFile').inputSchema.properties.drive).toBeTruthy()
     // Without a tab (the loopback MCP), a write may still use the current Drive.
-    expect(find(caps({ personal: true }), 'writeDriveFile').inputSchema.required).toEqual(['path', 'content'])
+    expect(find(caps({ personal: true }), 'writeDriveFile').inputSchema.required).toEqual(['path'])
   })
 })
 

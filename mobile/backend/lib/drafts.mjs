@@ -1,6 +1,7 @@
 import b4a from 'b4a'
 import { makeMetadata, decodeInlineJson } from '../../../shared/fs-core.mjs'
 import { DRIVE_AUTOBASE } from '../../rpc-commands.mjs'
+import { stagedSizeError } from '../../../shared/draft-rules.mjs'
 
 // Mobile side of Drive Draft Mode (ADR-0012). Mirrors app/bg/hyper/drafts.js: Drafts live in the
 // Vault (already multi-writer across the user's devices), so staging on the phone syncs to desktop
@@ -67,7 +68,10 @@ export async function setMode (vault, baseKey, on) {
   return { on: !!on }
 }
 
+// Any kind of file, up to MAX_STAGED_BYTES (shared/draft-rules.mjs: a bigger Vault block can't sync).
 export async function stagePut (vault, baseKey, path, buf, opts = {}) {
+  const tooBig = stagedSizeError(buf ? buf.length : 0)
+  if (tooBig) throw new Error(tooBig)
   requireVault(vault)
   await vault.append(inlineOp(filePath(baseKey, path), {
     op: 'put',

@@ -214,6 +214,23 @@ describe('what the model reads', () => {
     expect(out).toBe(`Exit code 0.\nRan in /drives/ab12cd34, the drive hyper://${KEY}/, read-only.\nOutput:\nhello\n`)
   })
 
+  it('says what a run staged in a drive\'s Draft', () => {
+    const at = { where: '/drives/ab12cd34', url: `hyper://${KEY}/` }
+    const staged = linuxResultText({
+      output: '',
+      result: { exitCode: 0, signal: null },
+      timeoutMs: 120_000,
+      mounted: { ...at, writable: true, draft: true, staged: ['/gear.png', '/gear.glb'] },
+    })
+    expect(staged).toMatch(/staged in the drive's Draft, not live/)
+    expect(staged).toMatch(/Staged: \/gear\.png, \/gear\.glb\./)
+    expect(staged).not.toMatch(/are live/)
+    const none = linuxResultText({ output: '', result: { exitCode: 0, signal: null }, timeoutMs: 1000, mounted: { ...at, writable: true, draft: true, staged: [] } })
+    expect(none).toMatch(/It changed no files there\./)
+    const read = linuxResultText({ output: '', result: { exitCode: 0, signal: null }, timeoutMs: 1000, mounted: { ...at, writable: false, draft: true } })
+    expect(read).toMatch(/read-only\. It saw the drive's Draft/)
+  })
+
   it('says when it stopped, and when there was nothing', () => {
     expect(linuxResultText({ output: '', result: { exitCode: null, signal: null, timedOut: true }, timeoutMs: 5000 })).toBe(
       'Stopped after 5 s (the time limit).\nNo output.'

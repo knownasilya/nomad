@@ -2,6 +2,11 @@
 // answered with nomad.fs. `api` is the fs facade bound to the page that started the run, so the
 // machine can do in a drive exactly what that page can. A failure is thrown with an errno name
 // (`code`), which the machine's program sees.
+//
+// With `draft`, the mount is the drive's Draft (ADR-0012): reads see the Draft over the published
+// drive, and every change stages there, any kind of file, until the user publishes or discards it.
+// `onChange` hears each path a run changes, once, with its bytes before the first change (null: no
+// file), so the AI can tell the user what is waiting in the Draft and undo it.
 
 import { drivePath, MAX_FILE_BYTES } from './rules';
 
@@ -39,9 +44,22 @@ export function errnoOf(err: any): string {
   return 'EIO';
 }
 
-export function createDriveOps(api: DriveApi, key: string, { readOnly = false } = {}) {
+export interface DriveOpsOptions {
+  readOnly?: boolean;
+  draft?: boolean;
+  onChange?: (path: string, prior: Uint8Array | null) => void;
+}
+
+export function createDriveOps(
+  api: DriveApi,
+  key: string,
+  { readOnly = false, draft = false, onChange }: DriveOpsOptions = {}
+) {
   // An Autobase drive keeps no empty folders, so a mkdir is remembered here until a file lands in it.
   const madeDirs = new Set<string>();
+  // Reads of the published drive, or of the Draft over it; writes live (the drive decides), or staged.
+  const readOpts = { draft };
+  const writeOpts = draft ? { draft: true } : {};
   const url = (path: string) => {
     const p = drivePath(path);
     if (p == null) throw errno('ENOENT');
@@ -54,7 +72,7 @@ export function createDriveOps(api: DriveApi, key: string, { readOnly = false } 
     const p = drivePath(path);
     if (p == null) throw errno('ENOENT');
     if (p === '/') return { dir: true, size: 0, mtime: 0, ctime: 0 };
-    const st = await api.stat(url(p), { draft: false }).catch(() => null);
+    const st = await api.stat(url(p), readOpts).catch(() => null);
     if (!st) {
       if (madeDirs.has(p)) return { dir: true, size: 0, mtime: 0, ctime: 0 };
       throw errno('ENOENT');
@@ -68,6 +86,47 @@ export function createDriveOps(api: DriveApi, key: string, { readOnly = false } 
     };
   };
 
+  const readBytes = async (path: string): Promise<Uint8Array | null> => {
+    const data = await api.readFile(url(path), { encoding: 'binary', ...readOpts });
+    if (data == null) return null;
+    return typeof data === 'string' ? new Uint8Array(Buffer.from(data, 'utf8')) : new Uint8Array(data);
+  };
+  // The first change to each path reads what was there, before anything changes it; later changes
+  // wait for that read.
+  const firstTouch = new Map<string, Promise<void>>();
+  const touch = (path: string) => {
+    if (!onChange) return undefined;
+    const p = drivePath(path);
+    if (p == null) return undefined;
+    let pending = firstTouch.get(p);
+    if (!pending) {
+      pending = (async () => {
+        const st = await stat(p).catch(() => null);
+        const prior = st && !st.dir ? await readBytes(p).catch(() => null) : null;
+        onChange(p, prior);
+      })();
+      firstTouch.set(p, pending);
+    }
+    return pending;
+  };
+
+  // Move every file under folder `a` to the same place under `b`.
+  const moveTree = async (a: string, b: string): Promise<void> => {
+    const list = await api.readdir(url(a), { includeStats: true, ...readOpts }).catch(() => []);
+    for (const e of list) {
+      if (!e || typeof e.name !== 'string' || !e.name || e.name.includes('/')) continue;
+      const from = `${a}/${e.name}`;
+      const to = `${b}/${e.name}`;
+      if (isDir(e.stat)) {
+        await moveTree(from, to);
+        continue;
+      }
+      await touch(from);
+      await touch(to);
+      await api.rename(url(from), url(to), writeOpts);
+    }
+  };
+
   const ops: Record<string, (...args: any[]) => Promise<any>> = {
     stat,
     async readdir(path: string) {
@@ -77,7 +136,7 @@ export function createDriveOps(api: DriveApi, key: string, { readOnly = false } 
         const st = await stat(p);
         if (!st.dir) throw errno('ENOTDIR');
       }
-      const list = await api.readdir(url(p), { includeStats: true, draft: false }).catch(() => []);
+      const list = await api.readdir(url(p), { includeStats: true, ...readOpts }).catch(() => []);
       const out = new Map<string, boolean>();
       for (const e of list) {
         if (!e || typeof e.name !== 'string' || !e.name || e.name.includes('/')) continue;
@@ -94,19 +153,16 @@ export function createDriveOps(api: DriveApi, key: string, { readOnly = false } 
       const st = await stat(path);
       if (st.dir) throw errno('EISDIR');
       if (st.size > MAX_FILE_BYTES) throw errno('EFBIG');
-      const data = await api.readFile(url(path), {
-        encoding: 'binary',
-        draft: false,
-      });
+      const data = await readBytes(path);
       if (data == null) throw errno('ENOENT');
-      return typeof data === 'string'
-        ? new Uint8Array(Buffer.from(data, 'utf8'))
-        : new Uint8Array(data);
+      return data;
     },
     async write(path: string, data: Uint8Array) {
       mayWrite();
       if (data.length > MAX_FILE_BYTES) throw errno('EFBIG');
-      await api.writeFile(url(path), Buffer.from(data), { encoding: 'binary' });
+      const target = url(path);
+      await touch(path);
+      await api.writeFile(target, Buffer.from(data), { encoding: 'binary', ...writeOpts });
       // The folders above it exist now.
       const parts = drivePath(path)!.split('/');
       for (let i = 2; i < parts.length; i++) madeDirs.delete(parts.slice(0, i).join('/'));
@@ -134,7 +190,8 @@ export function createDriveOps(api: DriveApi, key: string, { readOnly = false } 
         return;
       }
       if (st.dir) throw errno('EISDIR');
-      await api.unlink(url(path));
+      await touch(path);
+      await api.unlink(url(path), writeOpts);
     },
     async rename(from: string, to: string) {
       mayWrite();
@@ -144,9 +201,19 @@ export function createDriveOps(api: DriveApi, key: string, { readOnly = false } 
       if (st.dir && madeDirs.has(a)) {
         madeDirs.delete(a);
         madeDirs.add(b);
-        if (!(await api.readdir(url(a), { draft: false }).catch(() => [])).length) return;
+        if (!(await api.readdir(url(a), readOpts).catch(() => [])).length) return;
       }
-      await api.rename(url(a), url(b));
+      if (st.dir) {
+        // A folder's files move one by one, so each is a change the Draft (and the undo) sees.
+        if (draft || onChange) {
+          await moveTree(a, b);
+          return;
+        }
+      } else {
+        await touch(a);
+        await touch(b);
+      }
+      await api.rename(url(a), url(b), writeOpts);
     },
   };
 

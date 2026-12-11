@@ -193,25 +193,41 @@ export function linuxResultText({
   output: string;
   result: LinuxRunResult;
   timeoutMs: number;
-  // The drive the run had: where, and whether it could change files there.
-  mounted?: { where: string; writable: boolean; url: string } | null;
+  // The drive the run had: where, whether it could change files there, whether it was the drive's
+  // Draft, and the files the run staged there.
+  mounted?: { where: string; writable: boolean; url: string; draft?: boolean; staged?: string[] } | null;
 }): string {
   const lines: string[] = [];
   if (result.timedOut) lines.push(`Stopped after ${Math.round(timeoutMs / 1000)} s (the time limit).`);
   else if (result.killed) lines.push('Stopped.');
   else if (result.signal != null) lines.push(`Ended by signal ${result.signal}.`);
   else lines.push(`Exit code ${result.exitCode ?? 'unknown'}.`);
-  if (mounted) {
-    lines.push(
-      mounted.writable
-        ? `Ran in ${mounted.where}, the drive ${mounted.url}. Changes there are live; each is in the drive's version history.`
-        : `Ran in ${mounted.where}, the drive ${mounted.url}, read-only.`
-    );
-  }
+  if (mounted) lines.push(mountedText(mounted));
   if (result.truncated) lines.push('The output passed 1 MB; the rest was dropped.');
   const out = String(output ?? '');
   lines.push(out.trim() ? `Output:\n${modelOutput(out)}` : 'No output.');
   return lines.join('\n');
+}
+
+const MAX_STAGED_LISTED = 30;
+
+function mountedText(m: { where: string; writable: boolean; url: string; draft?: boolean; staged?: string[] }): string {
+  if (!m.writable) {
+    return m.draft
+      ? `Ran in ${m.where}, the drive ${m.url}, read-only. It saw the drive's Draft: your staged files too.`
+      : `Ran in ${m.where}, the drive ${m.url}, read-only.`;
+  }
+  if (!m.draft) {
+    return `Ran in ${m.where}, the drive ${m.url}. Changes there are live; each is in the drive's version history.`;
+  }
+  const staged = m.staged || [];
+  const head =
+    `Ran in ${m.where}, the drive ${m.url}. Its changes, any kind of file, are staged in the drive's Draft, not live: ` +
+    'the user previews the Draft, then publishes or discards it.';
+  if (!staged.length) return `${head} It changed no files there.`;
+  const shown = staged.slice(0, MAX_STAGED_LISTED);
+  const more = staged.length > shown.length ? ` and ${staged.length - shown.length} more` : '';
+  return `${head} Staged: ${shown.join(', ')}${more}. Link each as ${m.url.replace(/\/+$/, '')}<path>.`;
 }
 
 /** What a turn that may run Linux commands is told, by whether the machine reaches the internet. */
@@ -219,7 +235,9 @@ export function linuxPromptText(net: boolean): string {
   return (
     'The user turned on the experimental Linux machine: runLinux runs a shell line in a small Alpine ' +
     'Linux (arm64, busybox tools) on this computer. It sees no drive unless you pass `drive`, which ' +
-    'becomes its working folder (read-only unless `write: true`). The user approves each command, so put ' +
+    'becomes its working folder (read-only unless `write: true`). A drive whose changes stage in its Draft stays ' +
+    'staged: with `write: true` what the command writes there, pictures and other binary files too, waits in the ' +
+    'Draft for the user to publish. The user approves each command, so put ' +
     'the work in one line with && or a script. It keeps what you install between runs, and it is slow at ' +
     'heavy computing. ' +
     (net
