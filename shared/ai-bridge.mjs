@@ -22,14 +22,18 @@
 //   Provider → CHUNK { id, text } | TOOL { id, event } | REASONING { id, text }
 //                                             (an older Client drops REASONING, like any frame it
 //                                             doesn't know; an older Provider never sends it)
-//   Provider → PROMPT { id, permission, request?, similar? } ↔ Client → PROMPT_RESULT { id, allow }
+//   Provider → PROMPT { id, permission, request?, similar?, wider? } ↔ Client → PROMPT_RESULT { id, allow }
 //                                             (reverse consent; `request` is the URL, method and
 //                                             body an aiSendData prompt names, egress.mjs
 //                                             requestPreview, or the Linux command an aiLinuxRun
 //                                             prompt shows, kind 'linux', for a Client whose
 //                                             REQUEST said linuxPrompt; `similar` labels a box that makes
 //                                             the yes last longer, and a yes with it ticked is
-//                                             allow: 'similar'. See promptAnswer.)
+//                                             allow: 'similar'. `wider` labels a second, wider choice
+//                                             beside it (all Linux commands, where `similar` is the
+//                                             commands like this one): a yes with it is
+//                                             allow: 'wider'. An older Client shows only `similar`.
+//                                             See promptAnswer.)
 //   Provider → DONE { id } | ERROR { id, message }   (terminal for that id)
 //   Client → CANCEL { id }                      (abort an in-flight turn)
 //   Client → STEER { id, steerId, text }        (a message the user sent while the turn runs; the
@@ -78,9 +82,10 @@ export function steerFrame(id, m) {
 }
 
 // A PROMPT_RESULT's `allow` as the Provider takes it: 'similar' (the user ticked the prompt's
-// longer-yes box) only when the PROMPT offered one (`offered`), else true or false. An older
-// Client sends a plain boolean.
-export function promptAnswer(allow, offered) {
+// longer-yes box) only when the PROMPT offered one (`offered`), 'wider' (its wider choice) only when
+// it offered that too (`widerOffered`), else true or false. An older Client sends a plain boolean.
+export function promptAnswer(allow, offered, widerOffered = false) {
+  if (allow === 'wider') return offered && widerOffered ? 'wider' : true;
   if (allow === 'similar') return offered ? 'similar' : true;
   return allow === true;
 }

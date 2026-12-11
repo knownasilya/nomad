@@ -298,7 +298,7 @@ export default function Browser () {
   // Consent for a relayed AI permission (ADR-0013 §6): the turn runs on the desktop Provider, but
   // the human is here, so the prompt is a sheet on the phone (AiPromptSheet). Prompts from a page's
   // turn and the AI panel's can overlap, so they wait in line and show one at a time. `similar` is
-  // the Provider's longer-yes box. The first answer to a prompt wins.
+  // the Provider's longer-yes box, and `wider` a wider choice beside it. The first answer to a prompt wins.
   const [aiPrompt, setAiPrompt] = useState<AiPrompt | null>(null)
   const aiPromptQueue = useRef<{ prompt: AiPrompt; resolve: (a: AiPromptAnswer) => void }[]>([])
   const answerAiPrompt = useCallback((answer: AiPromptAnswer) => {
@@ -306,9 +306,9 @@ export default function Browser () {
     done?.resolve(answer)
     setAiPrompt(aiPromptQueue.current[0]?.prompt ?? null)
   }, [])
-  const confirmAiPermission = useCallback((permission: string, request?: AiPromptRequest | null, similar?: string | null): Promise<AiPromptAnswer> => {
+  const confirmAiPermission = useCallback((permission: string, request?: AiPromptRequest | null, similar?: string | null, wider?: string | null): Promise<AiPromptAnswer> => {
     const drive = permission.startsWith('modifyDrive:') ? describeDrive(permission) : null
-    const prompt: AiPrompt = { ...aiPromptText(permission, drive, request), similar: similar || null }
+    const prompt: AiPrompt = { ...aiPromptText(permission, drive, request), similar: similar || null, wider: (similar && wider) || null }
     return new Promise((resolve) => {
       aiPromptQueue.current.push({ prompt, resolve })
       if (aiPromptQueue.current.length === 1) setAiPrompt(prompt)

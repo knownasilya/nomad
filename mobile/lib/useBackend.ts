@@ -398,9 +398,10 @@ export interface AiPromptRequest {
   secretDetails?: { name: string; hosts: string[]; sentAs: string }[]
 }
 
-// A relayed prompt's answer: 'similar' is a yes with the prompt's longer-yes box ticked.
-export type AiPromptAnswer = boolean | 'similar'
-export type AiPromptHandler = (permission: string, request?: AiPromptRequest | null, similar?: string | null) => AiPromptAnswer | Promise<AiPromptAnswer>
+// A relayed prompt's answer: 'similar' is a yes with the prompt's longer-yes box ticked, 'wider' a
+// yes with its wider choice picked.
+export type AiPromptAnswer = boolean | 'similar' | 'wider'
+export type AiPromptHandler = (permission: string, request?: AiPromptRequest | null, similar?: string | null, wider?: string | null) => AiPromptAnswer | Promise<AiPromptAnswer>
 
 export interface AiChatHandlers {
   onChunk?: (text: string) => void
@@ -408,7 +409,8 @@ export interface AiChatHandlers {
   onReasoning?: (text: string) => void // the model's reasoning, streamed (desktop Providers since this release)
   // Relayed consent. `request` is the request an aiSendData prompt names (its URL, method, body).
   // `similar` labels a box that makes the yes last longer (the 3-month send grant, a yes kept for
-  // the site): answer 'similar' when the user ticked it.
+  // the site): answer 'similar' when the user ticked it. `wider` labels a second, wider choice
+  // beside it (all Linux commands, where `similar` is commands like this one): answer 'wider'.
   onPrompt?: AiPromptHandler
   // The Provider's loop read these messages the user sent mid-turn (handle.steer).
   onSteer?: (event: { ids: string[]; texts: string[] }) => void
@@ -677,9 +679,11 @@ export function useBackend (handlers: BackendHandlers): Backend {
       else if (msg.kind === 'steer') h.onSteer?.({ ids: msg.ids || [], texts: msg.texts || [] })
       else if (msg.kind === 'prompt') {
         const similar = typeof msg.similar === 'string' && msg.similar ? msg.similar : null
-        Promise.resolve(h.onPrompt ? h.onPrompt(msg.permission, msg.request || null, similar) : false).then((allow) => {
+        const wider = similar && typeof msg.wider === 'string' && msg.wider ? msg.wider : null
+        Promise.resolve(h.onPrompt ? h.onPrompt(msg.permission, msg.request || null, similar, wider) : false).then((allow) => {
           const r = rpc.request(RPC_AI_PROMPT_RESULT)
-          r.send(b4a.from(JSON.stringify({ reqId, allow: allow === 'similar' && similar ? 'similar' : allow === true })))
+          const answer = allow === 'similar' && similar ? 'similar' : allow === 'wider' && wider ? 'wider' : allow === true
+          r.send(b4a.from(JSON.stringify({ reqId, allow: answer })))
         }, () => {
           const r = rpc.request(RPC_AI_PROMPT_RESULT)
           r.send(b4a.from(JSON.stringify({ reqId, allow: false })))

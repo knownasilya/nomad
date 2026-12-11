@@ -8,7 +8,8 @@ import * as hist from '../../app/userland/webterm/js/lib/history.js'
 import { diffLines, hunks, stats, unified } from '../../app/userland/webterm/js/lib/diff.js'
 import * as fmt from '../../app/userland/webterm/js/lib/format.js'
 import { friendlyError, cleanMessage } from '../../app/userland/webterm/js/lib/errors.js'
-import { classifyAiLine } from '../../app/userland/webterm/js/lib/ai-run.js'
+import { aiLineAllowed, aiLineKeys, classifyAiLine } from '../../app/userland/webterm/js/lib/ai-run.js'
+import { commandPrefixes } from '../../app/lib/command-prefix.ts'
 import { parser } from '../../app/userland/webterm/js/lib/parser.js'
 
 const at = (value, start, end = start) => ({ value, start, end })
@@ -235,6 +236,29 @@ describe('commands the AI runs', () => {
     expect(classifyAiLine('nope', opts)).toEqual({ kind: 'refuse', reason: 'Command not found: nope' })
     expect(kind('ls\nrm -r /')).toBe('refuse')
     expect(kind('  ')).toBe('refuse')
+  })
+})
+
+describe('allowing commands like this one for the AI chat', () => {
+  const keys = (l) => aiLineKeys(l, { shellPrefixes: commandPrefixes })
+
+  it('keeps each changing command, a write with >, and a linux line\'s prefixes', () => {
+    expect(keys('rm a.txt')).toEqual(['rm'])
+    expect(keys('mkdir x && mv a x/')).toEqual(['mkdir', 'mv'])
+    expect(keys('cat a > b')).toEqual(['>'])
+    expect(keys('linux git status && npm test')).toEqual(['linux git status', 'linux npm test'])
+    expect(keys('linux echo $(id)')).toBe(null)
+    expect(keys('ls')).toBe(null)
+  })
+
+  it('runs a line without asking only when every key was allowed', () => {
+    const allowed = new Set(['rm', 'linux git status'])
+    expect(aiLineAllowed(keys('rm b.txt'), allowed)).toBe(true)
+    expect(aiLineAllowed(keys('linux git status -s'), allowed)).toBe(true)
+    expect(aiLineAllowed(keys('rm a && mv b c'), allowed)).toBe(false)
+    expect(aiLineAllowed(keys('linux git push'), allowed)).toBe(false)
+    expect(aiLineAllowed(null, allowed)).toBe(false)
+    expect(aiLineAllowed(['rm'], null)).toBe(false)
   })
 })
 

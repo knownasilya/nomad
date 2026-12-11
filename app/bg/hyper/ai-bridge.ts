@@ -407,7 +407,7 @@ async function onRequest(peer, f) {
   const controller = new AbortController();
   // Messages the Client's user sends while this turn runs (STEER frames).
   const steering = createSteering();
-  const entry = { controller, promptResolve: null, promptSimilar: false, steering };
+  const entry = { controller, promptResolve: null, promptSimilar: false, promptWider: false, steering };
   peer.serveReqs.set(id, entry);
 
   // Reverse consent (§6): the modifyDrive prompt is shown on the CLIENT (where the human is), so
@@ -417,10 +417,12 @@ async function onRequest(peer, f) {
   // `similar` is the label of the box that makes a yes last longer, as desktop's prompt shows it
   // (the 3-month send grant, a yes kept for the site): a Client that ticks it answers 'similar'.
   // An older Client never does, and only a prompt that offered the box can get 'similar' back.
+  // `wider` labels a second choice beside it (all Linux commands), answered 'wider'.
   const requestPermission = (permission, _sender, opts) =>
     new Promise((resolve) => {
       entry.promptResolve = resolve;
       entry.promptSimilar = typeof opts?.similar === 'string' && !!opts.similar;
+      entry.promptWider = entry.promptSimilar && typeof opts?.wider === 'string' && !!opts.wider;
       const request = opts?.request && typeof opts.request === 'object' ? opts.request : null;
       sendFrame(peer, {
         t: FRAME.PROMPT,
@@ -428,6 +430,7 @@ async function onRequest(peer, f) {
         permission,
         ...(request ? { request } : {}),
         ...(entry.promptSimilar ? { similar: opts.similar } : {}),
+        ...(entry.promptWider ? { wider: opts.wider } : {}),
       });
     });
 
@@ -484,7 +487,7 @@ function onPromptResult(peer, f) {
   if (entry?.promptResolve) {
     const resolve = entry.promptResolve;
     entry.promptResolve = null;
-    resolve(promptAnswer(f.allow, entry.promptSimilar));
+    resolve(promptAnswer(f.allow, entry.promptSimilar, entry.promptWider));
   }
 }
 

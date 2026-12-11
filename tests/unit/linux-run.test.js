@@ -8,6 +8,9 @@ import {
   MODEL_OUTPUT_MAX,
   cleanFolder,
   createChatGrants,
+  linuxGrantOf,
+  linuxGrantScope,
+  similarCommandsLabel,
   createOutputBuffer,
   linuxPromptOpts,
   linuxPromptText,
@@ -120,6 +123,7 @@ describe('when a command asks', () => {
 
   it('always asks when the machine has internet and the chat read private data', () => {
     expect(runsWithoutAsking({ chatAllowed: true, net: true, holdsPrivate: true })).toBe(false)
+    expect(runsWithoutAsking({ commandsAllowed: true, net: true, holdsPrivate: true })).toBe(false)
     expect(offersChatGrant({ chat: 'w1:c1', net: true, holdsPrivate: true })).toBe(false)
   })
 
@@ -140,6 +144,35 @@ describe('when a command asks', () => {
     grants.allow(null)
     expect(grants.has(null)).toBe(false)
   })
+
+  it('runs commands like ones the user allowed, in the same drive access', () => {
+    expect(runsWithoutAsking({ commandsAllowed: true })).toBe(true)
+    const grants = createChatGrants()
+    const here = linuxGrantScope({ drive: 'hyper://a/', write: false })
+    grants.allowCommands('c1', here, ['git status', 'npm test'])
+    expect(grants.covers('c1', here, ['git status'])).toBe(true)
+    expect(grants.covers('c1', here, ['npm test', 'git status'])).toBe(true)
+    expect(grants.covers('c1', here, ['git push'])).toBe(false)
+    expect(grants.covers('c1', here, ['git status', 'rm'])).toBe(false)
+    expect(grants.covers('c1', here, null)).toBe(false)
+    // Not with write access, another drive, none, or another chat.
+    expect(grants.covers('c1', linuxGrantScope({ drive: 'hyper://a/', write: true }), ['git status'])).toBe(false)
+    expect(grants.covers('c1', linuxGrantScope({ drive: 'hyper://b/' }), ['git status'])).toBe(false)
+    expect(grants.covers('c1', linuxGrantScope({}), ['git status'])).toBe(false)
+    expect(grants.covers('c2', here, ['git status'])).toBe(false)
+    // Allowing commands is not allowing all of them.
+    expect(grants.has('c1')).toBe(false)
+  })
+
+  it('reads the prompt’s answer as what to keep', () => {
+    expect(linuxGrantOf(true, ['ls'])).toBe(null)
+    expect(linuxGrantOf(false, ['ls'])).toBe(null)
+    expect(linuxGrantOf('similar', ['ls'])).toBe('commands')
+    expect(linuxGrantOf('wider', ['ls'])).toBe('all')
+    // A line with no prefixes offered only all, as `similar`.
+    expect(linuxGrantOf('similar', null)).toBe('all')
+    expect(linuxGrantOf('wider', null)).toBe(null)
+  })
 })
 
 describe('the prompt', () => {
@@ -157,7 +190,12 @@ describe('the prompt', () => {
   it('shows the line, the drive and whether it can change files', () => {
     const opts = linuxPromptOpts({ command: 'rm -rf build', drive: 'My blog', write: true, chat: 'w1:c1' })
     const shown = { command: 'rm -rf build', commandLength: 12, drive: 'My blog', write: true, net: false, privateData: false }
-    expect(opts).toEqual({ ...shown, request: { kind: 'linux', ...shown }, similar: CHAT_GRANT_LABEL })
+    expect(opts).toEqual({
+      ...shown,
+      request: { kind: 'linux', ...shown },
+      similar: 'Allow commands that start with `rm` in My blog for the rest of this chat',
+      wider: CHAT_GRANT_LABEL,
+    })
     expect(text('aiLinuxRun', opts)).toBe(
       'Run this in your Linux machine, in My blog, where it can change files: rm -rf build'
     )
@@ -168,8 +206,23 @@ describe('the prompt', () => {
     const opts = linuxPromptOpts({ command: 'curl x', net: true, holdsPrivate: true, chat: 'w1:c1' })
     expect(opts.privateData).toBe(true)
     expect(opts.similar).toBeUndefined()
+    expect(opts.wider).toBeUndefined()
     expect(text('aiLinuxRun', opts)).toMatch(/could send some of it anywhere/)
     expect(text('aiLinuxRun', linuxPromptOpts({ command: 'ls', net: true }))).toMatch(/can reach the internet\.$/)
+  })
+
+  it('offers commands like this one, then all of them', () => {
+    expect(linuxPromptOpts({ command: 'git status && npm test', chat: 'c' })).toMatchObject({
+      similar: 'Allow commands that start with `git status` or `npm test` for the rest of this chat',
+      wider: 'Allow all Linux commands for the rest of this chat',
+    })
+    expect(similarCommandsLabel(['a', 'b', 'c'])).toBe('Allow commands that start with `a`, `b` or `c` for the rest of this chat')
+    // A line that can't be matched offers only all, as the one box an older phone shows.
+    const opts = linuxPromptOpts({ command: 'echo $(id) > out.txt', chat: 'c' })
+    expect(opts.similar).toBe(CHAT_GRANT_LABEL)
+    expect(opts.wider).toBeUndefined()
+    // Nothing outside a chat.
+    expect(linuxPromptOpts({ command: 'ls' }).similar).toBeUndefined()
   })
 
   it('shows a long command cut', () => {

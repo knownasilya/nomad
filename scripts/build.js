@@ -77,6 +77,13 @@ function bundleApplication() {
       format: 'iife',
       minify: true,
     }),
+    // The drive terminal is unbundled; its AI's "Allow … for this chat" matches `linux` lines with the
+    // same rules as runLinux (app/lib/command-prefix.ts), which it imports as this module.
+    bundle(p(appDir, 'lib/command-prefix.ts'), p(userlandDir, 'webterm/js/lib/command-prefix.build.js'), {
+      browserify: true,
+      format: 'es',
+      exports: true,
+    }),
     bundle(p(userlandDir, 'site-info/js/main.js'), p(userlandDir, 'site-info/js/main.build.js'), {
       browserify: true,
     }),

@@ -382,7 +382,7 @@ mounted at `/drives/<key8>` for that run, through the asking page's own fs acces
 `linux` only after the user's yes (it is in `CHANGE` in `lib/ai-run.js`). The user's own AI elsewhere
 (the sidebar and the Space Chat's @Assistant, the loopback MCP, and the phone's AI panel on the
 computer's machine) has `runLinux` (ADR-0050 amendment 1; `app/bg/ai/linux-run.ts`, `linuxTurn` says
-which turns): every command asks `aiLinuxRun` with the line shown, a chat-long yes never holds once
+which turns): every command asks `aiLinuxRun` with the line shown, offering to allow commands that start the same way (`app/lib/command-prefix.ts`, ADR-0050 amendment 2) or all of them for the chat, a chat-long yes never holds once
 the chat read private data while the machine has internet, a drive is mounted only when named and
 read-only unless `write`, and Draft-staged drives stay read-only. The phone shows the prompt from the
 PROMPT frame's `request` (kind `linux`, `mobile/lib/aiPrompts.ts`) and says so with `linuxPrompt`.

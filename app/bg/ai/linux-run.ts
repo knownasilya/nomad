@@ -3,9 +3,13 @@
 // Sidebar, the Space Chat's @Assistant and the loopback MCP); tests/unit/linux-run.test.js.
 //
 // Every command asks the user first (`aiLinuxRun`, the line shown). In a sidebar chat the prompt
-// offers to allow Linux commands for the rest of that chat, except when the machine can reach the
-// internet and the chat has read the user's private data: the machine's connections aren't asked
-// per host (ADR-0037), so then every command asks, and the prompt says why.
+// offers to allow, for the rest of that chat, commands like this one (the same programs and
+// subcommands, with the same drive access: app/lib/command-prefix.ts) or every Linux command, except
+// when the machine can reach the internet and the chat has read the user's private data: the
+// machine's connections aren't asked per host (ADR-0037), so then every command asks, and the prompt
+// says why.
+
+import { commandPrefixes, prefixesAllowed, prefixList } from '../../lib/command-prefix';
 
 export const LINUX_RUN_PERM = 'aiLinuxRun';
 export const DEFAULT_TIMEOUT_S = 120;
@@ -15,7 +19,21 @@ export const MODEL_OUTPUT_MAX = 20_000;
 const OUTPUT_HEAD = 4_000;
 // How much of the command the prompt shows.
 export const PROMPT_COMMAND_MAX = 2_000;
-export const CHAT_GRANT_LABEL = 'Allow Linux commands for the rest of this chat';
+export const CHAT_GRANT_LABEL = 'Allow all Linux commands for the rest of this chat';
+
+/** "Allow commands that start with `git status` (in Drive) for the rest of this chat". */
+export function similarCommandsLabel(prefixes: string[], drive = ''): string {
+  return `Allow commands that start with ${prefixList(prefixes)}${drive ? ` in ${drive}` : ''} for the rest of this chat`;
+}
+
+/** What a yes for commands like this one is kept under: the drive and whether it could write there. */
+export function linuxGrantScope({ drive = '', write = false }: { drive?: string | null; write?: boolean }): string {
+  if (!drive) return 'none';
+  return `${write ? 'write' : 'read'}:${drive}`;
+}
+
+/** The prefixes a command is matched on (app/lib/command-prefix.ts); null: it always asks. */
+export const linuxCommandPrefixes = commandPrefixes;
 
 /**
  * Whether a turn may run Linux commands, when the machine is on: the user's own AI, as the AI
@@ -87,8 +105,10 @@ export function mountUrl(base: string, folder: string): string {
 }
 
 interface GrantState {
-  // The user allowed Linux commands for the rest of this chat.
+  // The user allowed every Linux command for the rest of this chat.
   chatAllowed?: boolean;
+  // The user allowed commands like this one (the same prefixes and drive access) for the chat.
+  commandsAllowed?: boolean;
   // The machine can reach the internet (`linux_machine_net`).
   net?: boolean;
   // The chat has read the user's private data (egress.mjs).
@@ -96,8 +116,8 @@ interface GrantState {
 }
 
 /** Whether a command runs without asking. */
-export function runsWithoutAsking({ chatAllowed, net, holdsPrivate }: GrantState): boolean {
-  return !!chatAllowed && !(net && holdsPrivate);
+export function runsWithoutAsking({ chatAllowed, commandsAllowed, net, holdsPrivate }: GrantState): boolean {
+  return (!!chatAllowed || !!commandsAllowed) && !(net && holdsPrivate);
 }
 
 /** Whether the prompt offers to allow Linux commands for the rest of the chat. */
@@ -113,6 +133,7 @@ export function linuxPromptOpts({
   net = false,
   holdsPrivate = false,
   chat = null,
+  prefixes = commandPrefixes(command),
 }: {
   command: string;
   drive?: string;
@@ -120,6 +141,8 @@ export function linuxPromptOpts({
   net?: boolean;
   holdsPrivate?: boolean;
   chat?: string | null;
+  // The command's prefixes (commandPrefixes): offered as "commands like this". Null: only all.
+  prefixes?: string[] | null;
 }) {
   const text = String(command);
   const shown = {
@@ -135,8 +158,27 @@ export function linuxPromptOpts({
     // The phone's prompt gets the same over the AI Bridge, as the PROMPT frame's `request`
     // (mobile/lib/aiPrompts.ts).
     request: { kind: 'linux', ...shown },
-    ...(offersChatGrant({ chat, net, holdsPrivate }) ? { similar: CHAT_GRANT_LABEL } : {}),
+    ...grantChoices({ offered: offersChatGrant({ chat, net, holdsPrivate }), prefixes, drive: shown.drive }),
   };
+}
+
+// The prompt's longer yeses. `similar` is the first (a box, or the middle of three choices), and
+// `wider` the second: a Client that knows only `similar` (an older phone) offers just that one.
+// Commands like this one come first, as the narrower; a line with no prefixes offers only all.
+function grantChoices({ offered, prefixes, drive }: { offered: boolean; prefixes: string[] | null; drive: string }) {
+  if (!offered) return {};
+  if (!prefixes?.length) return { similar: CHAT_GRANT_LABEL };
+  return { similar: similarCommandsLabel(prefixes, drive), wider: CHAT_GRANT_LABEL };
+}
+
+/**
+ * What a yes to the prompt keeps for the chat: 'commands' (commands like this one), 'all', or
+ * nothing. `prefixes` are the ones the prompt was made with: with none, its `similar` was all.
+ */
+export function linuxGrantOf(answer: unknown, prefixes: string[] | null): 'commands' | 'all' | null {
+  if (answer === 'wider') return prefixes?.length ? 'all' : null;
+  if (answer === 'similar') return prefixes?.length ? 'commands' : 'all';
+  return null;
 }
 
 /** One run's output for the model: the start and the end, the middle cut. */
@@ -239,18 +281,41 @@ export const LINUX_OFF_PROMPT =
   'can turn it on in Nomad on their computer, in Settings → Experimental → Linux machine, and then you ' +
   'can run commands after their yes. Don’t offer it for things your other tools already do.';
 
-/** Chats where the user allowed Linux commands, in memory, the newest `max`. */
+/**
+ * Chats where the user allowed Linux commands, in memory, the newest `max`: every command
+ * (`allow`), or commands that start with prefixes they allowed, kept per scope (linuxGrantScope).
+ */
 export function createChatGrants(max = 50) {
-  const chats = new Set<string>();
+  const chats = new Map<string, { all: boolean; commands: Map<string, Set<string>> }>();
+  const entry = (chat: string) => {
+    const e = chats.get(chat) || { all: false, commands: new Map() };
+    chats.delete(chat);
+    chats.set(chat, e);
+    while (chats.size > max) chats.delete(chats.keys().next().value as string);
+    return e;
+  };
   return {
+    /** Whether every command in the chat runs without asking. */
     has(chat: string | null | undefined): boolean {
-      return !!chat && chats.has(chat);
+      return !!chat && !!chats.get(chat)?.all;
     },
     allow(chat: string | null | undefined) {
       if (!chat) return;
-      chats.delete(chat);
-      chats.add(chat);
-      while (chats.size > max) chats.delete(chats.values().next().value as string);
+      entry(chat).all = true;
+    },
+    /** Keep commands that start with these prefixes, in this scope, for the chat. */
+    allowCommands(chat: string | null | undefined, scope: string, prefixes: string[] | null) {
+      if (!chat || !prefixes?.length) return;
+      const e = entry(chat);
+      const set = e.commands.get(scope) || new Set<string>();
+      for (const p of prefixes) set.add(p);
+      e.commands.set(scope, set);
+    },
+    /** Whether every command of a line starts with a prefix the chat allowed in this scope. */
+    covers(chat: string | null | undefined, scope: string, prefixes: string[] | null): boolean {
+      if (!chat) return false;
+      const set = chats.get(chat)?.commands.get(scope);
+      return !!set && prefixesAllowed(prefixes, set);
     },
   };
 }

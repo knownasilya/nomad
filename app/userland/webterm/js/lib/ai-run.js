@@ -72,3 +72,44 @@ export function classifyAiLine(input, { expand = (s) => s, known = () => true } 
   }
   return { kind: change ? 'change' : 'look' };
 }
+
+// What a line that changes the drive is kept under when the user allows "commands like this" for the
+// AI chat: each changing command's name (`rm`, `mv`), `>` for one that writes its output to a file,
+// and for `linux` the prefixes of the shell line (`linux git status`, app/lib/command-prefix.ts,
+// passed in as `shellPrefixes` because this page loads it as a bundle). Null when the line can't be
+// kept that way, so it always asks.
+export function aiLineKeys(input, { expand = (s) => s, shellPrefixes = () => null } = {}) {
+  let parts;
+  try {
+    parts = splitCommands(String(input || '').trim());
+  } catch {
+    return null;
+  }
+  const keys = [];
+  const add = (k) => {
+    if (!keys.includes(k)) keys.push(k);
+  };
+  for (const part of parts) {
+    let one;
+    let redirect;
+    try {
+      ({ line: one, redirect } = splitRedirect(part.line));
+    } catch {
+      return null;
+    }
+    const expanded = expand(one.trim());
+    const name = expanded.split(/\s+/)[0];
+    if (name === 'linux') {
+      const prefixes = shellPrefixes(expanded.slice(name.length).trim());
+      if (!prefixes || !prefixes.length) return null;
+      for (const p of prefixes) add(`linux ${p}`);
+    } else if (CHANGE.has(name)) add(name);
+    if (redirect) add('>');
+  }
+  return keys.length ? keys : null;
+}
+
+// Whether every key of a line is one the user allowed for the chat.
+export function aiLineAllowed(keys, allowed) {
+  return !!keys && keys.length > 0 && !!allowed && keys.every((k) => allowed.has(k));
+}
