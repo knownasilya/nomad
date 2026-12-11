@@ -98,7 +98,27 @@ Jobs still don't get it: nobody is there to say yes.
   is off (`LINUX_OFF_PROMPT`), so it points the user to Settings → Experimental on the computer
   rather than saying it has no terminal. Ilya hadn't turned it on and the phone's AI just said no.
 
-## Amendment 2 (2026-12-11): allow commands like this one
+## Amendment 2 (2026-12-11): a command writes into the Draft
+
+On the phone, the AI made a model in the machine and could bring only its text files into the
+drive: the drive staged in a Draft, `write: true` was refused there, and writeDriveFile took text
+only, so it sent the PNG and GLB to Assets. Ilya asked for binary files in the Draft.
+
+- A drive whose writes stage in a Draft (Draft Mode, every phone turn) now mounts **as its Draft**
+  (`draft` in `drive-fs.ts` `createDriveOps`): reads see the Draft over the published drive, and
+  with `write: true` every change stages there, any kind of file. A folder rename moves file by
+  file. The run hears each changed path once with its bytes before (`onChange`); `ai.ts` sends a
+  `write` event per file (`draft: true`), so the phone's Draft banner and the sidebar's undo have
+  them, and drops from the Draft a path with no file in the Draft or the published drive (a
+  temporary file made and removed). A Draft mount never shares the machine's mount with a live one.
+- writeDriveFile takes `base64` instead of `content` for a binary file
+  (`app/bg/ai/drive-write.ts`). A `write` event's `priorContent` is `{ base64 }` for a binary file,
+  or `{ size }` alone past 1 MB, which the sidebar's Revert skips.
+- A staged file is kept inline in the Vault at about 1.78 times its size, and a Vault block over
+  16 MB can't replicate, so `stagePut` (desktop and phone) refuses a file over 8 MB
+  (`shared/draft-rules.mjs`). Moving big files into a Draft blob core is the TODO in `drafts.js`.
+
+## Amendment 3 (2026-12-11): allow commands like this one
 
 Ilya asked for the AI's command prompts to "accept for current prompt and others that are similar",
 so a chat that runs `git status`, then `git status -s`, then `npm test` doesn't ask each time. The
@@ -111,7 +131,7 @@ that start with** this line's prefixes, or all Linux commands (the old box).
   `docker compose up`, `gh pr list`), the script an interpreter runs (`python3 gen.py`,
   `python3 -m pytest`) or the package a launcher runs (`npx prettier`). A later line runs without
   asking only when every one of its commands has a prefix the user allowed, in the same drive with the
-  same access (`linuxGrantScope`: none, read or write, per drive URL).
+  same access (`linuxGrantScope`: none, read, write, or writes staged in its Draft, per drive URL).
 - **Lines that never match**, so they always ask and offer only "all": anything that runs another
   command from inside (`$(…)`, backticks, `<(…)`, subshells, `xargs`, `env`, `timeout`, `sudo -u`,
   `sh -c`/`python3 -c`, `find -exec`/`-delete`), output written to a file with `>` (`/dev/null` and
@@ -127,4 +147,3 @@ that start with** this line's prefixes, or all Linux commands (the old box).
   `rm` for this chat** (key `a`) runs it and keeps the line's keys for that AI chat (`aiLineKeys` in
   `webterm/js/lib/ai-run.js`: each changing command's name, `>` for a write, and `linux` plus the
   shell prefixes, from `command-prefix.ts` bundled as `webterm/js/lib/command-prefix.build.js`).
-

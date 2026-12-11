@@ -2568,10 +2568,18 @@ class ShellWindowAiSidebar extends LitElement {
       if (!base) continue;
       try {
         const fileUrl = base + f.path;
-        if (f.priorContent === null) {
+        const prior = f.priorContent;
+        if (prior === null) {
           await bg.fs.unlink(fileUrl);
+        } else if (typeof prior === 'string') {
+          await bg.fs.writeFile(fileUrl, prior);
+        } else if (prior && typeof prior.base64 === 'string') {
+          // A binary file (bg/ai/drive-write.ts priorContent).
+          await bg.fs.writeFile(fileUrl, prior.base64, { encoding: 'base64' });
         } else {
-          await bg.fs.writeFile(fileUrl, f.priorContent);
+          // A binary file too big to keep in the chat: the drive's version history has it.
+          console.warn('[ai-sidebar] revert skipped a large binary file', f.path);
+          continue;
         }
         // Mirrors the 'write' tool-event tap in a live turn — lets editor/explorer reload the
         // affected buffer/listing after a revert, same as after the original write.

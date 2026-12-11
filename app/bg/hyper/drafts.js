@@ -22,6 +22,7 @@ import { EventEmitter } from 'events';
 import b4a from 'b4a';
 import * as autobases from './autobases';
 import * as vault from './vault';
+import { stagedSizeError } from '../../../shared/draft-rules.mjs';
 
 const DRAFTS_ROOT = '/.drafts';
 
@@ -80,13 +81,15 @@ export const endDraft = (baseKey) => setMode(baseKey, false);
 // --- Staging ----------------------------------------------------------------
 
 // Stage a write. `bytes` is a Buffer/Uint8Array of the NEW content.
-// TODO(blobs): large binaries currently go inline (base64) into the Vault view — fine for text /
-// blog posts, but it bloats the oplog for media. Route bytes over a cap into a dedicated, PURGEABLE
-// `draft-blobs` Hyperblobs core in the Vault namespace (ADR-0012 consequence) and store a pointer
-// in the entry instead of contentB64.
+// Any kind of file: text, pictures, models. Its bytes go inline (base64) into the Vault view, so a
+// file over MAX_STAGED_BYTES is refused (shared/draft-rules.mjs: a bigger Vault block can't sync).
+// TODO(blobs): route bigger files into a dedicated, PURGEABLE `draft-blobs` Hyperblobs core in the
+// Vault namespace (ADR-0012 consequence) and store a pointer in the entry instead of contentB64.
 export async function stagePut(baseKey, path, bytes, { executable = false } = {}) {
-  const v = await vaultSess();
   const buf = b4a.isBuffer(bytes) ? bytes : b4a.from(bytes);
+  const tooBig = stagedSizeError(buf.length);
+  if (tooBig) throw new Error(tooBig);
+  const v = await vaultSess();
   await autobases.putInline(v, filePath(baseKey, path), {
     op: 'put',
     contentB64: b4a.toString(buf, 'base64'),
@@ -311,6 +314,22 @@ export async function dirOverlay(baseKey, dirPath) {
     put.set(name, { stat: _stat(FILE_MODE, size, (e && e.stagedAt) || 0) });
   }
   return { removed, put };
+}
+
+// A draft-aware stat for `path`: the staged file's stat, 'deleted' when the Draft deletes it, a
+// folder's stat when only staged files are under it (`baseFound` false: the published drive has
+// nothing there), or null to use the published stat.
+export async function statMerged(baseKey, path, { baseFound = true } = {}) {
+  const entry = await stagedEntry(baseKey, path);
+  if (entry) {
+    if (entry.op === 'del') return 'deleted';
+    const size = entry.contentB64 ? b4a.from(entry.contentB64, 'base64').length : 0;
+    return _stat(FILE_MODE, size, entry.stagedAt || 0);
+  }
+  if (baseFound) return null;
+  const prefix = path.endsWith('/') ? path : `${path}/`;
+  const under = (await listDraft(baseKey)).some((r) => r.op !== 'del' && r.path.startsWith(prefix));
+  return under ? _stat(DIR_MODE, 0, 0) : null;
 }
 
 function _stat(mode, size, mtime) {

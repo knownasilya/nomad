@@ -128,6 +128,7 @@ import {
   mountUrl,
   runsWithoutAsking,
 } from '../../ai/linux-run';
+import { binaryFileText, driveWriteArgs, isText, priorContent, settleStagedRun } from '../../ai/drive-write';
 import * as pageControl from '../../ui/page-control';
 import { createJobPage } from '../../ai/job-page';
 import * as jobChat from '../../ai/job-chat';
@@ -1526,13 +1527,11 @@ async function executeToolInner(name, args, sender, opts: any = {}) {
       const { base } = driveFor(args.drive);
       // Route through nomad.fs (fsAPI) so BOTH drive backends work — the raw
       // per-writer Hyperdrive read hangs on an Autobase collaborative drive.
-      const text = await readTextOrNull(
-        ctx,
-        fullDriveUrl(base, args.path),
-        readOpts(await stagesInDraft(base))
-      );
-      if (text === null) throw new Error(`File not found: ${args.path}`);
-      return text;
+      const bytes = await readBytesOrNull(ctx, fullDriveUrl(base, args.path), readOpts(await stagesInDraft(base)));
+      if (bytes === null) throw new Error(`File not found: ${args.path}`);
+      // A picture or other binary file is said to be there, not shown as garbled text.
+      if (!isText(bytes)) return binaryFileText(String(args.path), bytes.length);
+      return b4a.toString(bytes, 'utf8');
     }
     case 'listDriveFiles': {
       const { base } = driveFor(args.drive);
@@ -1688,15 +1687,9 @@ async function executeToolInner(name, args, sender, opts: any = {}) {
     case 'writeDriveFile': {
       const drive = driveFor(args.drive, true);
       const base = drive.base;
-      // LLMs frequently append a trailing slash to a file path; strip it. Reject
-      // only when nothing but slashes is left (i.e. the Drive root / a directory),
-      // returning a corrective message so the model retries with a real filename.
-      const cleanPath = String(args.path || '').replace(/\/+$/, '');
-      if (!cleanPath || cleanPath === '') {
-        throw new Error(
-          `Invalid path "${args.path}": provide a full file path including a filename (e.g. /index.html), not a directory.`
-        );
-      }
+      // Text `content`, or `base64` bytes for a picture, model or any other binary file (drive-write.ts).
+      const file = driveWriteArgs(args);
+      const cleanPath = file.path;
       const target = fullDriveUrl(base, cleanPath);
       const driveKey = parseDriveUrl(drive.url).hostname;
       const allowed = await permit('modifyDrive:' + driveKey, sender);
@@ -1706,7 +1699,7 @@ async function executeToolInner(name, args, sender, opts: any = {}) {
       // the only place that still knows the prior state. A staged write's prior
       // state is the Draft's, which may already hold an earlier edit.
       const staged = await stagesInDraft(base);
-      const priorContent = await readTextOrNull(ctx, target, readOpts(staged));
+      const prior = priorContent(await readBytesOrNull(ctx, target, readOpts(staged)));
       // `draft:true` (remote AI edits) stages into the Drive's Vault-hosted Draft instead of writing
       // the live Drive, so the change is reviewable/publishable (ADR-0012). So does a write while
       // the Drive's own Draft Mode is on.
@@ -1714,8 +1707,8 @@ async function executeToolInner(name, args, sender, opts: any = {}) {
       await fsAPI.writeFile.call(
         { ...ctx, approvedDrive: driveKey },
         target,
-        args.content,
-        draftFor(base) ? { draft: true } : {}
+        file.binary ? b4a.from(file.data as Uint8Array) : file.data,
+        { ...(file.binary ? { encoding: 'binary' } : {}), ...(draftFor(base) ? { draft: true } : {}) }
       );
       // The 'write' event makes an undo Checkpoint, and tells an editor that shows this drive to
       // reload. It names the drive: the user's own AI can write to any of the user's drives.
@@ -1725,7 +1718,7 @@ async function executeToolInner(name, args, sender, opts: any = {}) {
           name: 'writeDriveFile',
           drive: base,
           path: cleanPath,
-          priorContent,
+          priorContent: prior,
           draft: staged,
         });
       }
@@ -1753,27 +1746,25 @@ async function executeToolInner(name, args, sender, opts: any = {}) {
       if (!state) throw new Error('The Linux machine is off. The user turns it on in Settings → Experimental.');
       // The drive the command works in, if any: read-only unless `write`, and only with the user's yes
       // to write that drive.
-      let mount: { url: string; cwd: string; key: string; writable: boolean; title: string } | null = null;
+      let mount: { url: string; cwd: string; key: string; writable: boolean; draft: boolean; title: string } | null =
+        null;
       if (run.drive) {
         const drive = driveFor(run.drive, run.write);
         const cwd = mountUrl(drive.base, run.folder);
         const place = driveMount(cwd);
         if ('error' in place) throw new Error(place.error);
         const info: any = await fsAPI.getInfo.call(ctx, drive.base).catch(() => null);
-        if (run.write) {
-          if (!info?.writable) throw new Error(`The user can't write to ${drive.base}, so a command can only read it.`);
-          if (draftFor(drive.base)) {
-            throw new Error(
-              "This drive's changes stage in its Draft, and Linux commands write it live. Run it without `write`, " +
-                'and save what it makes with writeDriveFile.'
-            );
-          }
+        if (run.write && !info?.writable) {
+          throw new Error(`The user can't write to ${drive.base}, so a command can only read it.`);
         }
+        // A drive whose changes stage in its Draft (a phone's turn, or the drive's Draft Mode) is
+        // mounted as the Draft: the command reads it, and what it writes, any kind of file, stages.
         mount = {
           url: drive.base,
           cwd,
           key: place.key,
           writable: run.write,
+          draft: await stagesInDraft(drive.base),
           title: info?.title || drive.base,
         };
       }
@@ -1782,7 +1773,7 @@ async function executeToolInner(name, args, sender, opts: any = {}) {
       // Linux command. Not even then when the machine has internet and the chat read private data.
       const holdsPrivate = !!egress?.holdsPrivate;
       const prefixes = linuxCommandPrefixes(run.command);
-      const scope = linuxGrantScope({ drive: mount?.url, write: !!mount?.writable });
+      const scope = linuxGrantScope({ drive: mount?.url, write: !!mount?.writable, draft: !!mount?.draft });
       if (
         !runsWithoutAsking({
           chatAllowed: linuxGrants.has(linuxChat),
@@ -1822,24 +1813,66 @@ async function executeToolInner(name, args, sender, opts: any = {}) {
       }
       const decoders = { stdout: new TextDecoder(), stderr: new TextDecoder() };
       const output = createOutputBuffer();
-      const result = await machines.run({
-        command: run.command,
-        cwd: mount ? mount.cwd : undefined,
-        api: mount ? api : undefined,
-        writable: !!mount?.writable,
-        signal,
-        timeoutMs: run.timeoutMs,
-        onData(stream, data) {
-          output.add(plainText(decoders[stream].decode(data, { stream: true })));
-        },
-      });
+      // The paths a staged run changes, each with its bytes before (drive-fs.ts).
+      const touched = new Map<string, Uint8Array | null>();
+      // What a staged run left in the Draft: a 'write' event per file, as writeDriveFile sends, so the
+      // Draft banner and the undo Checkpoint have it. A temporary file made and removed is dropped.
+      const reportStaged = async (): Promise<string[]> => {
+        if (!mount?.writable || !mount.draft || !touched.size) return [];
+        const changes = [];
+        for (const [path, prior] of touched) {
+          const fileUrl = fullDriveUrl(mount.url, path.split('/').map(encodeURIComponent).join('/'));
+          const exists = !!(await fsAPI.stat.call(driveCtx, fileUrl, { draft: true }).catch(() => null));
+          const published =
+            exists || !!(await fsAPI.stat.call(driveCtx, fileUrl, { draft: false }).catch(() => null));
+          changes.push({ path, prior, exists, published });
+        }
+        const settled = settleStagedRun(changes);
+        if (settled.discard.length) {
+          await fsAPI.discardDraft.call(driveCtx, mount.url, { paths: settled.discard }).catch(() => {});
+        }
+        for (const w of settled.written) {
+          emitter?.emit('tool', {
+            phase: 'write',
+            name: 'runLinux',
+            drive: mount.url,
+            path: w.path,
+            priorContent: w.priorContent,
+            draft: true,
+          });
+        }
+        return settled.written.map((w) => w.path);
+      };
+      let result: Awaited<ReturnType<typeof machines.run>>;
+      try {
+        result = await machines.run({
+          command: run.command,
+          cwd: mount ? mount.cwd : undefined,
+          api: mount ? api : undefined,
+          writable: !!mount?.writable,
+          draft: !!mount?.draft,
+          onChange: mount?.writable && mount.draft ? (path, prior) => touched.set(path, prior) : undefined,
+          signal,
+          timeoutMs: run.timeoutMs,
+          onData(stream, data) {
+            output.add(plainText(decoders[stream].decode(data, { stream: true })));
+          },
+        });
+      } catch (err) {
+        // What it staged before it failed is still in the Draft.
+        await reportStaged().catch(() => {});
+        throw err;
+      }
       // A run that could change the drive links back to this chat (ADR-0047).
       if (mount?.writable && origin) aiMade.noteDrive(mount.url, origin, {});
+      const staged = await reportStaged();
       return linuxResultText({
         output: output.text(),
         result,
         timeoutMs: run.timeoutMs,
-        mounted: mount ? { where: result.where || mount.cwd, writable: mount.writable, url: mount.url } : null,
+        mounted: mount
+          ? { where: result.where || mount.cwd, writable: mount.writable, url: mount.url, draft: mount.draft, staged }
+          : null,
       });
     }
     case 'createDrive': {
@@ -2136,6 +2169,17 @@ function driveBaseUrl(url) {
 function fullDriveUrl(base, path) {
   if (!path) path = '/';
   return base + (path.startsWith('/') ? path : '/' + path);
+}
+
+// A file's bytes, or null when there is none.
+async function readBytesOrNull(ctx, url, opts = {}): Promise<Uint8Array | null> {
+  try {
+    const v = await fsAPI.readFile.call(ctx, url, { ...opts, encoding: 'binary' });
+    if (v === null || v === undefined) return null;
+    return typeof v === 'string' ? b4a.from(v, 'utf8') : b4a.from(v);
+  } catch {
+    return null;
+  }
 }
 
 // Read a Drive file as text via fsAPI (backend-agnostic, with a built-in read

@@ -208,6 +208,10 @@ export interface RunOptions {
   // The fs facade for the page that asked, and whether that page can write the drive.
   api?: DriveApi;
   writable?: boolean;
+  // Writes stage in the drive's Draft, and reads see it (drive-fs.ts). `onChange` hears each path the
+  // run changes, once, with its bytes before.
+  draft?: boolean;
+  onChange?: (path: string, prior: Uint8Array | null) => void;
   onData?: (stream: 'stdout' | 'stderr', data: Uint8Array) => void;
   signal?: AbortSignal;
   timeoutMs?: number;
@@ -226,7 +230,7 @@ export async function run(opts: RunOptions): Promise<RunResult> {
   if (!(await isOn()))
     throw new Error('The Linux machine is off. Turn it on in Settings, under Experimental.');
   const command = cleanCommand(opts.command);
-  let mount: { path: string; id: string; readOnly: boolean } | null = null;
+  let mount: { path: string; id: string; readOnly: boolean; draft: boolean } | null = null;
   let cwd = '';
   let drive: Run['drive'] = null;
   if (opts.cwd) {
@@ -234,9 +238,10 @@ export async function run(opts: RunOptions): Promise<RunResult> {
     if ('error' in place) throw new Error(place.error);
     if (!opts.api) throw new Error('No drive access for this run');
     const readOnly = !opts.writable;
-    mount = { path: place.mount, id: `m${++mountSeq}`, readOnly };
+    const draft = !!opts.draft;
+    mount = { path: place.mount, id: `m${++mountSeq}`, readOnly, draft };
     cwd = place.cwd;
-    drive = createDriveOps(opts.api, place.key, { readOnly });
+    drive = createDriveOps(opts.api, place.key, { readOnly, draft, onChange: opts.onChange });
   }
   // A change of the network setting takes a new boot; wait for the machine to be free.
   if (child && state === 'running' && bootedWithNet !== (await netOn()) && !runs.size) await stop();

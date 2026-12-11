@@ -157,6 +157,8 @@ describe('when a command asks', () => {
     expect(grants.covers('c1', here, null)).toBe(false)
     // Not with write access, another drive, none, or another chat.
     expect(grants.covers('c1', linuxGrantScope({ drive: 'hyper://a/', write: true }), ['git status'])).toBe(false)
+    // A yes for writes staged in the Draft isn't one for live writes.
+    expect(linuxGrantScope({ drive: 'hyper://a/', write: true, draft: true })).not.toBe(linuxGrantScope({ drive: 'hyper://a/', write: true }))
     expect(grants.covers('c1', linuxGrantScope({ drive: 'hyper://b/' }), ['git status'])).toBe(false)
     expect(grants.covers('c1', linuxGrantScope({}), ['git status'])).toBe(false)
     expect(grants.covers('c2', here, ['git status'])).toBe(false)
@@ -265,6 +267,23 @@ describe('what the model reads', () => {
       mounted: { where: '/drives/ab12cd34', writable: false, url: `hyper://${KEY}/` },
     })
     expect(out).toBe(`Exit code 0.\nRan in /drives/ab12cd34, the drive hyper://${KEY}/, read-only.\nOutput:\nhello\n`)
+  })
+
+  it('says what a run staged in a drive\'s Draft', () => {
+    const at = { where: '/drives/ab12cd34', url: `hyper://${KEY}/` }
+    const staged = linuxResultText({
+      output: '',
+      result: { exitCode: 0, signal: null },
+      timeoutMs: 120_000,
+      mounted: { ...at, writable: true, draft: true, staged: ['/gear.png', '/gear.glb'] },
+    })
+    expect(staged).toMatch(/staged in the drive's Draft, not live/)
+    expect(staged).toMatch(/Staged: \/gear\.png, \/gear\.glb\./)
+    expect(staged).not.toMatch(/are live/)
+    const none = linuxResultText({ output: '', result: { exitCode: 0, signal: null }, timeoutMs: 1000, mounted: { ...at, writable: true, draft: true, staged: [] } })
+    expect(none).toMatch(/It changed no files there\./)
+    const read = linuxResultText({ output: '', result: { exitCode: 0, signal: null }, timeoutMs: 1000, mounted: { ...at, writable: false, draft: true } })
+    expect(read).toMatch(/read-only\. It saw the drive's Draft/)
   })
 
   it('says when it stopped, and when there was nothing', () => {
