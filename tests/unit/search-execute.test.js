@@ -45,7 +45,7 @@ describe('search', () => {
     expect(result.kind).toBe('hits');
     expect(result.hits[0].entity).toBe('capability:writeDriveFile');
     expect(result.hits[0].call.code).toBe(capabilityCode('writeDriveFile'));
-    expect(result.hits[0].call.inputSchema.required).toEqual(['path', 'content']);
+    expect(result.hits[0].call.inputSchema.required).toEqual(['path']);
   });
 
   it('hides write and screenshot when those gates are closed', () => {

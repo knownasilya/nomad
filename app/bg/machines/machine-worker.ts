@@ -20,7 +20,7 @@ let vm: any = null;
 let callSeq = 0;
 const calls = new Map<number, { resolve: (v: any) => void; reject: (e: any) => void }>();
 const runs = new Map<number, { proc: any; killed: boolean }>();
-const mounts = new Map<string, { handle: any; refs: number; readOnly: boolean }>();
+const mounts = new Map<string, { handle: any; refs: number; readOnly: boolean; draft: boolean }>();
 
 function fsError(code: string, message?: string) {
   const E = sdk && sdk.FsError;
@@ -196,20 +196,22 @@ function inTurn<T>(path: string, fn: () => Promise<T>): Promise<T> {
   return next;
 }
 
-function mount(spec: { path: string; id: string; readOnly: boolean }) {
+function mount(spec: { path: string; id: string; readOnly: boolean; draft?: boolean }) {
+  const draft = !!spec.draft;
   return inTurn(spec.path, async () => {
     const have = mounts.get(spec.path);
-    if (have && have.readOnly === spec.readOnly) {
+    if (have && have.readOnly === spec.readOnly && have.draft === draft) {
       have.refs++;
       return;
     }
-    // A writable run on a drive that is mounted read-only (or the reverse) can't share the mount.
+    // A writable run on a drive that is mounted read-only (or the reverse), or one that stages in
+    // the drive's Draft beside one that doesn't, can't share the mount.
     if (have)
       throw new Error('That drive is in use by another Linux command. Try again when it ends.');
     const handle = await vm.mount(spec.path, driveFs(spec.id, spec.readOnly), {
       readOnly: spec.readOnly,
     });
-    mounts.set(spec.path, { handle, refs: 1, readOnly: spec.readOnly });
+    mounts.set(spec.path, { handle, refs: 1, readOnly: spec.readOnly, draft });
   });
 }
 

@@ -216,7 +216,14 @@ async function _baseInfo(ctx, url, access = 'drive') {
   try {
     const p = parseDriveUrl(u);
     baseKey = p.hostname;
+    // The file's own path, as the backend keeps it (autobase.ts _normalizeFilepath): `/a b.png`,
+    // not `/a%20b.png`, so a staged file publishes under its real name.
     path = p.pathname || '/';
+    try {
+      path = decodeURIComponent(path);
+    } catch {
+      /* a stray % stays as it is */
+    }
   } catch {
     /* keep fallbacks */
   }
@@ -275,7 +282,21 @@ const fsAPI = {
     return _read(this, 'entry', url, [opts]);
   },
   async stat(url, opts = {}) {
-    return _read(this, 'stat', url, [opts]);
+    // `{ draft:true }` stats the Draft over the published drive, as readFile and readdir read it.
+    const o = _opts(opts);
+    if (o.draft !== true || router.isCapUrl(url)) return _read(this, 'stat', url, [opts]);
+    const { isAutobase, baseKey, path } = await _baseInfo(this, url, 'read');
+    if (!isAutobase) return _read(this, 'stat', url, [opts]);
+    const staged = await drafts.statMerged(baseKey, path);
+    if (staged === 'deleted') throw new Error('File not found: ' + url);
+    if (staged) return staged;
+    try {
+      return await _read(this, 'stat', url, [opts]);
+    } catch (err) {
+      const dir = await drafts.statMerged(baseKey, path, { baseFound: false });
+      if (dir && dir !== 'deleted') return dir;
+      throw err;
+    }
   },
   async get(url, opts = {}) {
     const m = await _readMerged(this, url, opts);
@@ -393,10 +414,13 @@ const fsAPI = {
 
   // copy/rename are implemented backend-agnostically (read + write) so they work within and
   // ACROSS backends and don't depend on each backend's differing copy() signature.
+  // `{ draft }` passes through, so a copy or rename in a Draft reads and stages there.
   async copy(srcUrl, dstUrl, opts = {}) {
-    const buf = await fsAPI.get.call(this, srcUrl, { encoding: 'binary' });
+    const o = _opts(opts);
+    const draft = typeof o.draft === 'boolean' ? { draft: o.draft } : {};
+    const buf = await fsAPI.get.call(this, srcUrl, { ...draft, encoding: 'binary' });
     if (buf == null) throw new Error('Source not found: ' + srcUrl);
-    return fsAPI.put.call(this, dstUrl, buf, { encoding: 'binary' });
+    return fsAPI.put.call(this, dstUrl, buf, { ...draft, encoding: 'binary' });
   },
   async rename(srcUrl, dstUrl, opts = {}) {
     await fsAPI.copy.call(this, srcUrl, dstUrl, opts);

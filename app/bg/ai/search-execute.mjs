@@ -194,19 +194,23 @@ export const CAPABILITIES = [
   },
   {
     name: 'writeDriveFile',
-    description: 'Write text content to a file in the current Drive. Requires user permission.',
+    description:
+      'Write a file in the current Drive: text (`content`), or a picture, model or any other binary file (`base64`). ' +
+      'Requires user permission.',
     namedDescription:
-      'Write text content to a file in the current Drive, or in a named one (`drive`). Requires user permission for that drive.',
+      'Write a file in the current Drive, or in a named one (`drive`): text (`content`), or a picture, model or any ' +
+      'other binary file (`base64`). Requires user permission for that drive.',
     tabDescription:
-      'Write text content to a file in a drive. Always name the drive (`drive`): the one currentTab gives, or one of the ' +
-      "user's names. Requires user permission for that drive.",
+      'Write a file in a drive: text (`content`), or a picture, model or any other binary file (`base64`). Always name ' +
+      "the drive (`drive`): the one currentTab gives, or one of the user's names. Requires user permission for that drive.",
     inputSchema: {
       type: 'object',
       properties: {
-        path: { type: 'string', description: 'Absolute path to write, e.g. /index.html' },
-        content: { type: 'string', description: 'Text content to write' },
+        path: { type: 'string', description: 'Absolute path to write, e.g. /index.html or /images/chart.png' },
+        content: { type: 'string', description: 'The text of the file' },
+        base64: { type: 'string', description: 'Or the bytes of a binary file, as base64' },
       },
-      required: ['path', 'content'],
+      required: ['path'],
     },
     gates: { write: true },
   },
@@ -277,7 +281,9 @@ export const CAPABILITIES = [
       'Run a shell line in the user\'s Linux machine: a small Alpine Linux (arm64, busybox tools, sh) on this ' +
       'computer. The whole line goes to `sh -lc`, so pipes, &&, > and here-documents work. It sees no drive unless ' +
       'you pass `drive`, which becomes its working folder (at /drives/<first 8 of the key>), read-only unless ' +
-      '`write: true`. The user approves each command, so do the work in one line or a script. What you install ' +
+      '`write: true`. When your writes to that drive stage in its Draft, so do the command\'s, any kind of file ' +
+      '(pictures, models, archives): copy what it makes into the drive and it waits in the Draft with your other ' +
+      'changes. The user approves each command, so do the work in one line or a script. What you install ' +
       'stays until the user resets the machine. With internet (the user\'s setting) `sudo apk add <package>` ' +
       'installs programs. Full-screen programs don\'t work. Returns the exit code and the output (long output is ' +
       'cut in the middle), or that the user said no.',

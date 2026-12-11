@@ -209,7 +209,8 @@ declare namespace Nomad {
     effort?: 'low' | 'medium' | 'high';
     /**
      * Fires for each tool call the agent makes. \`phase\` is 'start' ({ id, parentId?, name, summary }),
-     * 'end' ({ id, error? }; same id as its start), 'write' ({ drive, path, priorContent, draft }),
+     * 'end' ({ id, error? }; same id as its start), 'write' ({ drive, path, priorContent, draft };
+     * priorContent is null for a new file, the text before, or { base64 } / { size } for a binary file),
      * 'screenshot' ({ imageDataUrl }) or 'note' ({ summary }).
      */
     onToolEvent?: (e: any) => void;

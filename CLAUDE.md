@@ -384,7 +384,7 @@ mounted at `/drives/<key8>` for that run, through the asking page's own fs acces
 computer's machine) has `runLinux` (ADR-0050 amendment 1; `app/bg/ai/linux-run.ts`, `linuxTurn` says
 which turns): every command asks `aiLinuxRun` with the line shown, a chat-long yes never holds once
 the chat read private data while the machine has internet, a drive is mounted only when named and
-read-only unless `write`, and Draft-staged drives stay read-only. The phone shows the prompt from the
+read-only unless `write`, and a Draft-staged drive mounts as its Draft, so its writes, binary files too, stage there (amendment 2). The phone shows the prompt from the
 PROMPT frame's `request` (kind `linux`, `mobile/lib/aiPrompts.ts`) and says so with `linuxPrompt`.
 Never give it to Jobs or page turns.
 

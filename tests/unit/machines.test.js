@@ -218,6 +218,41 @@ describe('a drive’s files for the machine', () => {
     expect(Buffer.from(await value(call('read', ['/index.md']))).toString()).toBe('# hi')
   })
 
+  it('reads and stages in the drive\'s Draft, and hears each change once with its bytes before', async () => {
+    const { api, files, log } = seed()
+    const opts = []
+    const track = (name) => async (...a) => { opts.push([name, a[a.length - 1]]); return api[name](...a) }
+    const draftApi = { ...api, stat: track('stat'), readdir: track('readdir'), readFile: track('readFile'), writeFile: track('writeFile'), unlink: track('unlink'), rename: track('rename') }
+    const changes = []
+    const call = createDriveOps(draftApi, KEY, { draft: true, onChange: (p, prior) => changes.push([p, prior && Buffer.from(prior).toString()]) })
+    const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0])
+    await value(call('create', ['/gear.png']))
+    await value(call('write', ['/gear.png', png]))
+    await value(call('write', ['/index.md', new Uint8Array([104, 105])]))
+    await value(call('rename', ['/posts', '/archive']))
+    await value(call('remove', ['/index.md', false]))
+    expect(Array.from(files.get('/gear.png'))).toEqual(Array.from(png))
+    expect(files.get('/archive/a b.md').toString()).toBe('post')
+    // Every call went to the Draft.
+    for (const [name, o] of opts) expect(o, name).toMatchObject({ draft: true })
+    expect(log.filter(([op]) => op === 'rename')).toEqual([['rename', '/posts/a b.md', '/archive/a b.md']])
+    // Each path once, with what was there before its first change.
+    expect(changes).toEqual([
+      ['/gear.png', null],
+      ['/index.md', '# hi'],
+      ['/posts/a b.md', 'post'],
+      ['/archive/a b.md', null],
+    ])
+  })
+
+  it('keeps reading the published drive when the mount isn\'t a Draft', async () => {
+    const { api } = seed()
+    const seen = []
+    const call = createDriveOps({ ...api, readFile: async (u, o) => { seen.push(o); return api.readFile(u) } }, KEY)
+    await value(call('read', ['/index.md']))
+    expect(seen).toEqual([{ encoding: 'binary', draft: false }])
+  })
+
   it('maps nomad.fs errors to errnos', () => {
     expect(errnoOf({ code: 'ENOSPC' })).toBe('ENOSPC')
     expect(errnoOf(new Error('File not found'))).toBe('ENOENT')
