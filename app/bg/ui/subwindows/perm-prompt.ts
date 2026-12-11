@@ -25,6 +25,7 @@ interface Size {
 }
 
 var views: Record<string, BrowserView> = {}; // map of {[tab.id] => BrowserView}
+var sizes = new WeakMap<BrowserView, Size>(); // the size each prompt last asked for (resizeSelf)
 
 // exported api
 // =
@@ -45,7 +46,7 @@ export function reposition(parentWindow: BrowserWindow) {
   // reposition all under this window
   for (let tab of tabManager.getAll(parentWindow)) {
     if (tab.id in views) {
-      setBounds(views[tab.id], parentWindow);
+      setBounds(views[tab.id], parentWindow, sizes.get(views[tab.id]));
     }
   }
 }
@@ -83,7 +84,10 @@ export async function create(
   // run the prompt flow
   var decision: any = false;
   try {
-    decision = await view.webContents.executeJavaScript(`runPrompt(${JSON.stringify(params)})`);
+    const overFullscreen = Boolean(tab.pageFullscreenPane);
+    decision = await view.webContents.executeJavaScript(
+      `runPrompt(${JSON.stringify({ ...params, overFullscreen })})`
+    );
   } catch (e) {
     console.error('Failed to run permission prompt', e);
   }
@@ -92,6 +96,8 @@ export async function create(
   parentWindow.removeBrowserView(view);
   view.webContents.destroy();
   delete views[tab.id];
+  // over a fullscreen page, the keyboard goes back to the page (a game keeps its keys)
+  if (tab.isActive) tab.pageFullscreenPane?.focus();
   return decision;
 }
 
@@ -135,6 +141,7 @@ rpc.exportAPI('background-process-perm-prompt', permPromptRPCManifest, {
     var view = Object.values(views).find((view) => view.webContents === this.sender);
     if (!view) return;
     var parentWindow = findWebContentsParentWindow(this.sender);
+    sizes.set(view, dimensions);
     setBounds(view, parentWindow, dimensions);
   },
 });
@@ -145,9 +152,15 @@ rpc.exportAPI('background-process-perm-prompt', permPromptRPCManifest, {
 function setBounds(view: BrowserView, parentWindow: BrowserWindow, { width, height }: Size = {}) {
   width = width || 300;
   height = height || 118;
+  // Under the location bar's site button, or, over a page in fullscreen (no location bar to point
+  // at), centered near the top like a modal, so the page stays fullscreen while it asks.
+  const tabId = Object.keys(views).find((id) => views[id] === view);
+  const tab = tabManager.getAll(parentWindow).find((t) => String(t.id) === tabId);
+  const overFullscreen = Boolean(tab?.pageFullscreenPane);
+  const { width: winWidth } = parentWindow.getContentBounds();
   view.setBounds({
-    x: 100 - MARGIN_SIZE,
-    y: 70,
+    x: overFullscreen ? Math.max(0, Math.round((winWidth - width) / 2) - MARGIN_SIZE) : 100 - MARGIN_SIZE,
+    y: overFullscreen ? 48 : 70,
     width: width + MARGIN_SIZE * 2,
     height: height + MARGIN_SIZE,
   });

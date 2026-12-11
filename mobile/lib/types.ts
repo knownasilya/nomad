@@ -151,6 +151,30 @@ export const THEME_COLOR_JS = `(function(){
   true;
 })();`
 
+// Tells the app when the page enters or leaves fullscreen (a video's fullscreen button,
+// element.requestFullscreen()), so Android's back takes it out of fullscreen instead of leaving the
+// page (backAction in lib/navStack.ts). It says so once at load too, which clears a page that left.
+export const FULLSCREEN_JS = `(function(){
+  try {
+    if (window.__nomadFullscreen) return; window.__nomadFullscreen = true;
+    function post(){
+      var on = !!(document.fullscreenElement || document.webkitFullscreenElement);
+      try { window.ReactNativeWebView.postMessage(JSON.stringify({ type: 'page-fullscreen', on: on })); } catch(e){}
+    }
+    document.addEventListener('fullscreenchange', post);
+    document.addEventListener('webkitfullscreenchange', post);
+    post();
+  } catch(e){}
+})(); true;`
+
+// Takes the page out of fullscreen, as Esc does on a computer.
+export const EXIT_FULLSCREEN_JS = `(function(){
+  try {
+    if (document.exitFullscreen) document.exitFullscreen().catch(function(){});
+    else if (document.webkitExitFullscreen) document.webkitExitFullscreen();
+  } catch(e){}
+})(); true;`
+
 // The color at the bottom of the page, for the strip under it (the navigation bar), as Chrome colors
 // that bar with the page. It reads the element at the bottom middle of the screen and the first
 // background behind it that you can't see through; a page with none has the WebView's canvas (dark

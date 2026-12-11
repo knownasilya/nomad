@@ -285,6 +285,12 @@ describe("Android's back on the browser screen", () => {
     expect(backAction({ aiOpen: true, finding: true })).toBe('closeAi')
   })
 
+  it('takes a page out of fullscreen before anything else, and stays on it', () => {
+    expect(backAction({ aiOpen: false, fullscreen: true })).toBe('exitFullscreen')
+    expect(backAction({ aiOpen: true, aiChatsOpen: true, finding: true, fullscreen: true })).toBe('exitFullscreen')
+    expect(backAction({ aiOpen: false, fullscreen: false })).toBe('history')
+  })
+
   it('steps back in the tab otherwise', () => {
     expect(backAction({ aiOpen: false })).toBe('history')
   })

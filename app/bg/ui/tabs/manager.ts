@@ -349,10 +349,41 @@ export class Tab extends EventEmitter {
   resize() {
     if (this.isHidden || !this.isActive) return;
     this.layout.computePanesBounds(this.tabBounds);
+    const fullscreen = this.pageFullscreenPane;
     for (let pane of this.panes) {
+      if (pane === fullscreen) continue;
       pane.setBounds(this.layout.getBoundsForPane(pane));
     }
+    if (fullscreen && !this.dropPreview) {
+      // A page in fullscreen covers the whole window: the shell, the other panes and the status bar.
+      const { width, height } = this.browserWindow.getContentBounds();
+      fullscreen.setBounds({ x: 0, y: 0, width, height }, { fill: true });
+      this.browserWindow.setTopBrowserView(fullscreen.browserView);
+      // The tab's prompts stay above it, drawn as modals over the page (perm-prompt.ts)
+      prompts.show(this);
+      permPrompt.show(this);
+      modals.show(this);
+    }
     emitUpdatePanesState(this);
+  }
+
+  /** The pane whose page is in fullscreen (element.requestFullscreen()), if any. */
+  get pageFullscreenPane(): Pane | undefined {
+    return this.panes.find((p) => p.isPageFullscreen);
+  }
+
+  // A pane's page entered or left fullscreen (Pane.onPageFullscreen).
+  onPaneFullscreen(pane: Pane, on: boolean) {
+    if (!this.isActive || this.isHidden) return;
+    this.resize();
+    permPrompt.reposition(this.browserWindow);
+    prompts.reposition(this.browserWindow);
+    if (!on) {
+      // the prompts and modals go back above the panes
+      prompts.show(this);
+      permPrompt.show(this);
+      modals.show(this);
+    }
   }
 
   activate() {

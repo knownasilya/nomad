@@ -204,11 +204,13 @@ class PermPrompt extends LitElement {
     }
   }
 
-  async runPrompt({ permission, url, opts }) {
+  async runPrompt({ permission, url, opts, overFullscreen }) {
     window.isPromptActive = true;
 
     // lookup the perm description. auto-deny if it's not a known perm.
     this.url = url;
+    // Over a page in fullscreen there's no location bar, so the prompt names the site itself.
+    this.siteName = overFullscreen ? siteNameOf(url) : '';
     this.permId = getPermId(permission);
     this.permParam = getPermParam(permission);
     this.permOpts = opts || {};
@@ -251,7 +253,10 @@ class PermPrompt extends LitElement {
     return html`
       <link rel="stylesheet" href="nomad://assets/font-awesome.css" />
       <div class="wrapper" @contextmenu=${this.onContextMenu}>
-        <p>${aiAsk(this.permId, this.permOpts)?.lead || 'This site wants to:'}</p>
+        <p>
+          ${aiAsk(this.permId, this.permOpts)?.lead ||
+          (this.siteName ? `${this.siteName} wants to:` : 'This site wants to:')}
+        </p>
         <p class="perm">
           <i class="${PERM_ICONS[this.permId]}"></i>
           ${renderPermDesc({
@@ -708,3 +713,13 @@ PermPrompt.styles = [
 ];
 
 customElements.define('perm-prompt', PermPrompt);
+
+// The site's host for the prompt's lead line ('example.com wants to:'), or '' when there's none.
+function siteNameOf(url) {
+  try {
+    const u = new URL(url);
+    return u.protocol === 'hyper:' && u.hostname.length === 64 ? prettyHash(u.hostname) : u.hostname;
+  } catch {
+    return '';
+  }
+}

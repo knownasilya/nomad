@@ -413,6 +413,9 @@ export function createShellWindow(
   win.on('leave-full-screen', () => {
     // update UI
     tabManager.emitReplaceState(win);
+    // The window left fullscreen (the green button, View > Toggle Full Screen) while a page was
+    // fullscreen in it: the page leaves too, or it would cover the window with no way out.
+    tabManager.getActive(win)?.pageFullscreenPane?.exitPageFullscreen();
 
     // TODO
     // unregisterGlobalKeybinding(win, 'Esc')
