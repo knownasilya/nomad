@@ -17,7 +17,7 @@ The drive domain is Nomad's public search: drives their owners listed, found by 
 
 execute runs the module from that hit. Pass { code, params }. The module starts with import { nomad } from 'nomad:runtime' and default-exports async function main(params). Helper functions and constants can go above or below main, as in any module. Put varying arguments in params. Page tools are nomad.page.<name>(params). A page tool named search is nomad.page.search, not the search tool.
 
-Every nomad.* call in a module resolves to a value you can use directly. Objects and arrays arrive already parsed, in the shape the capability's description gives, so never JSON.parse them. readDriveFile, fetchUrl and readCurrentPage return the text itself as a string, and httpRequest's \`body\` is the response text. Writes and other actions return a short confirmation string. Whatever main returns becomes the execute result you read.
+Every nomad.* call in a module resolves to a value you can use directly. Objects and arrays arrive already parsed, in the shape the capability's description gives, so never JSON.parse them. readDriveFile, fetchUrl and readCurrentPage return the text itself as a string, and httpRequest's \`body\` is the response text. readDriveFile with \`base64: true\` returns a file's bytes as base64 (decode with atob), so a module can run a .wasm file with WebAssembly.instantiate. Writes and other actions return a short confirmation string. Whatever main returns becomes the execute result you read.
 
 Long text comes in parts of 20,000 characters: a Note (readNote), a Reader post (readReaderPost) or a page (readCurrentPage, openPage). A part says which characters it holds and where the next one starts (\`nextOffset\`, or a note after a page's text). When you need the rest, call the same capability again with \`offset\` set to that number, or read the whole text in your code: a long read is saved in this chat's scratch space, and its \`scratch\` key goes to readScratch.
 
@@ -437,6 +437,13 @@ cross-origin popup loses \`window.opener\`, and an \`<iframe>\` of another site 
 COEP itself or has the \`credentialless\` attribute. Leave it off unless the app needs threads. Desktop
 only for now: the phone's WebView doesn't give pages \`SharedArrayBuffer\`, so check
 \`self.crossOriginIsolated\` and fall back to a single-threaded build.
+
+Code you run yourself can use WebAssembly too: an execute module (and a Job's \`job.js\`) reads a
+\`.wasm\` with \`readDriveFile({ path, base64: true })\` (up to 16 MB), turns it into bytes with
+\`Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))\`, and runs it with \`WebAssembly.instantiate\`.
+It has no WASI or other imports, so give it the imports it needs, or pick a module that needs none.
+The user runs a WASI command-line program (a \`.wasm\` built for \`wasm32-wasi\`) in the drive terminal
+with \`wasm <file.wasm> [args]\`, or \`./file.wasm [args]\`.
 
 ## A Job in a drive (job.js and job.md)
 

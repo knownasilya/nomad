@@ -75,10 +75,15 @@ export function priorContent(bytes: Uint8Array | null | undefined): PriorContent
 }
 
 /** What readDriveFile gives for a file that isn't text. */
+// The most readDriveFile gives as base64 (16 MB of bytes): enough for a .wasm module or a picture an
+// execute module works on, small enough to cross to the execute process and back.
+export const MAX_BASE64_READ = 16 * 1024 * 1024;
+
 export function binaryFileText(path: string, size: number): string {
   return (
     `${path} is a binary file (${size} bytes), not text, so it isn't shown. ` +
-    'It is there: link it, or write a new version with writeDriveFile `base64`.'
+    'It is there: link it, write a new version with writeDriveFile `base64`, or read its bytes in an execute ' +
+    'module with readDriveFile `base64`.'
   );
 }
 

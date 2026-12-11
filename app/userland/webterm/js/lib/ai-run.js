@@ -28,7 +28,16 @@ export const LOOK = new Set([
 
 // `linux` runs a real program in the Linux machine (experimental), which can change the drive and,
 // when the user let it, reach the internet: it always waits for the user's yes.
-export const CHANGE = new Set(['write', 'touch', 'mkdir', 'mv', 'cp', 'rm', 'ln', 'meta', 'restore', 'linux']);
+// `wasm` runs a WASI program that can change the terminal's folder; `http` sends a request (with
+// the user's secrets, when it names them): both wait for the yes too.
+export const CHANGE = new Set(['write', 'touch', 'mkdir', 'mv', 'cp', 'rm', 'ln', 'meta', 'restore', 'linux', 'wasm', 'http']);
+
+// `./tool.wasm args` (or `tool.wasm args`) is `wasm ./tool.wasm args`, unless a command has that name.
+export function wasmLine(input, known = () => false) {
+  const m = /^(\s*)(\S+\.wasm)(?=\s|$)/i.exec(String(input || ''));
+  if (!m || known(m[2])) return input;
+  return `${m[1]}wasm ${String(input).slice(m[1].length)}`;
+}
 
 // Flags that turn a looking command into one that opens something.
 const OPENS = { versions: /(^|\s)(-o|--open)(\s|=|$)/ };
@@ -55,7 +64,7 @@ export function classifyAiLine(input, { expand = (s) => s, known = () => true } 
     } catch (err) {
       return { kind: 'refuse', reason: err.message };
     }
-    const expanded = expand(one.trim());
+    const expanded = wasmLine(expand(one.trim()), known);
     const name = expanded.split(/\s+/)[0];
     if (name.startsWith('@')) return { kind: 'refuse', reason: `The page's own commands (${name}) are for the user to run` };
     if (name.startsWith('!')) return { kind: 'refuse', reason: 'History expansion (!) is for the user' };
@@ -75,7 +84,7 @@ export function classifyAiLine(input, { expand = (s) => s, known = () => true } 
 
 // What a line that changes the drive is kept under when the user allows "commands like this" for the
 // AI chat: each changing command's name (`rm`, `mv`), `>` for one that writes its output to a file,
-// and for `linux` the prefixes of the shell line (`linux git status`, app/lib/command-prefix.ts,
+// `wasm <file>` for a program, and for `linux` the prefixes of the shell line (`linux git status`, app/lib/command-prefix.ts,
 // passed in as `shellPrefixes` because this page loads it as a bundle). Null when the line can't be
 // kept that way, so it always asks.
 export function aiLineKeys(input, { expand = (s) => s, shellPrefixes = () => null } = {}) {
@@ -97,9 +106,15 @@ export function aiLineKeys(input, { expand = (s) => s, shellPrefixes = () => nul
     } catch {
       return null;
     }
-    const expanded = expand(one.trim());
+    const expanded = wasmLine(expand(one.trim()));
     const name = expanded.split(/\s+/)[0];
-    if (name === 'linux') {
+    // A request can carry secrets and send the drive's data anywhere: it asks every time.
+    if (name === 'http') return null;
+    if (name === 'wasm') {
+      const file = expanded.split(/\s+/)[1];
+      if (!file) return null;
+      add(`wasm ${file}`);
+    } else if (name === 'linux') {
       const prefixes = shellPrefixes(expanded.slice(name.length).trim());
       if (!prefixes || !prefixes.length) return null;
       for (const p of prefixes) add(`linux ${p}`);

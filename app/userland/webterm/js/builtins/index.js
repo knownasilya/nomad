@@ -10,6 +10,8 @@ import { diffLines, hunks, stats, unified } from '../lib/diff.js';
 import * as termModule from './term.js';
 export { ai } from './ai.js';
 export { linux } from './linux.js';
+export { http } from './http.js';
+export { wasm } from './wasm.js';
 
 export const term = termModule;
 

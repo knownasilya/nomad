@@ -128,7 +128,14 @@ import {
   mountUrl,
   runsWithoutAsking,
 } from '../../ai/linux-run';
-import { binaryFileText, driveWriteArgs, isText, priorContent, settleStagedRun } from '../../ai/drive-write';
+import {
+  MAX_BASE64_READ,
+  binaryFileText,
+  driveWriteArgs,
+  isText,
+  priorContent,
+  settleStagedRun,
+} from '../../ai/drive-write';
 import * as pageControl from '../../ui/page-control';
 import { createJobPage } from '../../ai/job-page';
 import * as jobChat from '../../ai/job-chat';
@@ -1529,6 +1536,13 @@ async function executeToolInner(name, args, sender, opts: any = {}) {
       // per-writer Hyperdrive read hangs on an Autobase collaborative drive.
       const bytes = await readBytesOrNull(ctx, fullDriveUrl(base, args.path), readOpts(await stagesInDraft(base)));
       if (bytes === null) throw new Error(`File not found: ${args.path}`);
+      // The bytes as base64, for an execute module (a .wasm it runs, a picture it reads).
+      if (args.base64) {
+        if (bytes.length > MAX_BASE64_READ) {
+          throw new Error(`${args.path} is ${bytes.length} bytes; base64 reads stop at ${MAX_BASE64_READ}`);
+        }
+        return b4a.toString(bytes, 'base64');
+      }
       // A picture or other binary file is said to be there, not shown as garbled text.
       if (!isText(bytes)) return binaryFileText(String(args.path), bytes.length);
       return b4a.toString(bytes, 'utf8');

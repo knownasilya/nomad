@@ -66,12 +66,21 @@ export const CAPABILITIES = [
   {
     name: 'readDriveFile',
     returns: 'text',
-    description: 'Read the text content of a file in the current Drive.',
-    namedDescription: 'Read the text content of a file in the current Drive, or in a named one (`drive`).',
-    tabDescription: "Read the text content of a file in a drive: a named one (`drive`), or the drive in the user's current tab.",
+    description:
+      'Read the text content of a file in the current Drive. `base64: true` gives any file\'s bytes as base64 ' +
+      '(a .wasm module, a picture), for code in an execute module.',
+    namedDescription:
+      'Read the text content of a file in the current Drive, or in a named one (`drive`). `base64: true` gives any ' +
+      'file\'s bytes as base64 (a .wasm module, a picture), for code in an execute module.',
+    tabDescription:
+      "Read the text content of a file in a drive: a named one (`drive`), or the drive in the user's current tab. " +
+      "`base64: true` gives any file's bytes as base64 (a .wasm module, a picture), for code in an execute module.",
     inputSchema: {
       type: 'object',
-      properties: { path: { type: 'string', description: 'Absolute path to the file, e.g. /index.html' } },
+      properties: {
+        path: { type: 'string', description: 'Absolute path to the file, e.g. /index.html' },
+        base64: { type: 'boolean', description: "Return the file's bytes as base64 instead of its text" },
+      },
       required: ['path'],
     },
   },
@@ -261,7 +270,9 @@ export const CAPABILITIES = [
       'It runs in their current directory and they see it. Commands that look run at once: ls (-l, -a), tree, pwd, ' +
       'cd, cat (-n), head, tail, stat, wc, find (globs, -t f|d), grep (-i, -l, /regex/), search (-a for all drives), ' +
       'versions [file], diff (a b | file version | file), info, echo, help. Commands that change the drive ask the ' +
-      'user first: write, touch, mkdir, mv, cp, rm (-r), ln, meta, restore, and > or >> into a file. Lines can ' +
+      'user first: write, touch, mkdir, mv, cp, rm (-r), ln, meta, restore, wasm (runs a WASI program from the drive, ' +
+      'wasm ./tool.wasm args, with the current folder as its /), http (one request in HTTPie syntax; prefer ' +
+      'httpRequest), and > or >> into a file. Lines can ' +
       'chain with ; and &&. Other commands are refused. Returns the output, or what went wrong, or that the ' +
       'user said no.',
     inputSchema: {
@@ -1857,7 +1868,10 @@ export function compileModule(code) {
   }
   return function create(nomad) {
     const context = vm.createContext(safeGlobals(), {
-      codeGeneration: { strings: false, wasm: false },
+      // No eval or new Function, but WebAssembly may compile: a module can run a .wasm it read with
+      // readDriveFile `base64`. The module still has no imports of its own and runs in its own
+      // utility process, which is killed on the idle timeout.
+      codeGeneration: { strings: false, wasm: true },
     })
     const factory = script.runInContext(context)
     const main = factory(nomad)
@@ -1888,6 +1902,9 @@ function safeGlobals() {
     Symbol,
     parseInt,
     parseFloat,
+    // base64 to and from bytes (readDriveFile `base64`, writeDriveFile `base64`).
+    atob,
+    btoa,
     isNaN,
     isFinite,
     undefined,
