@@ -8,7 +8,7 @@ import * as hist from '../../app/userland/webterm/js/lib/history.js'
 import { diffLines, hunks, stats, unified } from '../../app/userland/webterm/js/lib/diff.js'
 import * as fmt from '../../app/userland/webterm/js/lib/format.js'
 import { friendlyError, cleanMessage } from '../../app/userland/webterm/js/lib/errors.js'
-import { aiLineAllowed, aiLineKeys, classifyAiLine } from '../../app/userland/webterm/js/lib/ai-run.js'
+import { aiLineAllowed, aiLineKeys, classifyAiLine, wasmLine } from '../../app/userland/webterm/js/lib/ai-run.js'
 import { commandPrefixes } from '../../app/lib/command-prefix.ts'
 import { parser } from '../../app/userland/webterm/js/lib/parser.js'
 
@@ -206,7 +206,7 @@ describe('diff', () => {
 })
 
 describe('commands the AI runs', () => {
-  const opts = { expand: (l) => l.replace(/^ll\b/, 'ls -l').replace(/^\?/, 'ai'), known: (n) => n !== 'nope' }
+  const opts = { expand: (l) => l.replace(/^ll\b/, 'ls -l').replace(/^\?/, 'ai'), known: (n) => n !== 'nope' && !n.endsWith('.wasm') }
   const kind = (l) => classifyAiLine(l, opts).kind
 
   it('runs commands that only look at once', () => {
@@ -222,6 +222,12 @@ describe('commands the AI runs', () => {
     expect(kind('ls && mv a b')).toBe('change')
     expect(kind('grep TODO > todo.txt')).toBe('change')
     expect(kind('cat "a > b"')).toBe('look')
+  })
+
+  it('asks before running a WebAssembly program or sending a request', () => {
+    expect(kind('wasm tool.wasm a.txt')).toBe('change')
+    expect(kind('./bin/tool.wasm --help')).toBe('change')
+    expect(kind('http api.github.com/user --secret GITHUB_TOKEN')).toBe('change')
   })
 
   it("refuses the user's own commands and what isn't there", () => {
@@ -249,6 +255,21 @@ describe('allowing commands like this one for the AI chat', () => {
     expect(keys('linux git status && npm test')).toEqual(['linux git status', 'linux npm test'])
     expect(keys('linux echo $(id)')).toBe(null)
     expect(keys('ls')).toBe(null)
+  })
+
+  it('keeps a WebAssembly program by its file, and always asks before a request', () => {
+    expect(keys('wasm ./tool.wasm a b')).toEqual(['wasm ./tool.wasm'])
+    expect(keys('./tool.wasm c')).toEqual(['wasm ./tool.wasm'])
+    expect(keys('http x.org')).toBe(null)
+    expect(keys('rm a && http x.org')).toBe(null)
+  })
+
+  it('reads ./tool.wasm as wasm ./tool.wasm', () => {
+    expect(wasmLine('./tool.wasm a b')).toBe('wasm ./tool.wasm a b')
+    expect(wasmLine('  bin/x.WASM')).toBe('  wasm bin/x.WASM')
+    expect(wasmLine('ls x.wasm')).toBe('ls x.wasm')
+    expect(wasmLine('x.wasmy')).toBe('x.wasmy')
+    expect(wasmLine('mine.wasm', (n) => n === 'mine.wasm')).toBe('mine.wasm')
   })
 
   it('runs a line without asking only when every key was allowed', () => {

@@ -103,6 +103,7 @@ describe('guides from the API reference', () => {
     expect(ids).toContain('nomad.fs');
     expect(ids).toContain('webmcp');
     expect(ids).toContain('spa');
+    expect(ids).toContain('wasm');
   });
 });
 
@@ -126,6 +127,32 @@ describe('execute modules', () => {
     expect(JSON.parse(value)).toEqual({ text: 'hello', published: 'ok' });
     expect(calls[0]).toMatchObject({ target: 'readDriveFile', args: { path: '/index.html' } });
     expect(calls[1]).toMatchObject({ target: 'page', name: 'publishPost', args: { path: '/index.html' } });
+  });
+
+  it('runs WebAssembly a module read from a drive as base64, but still has no eval', async () => {
+    // (module (func (export "add") (param i32 i32) (result i32) local.get 0 local.get 1 i32.add))
+    const wasm = Buffer.from([
+      0, 0x61, 0x73, 0x6d, 1, 0, 0, 0, 1, 7, 1, 0x60, 2, 0x7f, 0x7f, 1, 0x7f, 3, 2, 1, 0, 7, 7, 1, 3, 0x61, 0x64, 0x64,
+      0, 0, 0x0a, 9, 1, 7, 0, 0x20, 0, 0x20, 1, 0x6a, 0x0b,
+    ]).toString('base64');
+    const code = [
+      "import { nomad } from 'nomad:runtime'",
+      'export default async function main() {',
+      "  const b64 = await nomad.readDriveFile({ path: '/add.wasm', base64: true })",
+      '  const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))',
+      '  const { instance } = await WebAssembly.instantiate(bytes)',
+      '  return instance.exports.add(40, 2)',
+      '}',
+    ].join('\n');
+    let asked;
+    const value = await runModule(code, {}, async (call) => {
+      asked = call.args;
+      return wasm;
+    });
+    expect(asked).toEqual({ path: '/add.wasm', base64: true });
+    expect(value).toBe('42');
+    const evil = "import { nomad } from 'nomad:runtime'\nexport default async function main() { return eval('1 + 1') }";
+    await expect(runModule(evil, {}, async () => null)).rejects.toThrow(/Code generation from strings disallowed/);
   });
 
   it('rejects any import other than nomad:runtime', () => {

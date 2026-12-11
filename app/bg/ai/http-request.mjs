@@ -114,6 +114,7 @@ export async function runHttpRequest(args, deps) {
   }
   return {
     status: res.status,
+    ...(res.statusText ? { statusText: String(res.statusText) } : {}),
     ok: res.status >= 200 && res.status < 300,
     url: clean(url.href),
     ...(hops ? { redirects: hops } : {}),

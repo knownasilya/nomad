@@ -23,6 +23,10 @@
       "pattern": "^/.*[^/]$",
       "description": "Absolute in-drive path to an HTML app shell served (200 rewrite, URL unchanged) when a page navigation misses. Real files always win. Supersedes the legacy /.ui/ui.html convention."
     },
+    "crossOriginIsolated": {
+      "type": "boolean",
+      "description": "When true, every page and file of the drive is served with COOP same-origin and COEP credentialless, so its pages are cross-origin isolated: SharedArrayBuffer and threaded WebAssembly work. Plain WebAssembly works without it."
+    },
     "collaborative": {
       "type": "boolean",
       "description": "Whether the drive accepts new writers (multi-writer unlocked). Managed by nomad.fs.configure."

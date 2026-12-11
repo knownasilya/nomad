@@ -84,6 +84,17 @@ function bundleApplication() {
       format: 'es',
       exports: true,
     }),
+    // The terminal's `wasm` and `http` commands: their rules (app/lib/terminal-tools.ts) as a module,
+    // and the Worker that runs a WASI program, with @bjorn3/browser_wasi_shim.
+    bundle(p(appDir, 'lib/terminal-tools.ts'), p(userlandDir, 'webterm/js/lib/terminal-tools.build.js'), {
+      browserify: true,
+      format: 'es',
+      exports: true,
+    }),
+    bundle(p(userlandDir, 'webterm/js/wasm/worker.ts'), p(userlandDir, 'webterm/js/lib/wasm-worker.build.js'), {
+      browserify: true,
+      format: 'iife',
+    }),
     bundle(p(userlandDir, 'site-info/js/main.js'), p(userlandDir, 'site-info/js/main.build.js'), {
       browserify: true,
     }),

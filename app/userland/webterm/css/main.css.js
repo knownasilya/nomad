@@ -123,6 +123,32 @@ const cssStr = css`
     color: var(--term-error);
   }
 
+  /* An http response (builtins/http.js), colored like HTTPie's. */
+  .http-out .h-request,
+  .http-out .h-status {
+    color: var(--term-success);
+    font-weight: 600;
+  }
+  .http-out .h-status.bad {
+    color: var(--term-error);
+  }
+  .http-out .h-name {
+    color: var(--term-path);
+  }
+  .http-out .j-key {
+    color: var(--term-dir);
+  }
+  .http-out .j-string {
+    color: var(--term-success);
+  }
+  .http-out .j-number,
+  .http-out .j-literal {
+    color: var(--term-caret);
+  }
+  .http-out + .http-out {
+    margin-top: 6px;
+  }
+
   code {
     font: inherit;
   }

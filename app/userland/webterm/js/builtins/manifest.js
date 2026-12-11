@@ -9,6 +9,7 @@ export const GROUPS = [
   { id: 'versions', title: 'Versions' },
   { id: 'drive', title: 'Drives and pages' },
   { id: 'ai', title: 'AI' },
+  { id: 'run', title: 'Programs and requests' },
   { id: 'linux', title: 'Linux (experimental)' },
   { id: 'terminal', title: 'Terminal' },
   { id: 'installed', title: 'Installed commands' },
@@ -326,6 +327,48 @@ export default {
         { name: 'open', abbr: 'o', help: 'Open this chat in the AI sidebar', boolean: true },
       ],
       examples: ['? what does this site do', 'ai add a dark mode to style.css', 'ai -n summarize posts/'],
+    },
+
+    // programs and requests
+    {
+      name: 'wasm',
+      group: 'run',
+      raw: true,
+      ownFlags: true,
+      help: 'Run a WebAssembly (WASI) program in this folder (./tool.wasm works too)',
+      usage: 'wasm {file.wasm} [args…]',
+      autocomplete: 'files',
+      details:
+        'Runs a command-line program built for wasm32-wasi (Rust, C, Go, Zig and others build one), with the folder you are in as its /. It reads and writes files there; what it wrote, made or removed is saved to the drive when it ends (versions shows the change, restore puts it back). It has no network and sees nothing else, and its arguments are passed as typed. Stop (Ctrl+C) ends it and keeps nothing.',
+      examples: ['wasm ./bin/hello.wasm', './bin/convert.wasm data.csv out.json', 'wasm qjs.wasm script.js'],
+    },
+    {
+      name: 'http',
+      group: 'run',
+      raw: true,
+      ownFlags: true,
+      help: 'Send an HTTP request, like HTTPie, with your saved secrets',
+      usage: 'http [METHOD] {url} [Name:value | field=value | field:=json | param==value]… [--secret NAME]',
+      details:
+        'Written like HTTPie: Name:value is a header, field=value a JSON field (a form field with --form), field:=json a raw JSON value (count:=3, tags:=\'["a","b"]\'), and param==value a query parameter. With fields the method is POST, else GET, and an address without a scheme is https://. --secret NAME adds one of your saved secrets (My Library → Secrets) where you set it to go, only to that secret’s hosts, and takes its value back out of what comes back: neither this page nor the AI ever sees it. Requests to this computer are refused, and your own network needs a secret for that host. > file saves only the body.',
+      options: [
+        { name: 'secret', abbr: 's', help: 'NAME: add a saved secret (repeat for more)' },
+        { name: 'form', abbr: 'f', help: 'Send the fields as a form, not JSON', boolean: true },
+        { name: 'json', abbr: 'j', help: 'Send the fields as JSON (the default)', boolean: true },
+        { name: 'raw', help: 'TEXT: send this as the body', boolean: false },
+        { name: 'headers', abbr: 'h', help: 'Show the response headers only', boolean: true },
+        { name: 'body', abbr: 'b', help: 'Show the response body only', boolean: true },
+        { name: 'verbose', abbr: 'v', help: 'Show the request too', boolean: true },
+        { name: 'print', abbr: 'p', help: 'WHAT: H request headers, B request body, h response headers, b body' },
+        { name: 'offline', help: 'Show the request without sending it', boolean: true },
+      ],
+      examples: [
+        'http api.github.com/user --secret GITHUB_TOKEN',
+        'http POST httpbin.org/post name=Ada age:=36 Accept:application/json',
+        'http httpbin.org/get q==nomad -h',
+        'http -f POST example.com/form title=Hello',
+        'http api.github.com/repos/knownasilya/nomad > repo.json',
+      ],
     },
 
     // linux

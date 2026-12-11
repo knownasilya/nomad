@@ -6,5 +6,6 @@ export default {
   save: 'promise', // ({ name, create?, note?, hosts?, inject?, chat?, value? }) -> record; value '' keeps the old one
   remove: 'promise', // (name)
   setJobGrant: 'promise', // (name, jobId, allowed): let a Job use it on this computer, or stop it
+  request: 'promise', // ({ method, url, headers, secrets, body | json | form }) -> the response, values taken out; nomad://webterm only
   watch: 'readable', // 'changed' when a secret changes or is used
 };

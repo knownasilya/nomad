@@ -22,7 +22,7 @@ import { writeToClipboard } from 'nomad://app-stdlib/js/clipboard.js';
 import * as line from './lib/line.js';
 import * as hist from './lib/history.js';
 import { friendlyError } from './lib/errors.js';
-import { aiLineAllowed, aiLineKeys, classifyAiLine } from './lib/ai-run.js';
+import { aiLineAllowed, aiLineKeys, classifyAiLine, wasmLine } from './lib/ai-run.js';
 // app/lib/command-prefix.ts, bundled by scripts/build.js.
 import { commandPrefixes } from './lib/command-prefix.build.js';
 import { render as litRender } from 'nomad://app-stdlib/vendor/lit-element/lit-html/lit-html.js';
@@ -574,7 +574,7 @@ class WebTerm extends LitElement {
       this.printError(err, block);
       return false;
     }
-    input = expandAlias(input);
+    input = wasmLine(expandAlias(input), (name) => !!this.commands[name]);
 
     // The AI takes the rest of the line as it was typed (quotes and all).
     const head = input.trim().split(/\s+/)[0];
@@ -1682,6 +1682,8 @@ function expandAlias(input) {
 
 // A raw command (ai) gets its leading flags and the rest of the line as typed.
 function rawArgv(rest, command) {
+  // A command that reads its own flags (http) gets the whole line; its options are for help only.
+  if (command.ownFlags) return [{}, rest.trim()];
   const opts = {};
   const known = new Map();
   for (const o of command.options || []) {
@@ -1747,6 +1749,7 @@ function resultToText(res) {
   if (res == null) return '';
   if (typeof res === 'string') return res;
   if (typeof res === 'number' || typeof res === 'boolean') return String(res);
+  if (typeof res.toFile === 'function') return res.toFile();
   if (typeof res.toText === 'function') return res.toText();
   if (res instanceof TemplateResult || res instanceof HTMLElement) {
     throw new Error("This command's output can't be written to a file");

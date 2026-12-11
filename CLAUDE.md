@@ -363,6 +363,13 @@ event on the chat stream, the terminal runs the line where the user sees it, and
 `aiShell.terminalResult(id, …)` (only the asking webContents can). Which commands run at once, which
 wait for the user's yes, and which are refused is `webterm/js/lib/ai-run.js` (tests
 `tests/unit/webterm.test.js`); a command that changes the drive must stay in its ask list.
+The terminal's `wasm` (a WASI program, `./tool.wasm` too, run in a Worker over the folder in memory,
+changes written back when it ends; `webterm/js/builtins/wasm.js`, `js/wasm/worker.ts` bundled to
+`js/lib/wasm-worker.build.js` with `@bjorn3/browser_wasi_shim`) and `http` (HTTPie syntax,
+`builtins/http.js`) take their rules from `app/lib/terminal-tools.ts` (bundled to
+`js/lib/terminal-tools.build.js`; tests `tests/unit/terminal-tools.test.js`). `http --secret NAME` goes
+through internal `nomad.secrets.request` (only nomad://webterm), which runs the AI's `runHttpRequest`
+in bg, so the page never holds a value. Both are in the AI's ask list; `http` always asks.
 
 ### The Linux machine (ADR-0050, experimental)
 
@@ -948,8 +955,9 @@ addresses only with a secret for that host. `executeTool` in `ai.ts` redacts eve
 every tool result (`[secret NAME]`). The sidebar and phone ask `aiSecretUse:<NAME>` once per turn. A
 Job uses only the secrets ticked for it on the secret (the local `jobs` list, not the Job record).
 `stageRules().secrets` keeps them from page turns and the loopback MCP's other programs. UI is My
-Library → Secrets over the internal `nomad.secrets` API (writes only from `nomad://library`). Never
-add an API that returns a value.
+Library → Secrets over the internal `nomad.secrets` API (writes only from `nomad://library`; its
+`request`, for the drive terminal's `http`, only from `nomad://webterm`). Never add an API that
+returns a value.
 
 ### Passkeys for websites (ADR-0049)
 
