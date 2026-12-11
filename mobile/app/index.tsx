@@ -85,6 +85,8 @@ import { showLabel } from '../lib/tooltip'
 import { routeLink, FEED_JS } from '../lib/webLinks'
 import { isWidgetLink, parseWidgetLink, type WidgetLink } from '../lib/widgetLinks'
 import { useSearchWidget } from '../lib/useSearchWidget'
+import { useDriveTitles } from '../lib/useDriveTitles'
+import { withTitles } from '../lib/driveTitles'
 import type { ItemLink } from '../lib/itemLinks'
 import { pushScreen, closeScreen, loadEntry, startEntry, pageLoaded, planStep, backAction, type NavEntry as StackEntry, type TabHistory } from '../lib/navStack'
 import { DRIVE_TEMPLATES, templateDrive } from '../lib/driveTemplates'
@@ -1805,14 +1807,24 @@ export default function Browser () {
   }, [spacesApi.activeSpace.rootDriveKey, spacesApi.activeSpace.ns, libraryOpen])
 
   // Library list = locally-known drives + registry drives not yet known here (type left undefined
-  // so opening auto-detects it).
+  // so opening auto-detects it). Each shows its drive's own title, kept on this phone and read
+  // again while the Library is open (lib/driveTitles.ts), so a drive added on another Device, or
+  // renamed there, has its name without being opened here first.
+  const driveTitles = useDriveTitles(backend.apps)
   const libraryDrives = useMemo<SavedDrive[]>(() => {
     const localKeys = new Set(persist.drives.map((d) => hyperKeyOf(d.url)))
     const extras = registryDrives
       .filter((rd) => rd.key && !localKeys.has(rd.key.toLowerCase()))
       .map((rd) => ({ url: `hyper://${rd.key}/`, name: shortKey(rd.key), type: rd.type as DriveType, ts: 0 }))
-    return [...persist.drives, ...extras]
-  }, [persist.drives, registryDrives])
+    return withTitles([...persist.drives, ...extras], driveTitles.titles)
+  }, [persist.drives, registryDrives, driveTitles.titles])
+  const refreshDriveTitles = driveTitles.refresh
+  const libraryDriveKeys = libraryDrives.map((d) => hyperKeyOf(d.url)).join(' ')
+  useEffect(() => {
+    if (libraryOpen && libraryDrives.length) refreshDriveTitles(libraryDrives).catch(() => {})
+    // Asks again only when the Library opens or its drives change (not when a title arrives).
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [libraryOpen, libraryDriveKeys, refreshDriveTitles])
 
   // The Space's drives, for the calendar to look for calendar drives among (ADR-0042 amendment).
   const calendarDriveUrls = useMemo(() => libraryDrives.map((d) => d.url), [libraryDrives])

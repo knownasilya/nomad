@@ -1092,7 +1092,7 @@ function hyperdriveEmpty (drive) {
 // A drive's display title (for the tab), following the render order: an
 // explicit index.json `title`, else index.html's <title>, else index.md's first
 // `#` heading. Null if none.
-async function readDriveTitle (reader) {
+export async function readDriveTitle (reader) {
   const json = await reader.read('/index.json')
   if (json) {
     try {
