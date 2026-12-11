@@ -37,6 +37,14 @@ export default {
     await machines.reset();
   },
 
+  // The machine's size (bg/machines/resources.ts): { memoryMiB?, cpus?, diskGiB? }. The disk only grows.
+  async resize(next: any) {
+    from(this, SETTINGS, 'Only Settings can change the Linux machine’s size');
+    const n = next && typeof next === 'object' ? next : {};
+    await machines.resize({ memoryMiB: n.memoryMiB, cpus: n.cpus, diskGiB: n.diskGiB });
+    return machines.status();
+  },
+
   async removeFiles() {
     from(this, SETTINGS, 'Only Settings can delete the Linux machine’s files');
     await machines.removeFiles();

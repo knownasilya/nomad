@@ -28,6 +28,10 @@ const AI_ASKS = {
     lead: 'The AI assistant wants to:',
     caution: "Only click 'Allow' if you asked the assistant for this and the command looks right.",
   },
+  // growLinuxMachine (ADR-0050 amendment 4): the user's own machine, not the site's.
+  aiLinuxGrow: {
+    lead: 'The AI assistant wants to:',
+  },
   // A Job on a run the user watches (ADR-0038): the page may be the one asking it to go further.
   jobPage: {
     lead: 'Your AI Job wants to:',
@@ -511,6 +515,12 @@ PermPrompt.styles = [
     .plan-note {
       display: block;
       font-size: 11.5px;
+    }
+
+    .grow-reason {
+      display: block;
+      margin: 0 0 6px;
+      font-style: italic;
     }
 
     .prompt-btns {

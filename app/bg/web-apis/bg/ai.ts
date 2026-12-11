@@ -112,8 +112,14 @@ import { keepSite, keepingPermit, siteLabel } from '../../ai/keep-grants.mjs';
 import { isPageAction } from '../../ai/page-control.mjs';
 import * as machines from '../../machines';
 import { driveMount, plainText } from '../../machines/rules';
+import { growRequest, shortOf, type Limits, type Resources } from '../../machines/resources';
 import {
+  LINUX_GROW_PERM,
   LINUX_RUN_PERM,
+  growPromptOpts,
+  growResultText,
+  linuxGrowTurn,
+  shortHint,
   createChatGrants,
   createOutputBuffer,
   linuxPromptOpts,
@@ -956,6 +962,14 @@ async function runChat(messages, sender, emitter, opts: any = {}) {
     terminal: typeof opts.terminalRun === 'function',
     linuxPrompt: opts.linuxPrompt === true,
   });
+  // A turn that may ask to make the machine bigger (linux-run.ts linuxGrowTurn): those, and the
+  // drive terminal's.
+  const linuxGrowHere = linuxGrowTurn({
+    stage: opts.stage,
+    terminal: typeof opts.terminalRun === 'function',
+    linuxPrompt: opts.linuxPrompt === true,
+    linuxGrowPrompt: opts.linuxGrowPrompt === true,
+  });
   const [resolved, active, memoryOn, linux] = await Promise.all([
     // A Drive's AI Config is for that Drive's own app, so the user's assistant skips it.
     resolveAiConfig(sender, driveUrl, { drive: !currentTab }),
@@ -964,7 +978,7 @@ async function runChat(messages, sender, emitter, opts: any = {}) {
     personal ? aiMemory.isEnabled() : false,
     // The user's Linux machine (ADR-0050 amendment 1): the sidebar, the loopback MCP, and a phone
     // that can show its prompt (linux-run.ts linuxTurn).
-    linuxTurnHere ? linuxState() : null,
+    linuxTurnHere || linuxGrowHere ? linuxState() : null,
   ]);
   const systemPrompt = resolved.systemPrompt;
   const runtime = active.runtime;
@@ -1015,7 +1029,9 @@ async function runChat(messages, sender, emitter, opts: any = {}) {
     // Asked from the drive terminal (ai-shell.ts): runTerminalCommand runs its commands there.
     terminal: typeof opts.terminalRun === 'function',
     // runLinux, while the user's Linux machine is on.
-    linux: !!linux,
+    linux: !!linux && linuxTurnHere,
+    // growLinuxMachine, the same, and in the drive terminal.
+    linuxGrow: !!linux && linuxGrowHere,
     ownerId: opts.ownerId,
   });
   // What the AI saves to use again in this chat: the store the caller passes (a Job's run), the
@@ -1068,7 +1084,9 @@ async function runChat(messages, sender, emitter, opts: any = {}) {
     // The user's skills by name and description; the model opens one with search (ADR-0034).
     offerTools && personal ? aiSkills.promptText() : '',
     offerTools && canControlPage ? PAGE_CONTROL_PROMPT : '',
-    offerTools && linux && hasCapability(catalog, 'runLinux') ? linuxPromptText(linux.net) : '',
+    offerTools && linux && hasCapability(catalog, 'runLinux')
+      ? linuxPromptText(linux.net, linux.resources, hasCapability(catalog, 'growLinuxMachine'))
+      : '',
     // The machine is off: the model can say where to turn it on, rather than that it has no shell.
     offerTools && personal && !job && linuxTurnHere && !linux ? LINUX_OFF_PROMPT : '',
     // A remote turn's writes stage into a Draft. Without this the model reads back the published
@@ -1880,14 +1898,38 @@ async function executeToolInner(name, args, sender, opts: any = {}) {
       // A run that could change the drive links back to this chat (ADR-0047).
       if (mount?.writable && origin) aiMade.noteDrive(mount.url, origin, {});
       const staged = await reportStaged();
-      return linuxResultText({
-        output: output.text(),
-        result,
-        timeoutMs: run.timeoutMs,
-        mounted: mount
-          ? { where: result.where || mount.cwd, writable: mount.writable, url: mount.url, draft: mount.draft, staged }
-          : null,
-      });
+      const text = output.text();
+      // A machine too small for the work says so, and how to get more (ADR-0050 amendment 4).
+      const hint = shortHint(shortOf(text, result), state.resources, hasCapability(catalog, 'growLinuxMachine'));
+      return (
+        linuxResultText({
+          output: text,
+          result,
+          timeoutMs: run.timeoutMs,
+          mounted: mount
+            ? { where: result.where || mount.cwd, writable: mount.writable, url: mount.url, draft: mount.draft, staged }
+            : null,
+        }) + (hint ? `\n${hint}` : '')
+      );
+    }
+    case 'growLinuxMachine': {
+      // More memory, processors or disk for the user's Linux machine (ADR-0050 amendment 4), after
+      // their yes each time. The terminal's turn has it too, for its `linux` lines.
+      if (!catalog?.personal || job || !hasCapability(catalog, 'growLinuxMachine')) {
+        throw new Error('growLinuxMachine is not available here');
+      }
+      const state = await linuxState();
+      if (!state) throw new Error('The Linux machine is off. The user turns it on in Settings → Experimental.');
+      const req = growRequest(args, state.resources, state.limits);
+      const allowed = await permit(`${LINUX_GROW_PERM}:${++linuxAsks}`, sender, growPromptOpts(req));
+      if (!allowed) {
+        throw new Error(
+          "The user didn't let the machine grow. Don't ask again for this; say what the work needed, or find a smaller way."
+        );
+      }
+      await machines.resize(req.next);
+      const after = await machines.status().catch(() => null);
+      return growResultText(req, { busy: !!after?.running });
     }
     case 'createDrive': {
       // A new drive, as the Create Drive dialog makes one (fg/modals/create-drive.js): the user's
@@ -2209,9 +2251,9 @@ async function readTextOrNull(ctx, url, opts = {}) {
 }
 
 // The user's Linux machine (bg/machines), when it is on: whether it reaches the internet.
-async function linuxState(): Promise<{ net: boolean } | null> {
+async function linuxState(): Promise<{ net: boolean; resources: Resources; limits: Limits } | null> {
   const st = await machines.status().catch(() => null);
-  return st && st.enabled ? { net: !!st.net } : null;
+  return st && st.enabled ? { net: !!st.net, resources: st.resources, limits: st.limits } : null;
 }
 
 // Sidebar chats whose user allowed Linux commands for the rest of the chat (linux-run.ts), and a
@@ -2604,8 +2646,8 @@ export async function callLocalTool(name, args, turn = null) {
     // A program on this machine driving the user's browser is the user's own AI (loopback only).
     personal: true,
     memory: await aiMemory.isEnabled(),
-    // runLinux, while the user's Linux machine is on (ADR-0050 amendment 1).
-    linux: !!(await linuxState()),
+    // runLinux and growLinuxMachine, while the user's Linux machine is on (ADR-0050 amendments 1, 4).
+    ...((await linuxState()) ? { linux: true, linuxGrow: true } : {}),
     skills: aiSkills.enabledList(),
     names: names.list(await vaultApps.spaceKey({ sender }).catch(() => null)).filter((r) => !r.hidden),
   });

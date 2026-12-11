@@ -382,6 +382,15 @@ export const PERMS = {
     dangerous: true,
     promptTrusted: true,
   },
+  // The user's AI asking to make their Linux machine bigger (growLinuxMachine, ADR-0050 amendment 4):
+  // more memory, processors or disk, a setting of this computer. Asked each time; the param numbers it.
+  aiLinuxGrow: {
+    persist: false,
+    idempotent: false,
+    alwaysDisallow: false,
+    requiresRefresh: false,
+    promptTrusted: true,
+  },
   // A plan of clicks the AI will make (planPageActions): one yes covers the ones in it. Asked each
   // time; the param numbers it.
   aiPagePlan: {
@@ -495,6 +504,7 @@ export const PERM_ICONS = {
   aiPagePlan: 'fas fa-list-ol',
   aiCreateDrive: 'fas fa-hdd',
   aiLinuxRun: 'fas fa-terminal',
+  aiLinuxGrow: 'fas fa-memory',
 };
 
 export function renderPermDesc({ html, bg, url, permId, permParam, permOpts }) {
@@ -628,6 +638,24 @@ export function renderPermDesc({ html, bg, url, permId, permParam, permOpts }) {
           : permOpts?.net
             ? html`<span class="plan-note">The machine can reach the internet.</span>`
             : ''}</span
+      >`;
+    }
+    case 'aiLinuxGrow': {
+      const changes = Array.isArray(permOpts?.changes) ? permOpts.changes : [];
+      return html`<span
+        >Make your Linux machine bigger:
+        <ul class="plan-steps">
+          ${changes.map(
+            (c) => html`<li><strong>${c.what}</strong>: ${c.from} → ${c.to}</li>`
+          )}
+        </ul>
+        ${permOpts?.reason ? html`<span class="grow-reason">“${permOpts.reason}”</span>` : ''}
+        <span class="plan-note"
+          >It restarts before its next command and keeps what you installed.${permOpts?.disk
+            ? ' The disk can’t shrink again without a Reset.'
+            : ''}
+          You can change this in Settings → Experimental.</span
+        ></span
       >`;
     }
     case 'aiCreateDrive':

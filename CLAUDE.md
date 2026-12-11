@@ -394,6 +394,10 @@ the chat read private data while the machine has internet, a drive is mounted on
 read-only unless `write`, and a Draft-staged drive mounts as its Draft, so its writes, binary files too, stage there (amendment 2). The phone shows the prompt from the
 PROMPT frame's `request` (kind `linux`, `mobile/lib/aiPrompts.ts`) and says so with `linuxPrompt`.
 Never give it to Jobs or page turns.
+Its size (memory, processors, disk) is set in the same Settings page and only the disk is grow-only
+(`app/bg/machines/resources.ts`, ADR-0050 amendment 4); a change restarts the machine once no command
+runs. The user's AI asks for more with `growLinuxMachine` (every turn with `runLinux`, and the drive
+terminal's), an `aiLinuxGrow` prompt each time (the phone's with `linuxGrowPrompt`).
 
 ### Links to the user's things in AI answers
 

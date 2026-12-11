@@ -14,6 +14,7 @@
 // nomad://shell-window and so trusted) rather than the active tab's (usually untrusted) webContents.
 
 import * as machines from '../../machines';
+import { sizeText } from '../../ai/linux-run';
 import { findWebContentsParentWindow } from '../../lib/electron';
 import { getActive, findTab } from '../../ui/tabs/manager';
 import {
@@ -146,10 +147,15 @@ function describeTab(pane, drive) {
 async function linuxFor(drive) {
   if (!drive || !drive.url || !drive.url.startsWith('hyper://')) return null;
   const st = await machines.status().catch(() => null);
-  return st && st.enabled ? { on: true, net: !!st.net } : null;
+  return st && st.enabled ? { on: true, net: !!st.net, size: sizeText(st.resources) } : null;
 }
 
-function describeTerminal(pane, drive, cwd, linux: { on: boolean; net: boolean } | null = null) {
+function describeTerminal(
+  pane,
+  drive,
+  cwd,
+  linux: { on: boolean; net: boolean; size?: string } | null = null
+) {
   const title = pane.title ? ` ("${pane.title}")` : '';
   const page =
     drive.url && drive.url.startsWith('hyper://')
@@ -172,7 +178,10 @@ function describeTerminal(pane, drive, cwd, linux: { on: boolean; net: boolean }
         'their yes, so put the work in one line. It is slow at heavy computing. ' +
         (linux.net
           ? 'It can reach the internet (`linux sudo apk add python3` installs a program).'
-          : 'It has no internet, so it can’t install programs; the user can allow that in Settings → Experimental.')
+          : 'It has no internet, so it can’t install programs; the user can allow that in Settings → Experimental.') +
+        (linux.size ? ` It has ${linux.size}.` : '') +
+        ' When a line runs out of memory or disk, or needs more processors, growLinuxMachine asks the user to ' +
+        'make it bigger; then run the line again.'
       : '')
   );
 }

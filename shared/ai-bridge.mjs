@@ -27,7 +27,9 @@
 //                                             body an aiSendData prompt names, egress.mjs
 //                                             requestPreview, or the Linux command an aiLinuxRun
 //                                             prompt shows, kind 'linux', for a Client whose
-//                                             REQUEST said linuxPrompt; `similar` labels a box that makes
+//                                             REQUEST said linuxPrompt, or the sizes an
+//                                             aiLinuxGrow prompt asks for, kind 'linuxGrow', for
+//                                             one that said linuxGrowPrompt too; `similar` labels a box that makes
 //                                             the yes last longer, and a yes with it ticked is
 //                                             allow: 'similar'. `wider` labels a second, wider choice
 //                                             beside it (all Linux commands, where `similar` is the

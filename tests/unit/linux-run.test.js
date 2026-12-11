@@ -4,6 +4,11 @@
 import { describe, it, expect } from 'vitest'
 import {
   CHAT_GRANT_LABEL,
+  LINUX_GROW_PERM,
+  growPromptOpts,
+  growResultText,
+  linuxGrowTurn,
+  shortHint,
   LINUX_OFF_PROMPT,
   MODEL_OUTPUT_MAX,
   cleanFolder,
@@ -26,6 +31,7 @@ import { buildCatalog } from '../../app/bg/ai/search-execute.mjs'
 import { readsPrivate } from '../../app/bg/ai/egress.mjs'
 import { toolSummary } from '../../app/bg/ai/tool-summary.mjs'
 import { driveMount } from '../../app/bg/machines/rules'
+import { growRequest } from '../../app/bg/machines/resources'
 import { PERMS, getPermId, renderPermDesc } from '../../app/lib/permissions'
 import { aiPromptText } from '../../mobile/lib/aiPrompts.ts'
 
@@ -322,5 +328,105 @@ describe('what the model reads', () => {
   it('tells the turn whether the machine has internet', () => {
     expect(linuxPromptText(true)).toMatch(/apk add/)
     expect(linuxPromptText(false)).toMatch(/no internet/)
+  })
+})
+
+// ADR-0050 amendment 4: the AI asks the user to make the machine bigger.
+describe('asking for a bigger machine', () => {
+  const grows = (cat) => cat.capabilities.some((c) => c.name === 'growLinuxMachine')
+  const now = { memoryMiB: 1024, cpus: 1, diskGiB: 4 }
+  const limits = { maxMemoryMiB: 4096, maxCpus: 8, maxDiskGiB: 64 }
+  const html = (strings, ...values) => strings.reduce((s, str, i) => s + str + (i < values.length ? flat(values[i]) : ''), '')
+  const flat = (v) => (Array.isArray(v) ? v.map(flat).join('') : v == null || v === false ? '' : String(v))
+  const text = (permOpts) =>
+    renderPermDesc({ html, bg: null, url: '', permId: 'aiLinuxGrow', permParam: '1', permOpts })
+      .replace(/<[^>]+>/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim()
+
+  it('is every turn that runs Linux commands, and the drive terminal’s', () => {
+    expect(linuxGrowTurn({ stage: 'sidebar' })).toBe(true)
+    expect(linuxGrowTurn({ stage: 'outside' })).toBe(true)
+    expect(linuxGrowTurn({ stage: 'sidebar', terminal: true })).toBe(true)
+    expect(linuxGrowTurn({ stage: 'phone', linuxPrompt: true, linuxGrowPrompt: true })).toBe(true)
+  })
+
+  it('is never a page, a Job, or a phone that can’t show its prompt', () => {
+    expect(linuxGrowTurn({ stage: 'page' })).toBe(false)
+    expect(linuxGrowTurn({ stage: 'job' })).toBe(false)
+    expect(linuxGrowTurn({ stage: 'page', terminal: true })).toBe(false)
+    expect(linuxGrowTurn({ stage: 'phone', linuxPrompt: true })).toBe(false)
+    expect(linuxGrowTurn({ stage: 'phone', linuxGrowPrompt: true })).toBe(false)
+  })
+
+  it('is in the catalog only with the machine on, never a Job’s', () => {
+    expect(grows(buildCatalog({ personal: true, linuxGrow: true }))).toBe(true)
+    // The terminal's turn grows it without running commands itself.
+    const terminal = buildCatalog({ personal: true, terminal: true, linuxGrow: true })
+    expect(grows(terminal)).toBe(true)
+    expect(has(terminal)).toBe(false)
+    expect(grows(buildCatalog({ personal: true, linux: true }))).toBe(false)
+    expect(grows(buildCatalog({ personal: false, linuxGrow: true }))).toBe(false)
+    expect(grows(buildCatalog({ personal: true, job: { extra: ['growLinuxMachine'] }, linuxGrow: true }))).toBe(false)
+    expect(readsPrivate('growLinuxMachine')).toBe(false)
+    expect(toolSummary('growLinuxMachine', { memoryGB: 2 })).toBe('Asking to make the Linux machine bigger')
+  })
+
+  it('asks every time, and isn’t a dangerous prompt', () => {
+    expect(getPermId(`${LINUX_GROW_PERM}:7`)).toBe('aiLinuxGrow')
+    expect(PERMS.aiLinuxGrow).toMatchObject({ persist: false, idempotent: false, promptTrusted: true })
+    expect(PERMS.aiLinuxGrow.dangerous).toBeFalsy()
+  })
+
+  it('shows what grows, from and to, and why', () => {
+    const opts = growPromptOpts(growRequest({ memoryGB: 2, diskGB: 16, reason: 'Installing PyTorch needs about 6 GB' }, now, limits))
+    const shown = {
+      changes: [
+        { what: 'Memory', from: '1 GB', to: '2 GB' },
+        { what: 'Disk', from: '4 GB', to: '16 GB' },
+      ],
+      reason: 'Installing PyTorch needs about 6 GB',
+      disk: true,
+    }
+    expect(opts).toEqual({ ...shown, request: { kind: 'linuxGrow', ...shown } })
+    expect(text(opts)).toBe(
+      'Make your Linux machine bigger: Memory : 1 GB → 2 GB Disk : 4 GB → 16 GB “Installing PyTorch needs about 6 GB” ' +
+        'It restarts before its next command and keeps what you installed. The disk can’t shrink again without a Reset. ' +
+        'You can change this in Settings → Experimental.'
+    )
+    expect(text(growPromptOpts(growRequest({ cpus: 4, reason: 'make -j4' }, now, limits)))).not.toMatch(/shrink/)
+  })
+
+  it('on the phone too', () => {
+    const { request } = growPromptOpts(growRequest({ diskGB: 8, reason: 'A big download' }, now, limits))
+    const p = aiPromptText('aiLinuxGrow:3', null, request)
+    expect(p.title).toBe('Allow AI to make Linux bigger?')
+    expect(p.icon).toBe('memory')
+    expect(p.request).toEqual([
+      { text: 'Disk: 4 GB → 8 GB' },
+      { text: '“A big download”' },
+      { text: 'The disk can’t shrink again without a Reset.' },
+    ])
+    expect(aiPromptText('aiLinuxGrow:4', null, null).request[0].warn).toBe(true)
+  })
+
+  it('tells the model what it got', () => {
+    const req = growRequest({ memoryGB: 3, reason: 'x' }, now, limits)
+    expect(growResultText(req)).toBe(
+      'The user said yes: memory 1 GB → 3 GB. The machine now has 3 GB memory, 1 processor, 4 GB disk. ' +
+        'It restarts with them on the next command; what was installed in it stays. Run the command again.'
+    )
+    expect(growResultText(req, { busy: true })).toMatch(/once the commands running in it end/)
+  })
+
+  it('points a run that was too small at growLinuxMachine, or at Settings', () => {
+    expect(shortHint('disk', now, true)).toMatch(/out of disk space \(it has a 4 GB disk\)\. growLinuxMachine/)
+    expect(shortHint('memory', now, false)).toMatch(/out of memory \(it has 1 GB of memory\)\. The user can make it bigger in Settings/)
+    expect(shortHint(null, now, true)).toBe('')
+  })
+
+  it('tells the turn its size and that it can ask', () => {
+    expect(linuxPromptText(false, now, true)).toMatch(/It has 1 GB of memory, 1 processor and a 4 GB disk\. When a command needs more/)
+    expect(linuxPromptText(false, now, false)).not.toMatch(/growLinuxMachine/)
   })
 })

@@ -172,7 +172,9 @@ export function createAiBridge ({ swarm, getVault }) {
           chat: typeof opts.chat === 'string' ? opts.chat : null,
           // This phone shows the Linux machine's prompt (mobile/lib/aiPrompts.ts), so the AI panel's
           // turn may run commands on the computer's Linux machine (ADR-0050 amendment 1).
-          linuxPrompt: opts.personal === true
+          linuxPrompt: opts.personal === true,
+          // …and the prompt to make that machine bigger (growLinuxMachine, ADR-0050 amendment 4).
+          linuxGrowPrompt: opts.personal === true
         }
       })
       if (steer) {

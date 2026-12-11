@@ -44,6 +44,7 @@ describe('vault tools: permissions', () => {
         !c.gates?.secrets &&
         !c.gates?.terminal &&
         !c.gates?.linux &&
+        !c.gates?.linuxGrow &&
         !c.namedDescription &&
         c.name !== 'openTab' &&
         c.name !== 'createDrive' &&

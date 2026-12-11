@@ -15,6 +15,16 @@ const STATE_TEXT = {
   error: 'Something went wrong',
 };
 
+// The sizes the machine can have (app/bg/machines/resources.ts).
+const MEMORY_CHOICES_MIB = [512, 1024, 2048, 3072, 4096];
+const CPU_CHOICES = [1, 2, 4, 6, 8, 12, 16];
+const DISK_CHOICES_GIB = [4, 8, 16, 32, 64, 128];
+const GIB = 1024 * 1024 * 1024;
+
+const memoryText = (mib) =>
+  mib < 1024 ? `${mib} MB` : `${+(mib / 1024).toFixed(1)} GB`;
+const cpuText = (n) => `${n} processor${n === 1 ? '' : 's'}`;
+
 function sizeText(bytes) {
   if (!bytes) return 'nothing';
   if (bytes < 1024 * 1024) return `${Math.max(1, Math.round(bytes / 1024))} KB`;
@@ -105,6 +115,40 @@ class ExperimentalSettingsView extends LitElement {
           color: var(--text-color--light);
           line-height: 1.5;
           margin: 12px 0 2px;
+        }
+        .size {
+          display: grid;
+          grid-template-columns: max-content minmax(0, 1fr);
+          align-items: baseline;
+          gap: 8px 12px;
+          margin: 14px 0 4px;
+        }
+        .size h3 {
+          grid-column: 1 / -1;
+          margin: 0;
+          font-size: 13px;
+          font-weight: 600;
+        }
+        .size label {
+          margin: 0;
+          font-weight: 500;
+        }
+        .size .field select {
+          min-width: 140px;
+        }
+        .size .field small {
+          display: block;
+          margin-top: 3px;
+          font-size: inherit;
+          color: var(--text-color--light);
+          line-height: 1.4;
+        }
+        .pending {
+          display: flex;
+          gap: 6px;
+          align-items: baseline;
+          margin: 8px 0 0;
+          color: var(--text-color--light);
         }
         code {
           font-family: var(--code-font, monospace);
@@ -223,13 +267,20 @@ class ExperimentalSettingsView extends LitElement {
           private.</span
         >
       </label>
+      ${this.renderSize(m)}
       <div class="status ${m.state}" role="status">
         <span class="dot"></span>
         <span class="what"
           >${STATE_TEXT[m.state] || m.state}${m.state === 'downloading'
             ? pct
             : ''}
-          ${detail ? html`<small>${detail}</small>` : ''}</span
+          ${detail ? html`<small>${detail}</small>` : ''}
+          ${m.current
+            ? html`<small
+                >${memoryText(m.current.memoryMiB)} memory,
+                ${cpuText(m.current.cpus)}, ${m.current.diskGiB} GB disk</small
+              >`
+            : ''}</span
         >
         <span class="hint">Using ${sizeText(m.diskBytes)}</span>
       </div>
@@ -271,10 +322,91 @@ class ExperimentalSettingsView extends LitElement {
         sidebar, the @Assistant in a chat, your phone’s AI panel, and other
         programs on this computer that use Nomad’s AI tools. It asks before
         each command, and a drive it works in is read-only unless you let it
-        change files there. Heavy number work is much slower than on the
+        change files there. When a command needs more memory, processors or
+        disk, it can ask you to make the machine bigger. Heavy number work is much slower than on the
         computer itself.
       </p>
     `;
+  }
+
+  // Memory, processors and disk (ADR-0050 amendment 4). Memory and processors up to what this
+  // computer can give; the disk only grows.
+  renderSize(m) {
+    const r = m.resources;
+    const lim = m.limits;
+    if (!r || !lim) return '';
+    const off = !!this.busy || m.state === 'downloading';
+    const memory = MEMORY_CHOICES_MIB.filter(
+      (v) => v <= lim.maxMemoryMiB || v === r.memoryMiB,
+    );
+    const cpus = CPU_CHOICES.filter((v) => v <= lim.maxCpus || v === r.cpus);
+    const floor = Math.max(r.diskGiB, Math.ceil((m.diskSize || 0) / GIB));
+    const disk = DISK_CHOICES_GIB.filter(
+      (v) => v >= floor && (v <= lim.maxDiskGiB || v === r.diskGiB),
+    );
+    const option = (v, current, text) =>
+      html`<option value=${v} ?selected=${v === current}>${text}</option>`;
+    return html`
+      <div class="size">
+        <h3>Size</h3>
+        <label for="linux-memory">Memory</label>
+        <span class="field">
+          <select
+            id="linux-memory"
+            ?disabled=${off}
+            @change=${(e) => this.onResize({ memoryMiB: +e.target.value })}
+          >
+            ${memory.map((v) => option(v, r.memoryMiB, memoryText(v)))}
+          </select>
+          <small
+            >Up to ${memoryText(lim.maxMemoryMiB)}, half of this computer’s
+            memory. Builds, compilers and big data need more.</small
+          >
+        </span>
+        <label for="linux-cpus">Processors</label>
+        <span class="field">
+          <select
+            id="linux-cpus"
+            ?disabled=${off}
+            @change=${(e) => this.onResize({ cpus: +e.target.value })}
+          >
+            ${cpus.map((v) => option(v, r.cpus, cpuText(v)))}
+          </select>
+          <small
+            >Helps programs that do several things at once, like
+            <code>make -j</code>. Each one is slower than this computer’s
+            own.</small
+          >
+        </span>
+        <label for="linux-disk">Disk</label>
+        <span class="field">
+          <select
+            id="linux-disk"
+            ?disabled=${off}
+            @change=${(e) => this.onResize({ diskGiB: +e.target.value })}
+          >
+            ${disk.map((v) => option(v, r.diskGiB, `${v} GB`))}
+          </select>
+          <small
+            >Where the programs you install go. It takes only what it holds,
+            and can grow but not shrink; Reset empties it.</small
+          >
+        </span>
+      </div>
+      ${m.restartPending
+        ? html`<p class="pending" role="status">
+            <span class="fas fa-sync-alt" aria-hidden="true"></span>
+            <span
+              >It restarts with the new size when its commands finish. What you
+              installed stays.</span
+            >
+          </p>`
+        : ''}
+    `;
+  }
+
+  onResize(change) {
+    this.act('resize', () => nomad.machines.resize(change));
   }
 
   async act(name, fn, done) {
