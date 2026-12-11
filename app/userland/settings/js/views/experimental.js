@@ -1,4 +1,4 @@
-import { LitElement, html, css } from 'lit';
+import { LitElement, html, svg, css } from 'lit';
 import generalCSS from '../../css/views/general.css.js';
 import * as toast from '../../../app-stdlib/js/com/toast.js';
 
@@ -25,6 +25,19 @@ const memoryText = (mib) =>
   mib < 1024 ? `${mib} MB` : `${+(mib / 1024).toFixed(1)} GB`;
 const cpuText = (n) => `${n} processor${n === 1 ? '' : 's'}`;
 
+// Memory and disk use, from MiB.
+const mibText = (mib) =>
+  mib < 1
+    ? `${Math.round(mib * 1024)} KB`
+    : mib < 1024
+      ? `${Math.round(mib)} MB`
+      : `${(mib / 1024).toFixed(1)} GB`;
+const pctText = (v) => `${Math.round(v)}%`;
+
+// The graphs' drawing box (scaled to the panel's width).
+const CHART_W = 300;
+const CHART_H = 64;
+
 function sizeText(bytes) {
   if (!bytes) return 'nothing';
   if (bytes < 1024 * 1024) return `${Math.max(1, Math.round(bytes / 1024))} KB`;
@@ -35,7 +48,11 @@ function sizeText(bytes) {
 
 class ExperimentalSettingsView extends LitElement {
   static get properties() {
-    return { machine: { type: Object }, busy: { type: String } };
+    return {
+      machine: { type: Object },
+      busy: { type: String },
+      usage: { type: Object },
+    };
   }
 
   static get styles() {
@@ -150,6 +167,147 @@ class ExperimentalSettingsView extends LitElement {
           margin: 8px 0 0;
           color: var(--text-color--light);
         }
+        :host {
+          --linux-cpu: #2864dc;
+          --linux-memory: #8a3ffc;
+          --linux-disk: #1a8a6e;
+          --linux-grid: rgba(0, 0, 0, 0.08);
+        }
+        @media (prefers-color-scheme: dark) {
+          :host {
+            --linux-cpu: #78a9ff;
+            --linux-memory: #be95ff;
+            --linux-disk: #3ddbb0;
+            --linux-grid: rgba(255, 255, 255, 0.1);
+          }
+        }
+        .usage {
+          margin: 14px 0 4px;
+        }
+        .usage h3 {
+          margin: 0 0 8px;
+          font-size: 13px;
+          font-weight: 600;
+        }
+        .usage h3 small {
+          font-weight: normal;
+          color: var(--text-color--light);
+          margin-left: 6px;
+        }
+        .usage .none {
+          margin: 0;
+          color: var(--text-color--light);
+        }
+        .graphs {
+          display: grid;
+          grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+          gap: 10px;
+        }
+        .graph {
+          padding: 10px 12px;
+          border-radius: 4px;
+          border: 1px solid var(--border-color--light);
+          background: var(--bg-color--default);
+          min-width: 0;
+        }
+        .graph header {
+          display: flex;
+          align-items: baseline;
+          justify-content: space-between;
+          gap: 8px;
+        }
+        .graph .name {
+          font-weight: 500;
+        }
+        .graph .now {
+          font-size: 18px;
+          font-weight: 600;
+          font-variant-numeric: tabular-nums;
+        }
+        .graph.cpu .now {
+          color: var(--linux-cpu);
+        }
+        .graph.memory .now {
+          color: var(--linux-memory);
+        }
+        .graph.disk .now {
+          color: var(--linux-disk);
+        }
+        .graph svg {
+          display: block;
+          width: 100%;
+          height: ${CHART_H}px;
+          margin: 6px 0 4px;
+        }
+        .graph svg .grid {
+          stroke: var(--linux-grid);
+          stroke-width: 1;
+          vector-effect: non-scaling-stroke;
+        }
+        .graph svg .line {
+          fill: none;
+          stroke-width: 1.5;
+          vector-effect: non-scaling-stroke;
+          stroke-linejoin: round;
+        }
+        .graph svg .area {
+          opacity: 0.16;
+        }
+        .graph.cpu svg .line {
+          stroke: var(--linux-cpu);
+        }
+        .graph.cpu svg .area {
+          fill: var(--linux-cpu);
+        }
+        .graph.memory svg .line {
+          stroke: var(--linux-memory);
+        }
+        .graph.memory svg .area {
+          fill: var(--linux-memory);
+        }
+        .graph small {
+          display: flex;
+          flex-wrap: wrap;
+          justify-content: space-between;
+          gap: 0 8px;
+          font-size: inherit;
+          color: var(--text-color--light);
+          font-variant-numeric: tabular-nums;
+        }
+        .graph small span {
+          white-space: nowrap;
+        }
+        .bar {
+          height: 10px;
+          margin: 34px 0 30px;
+          border-radius: 5px;
+          background: var(--linux-grid);
+          overflow: hidden;
+        }
+        .bar span {
+          display: block;
+          height: 100%;
+          min-width: 2px;
+          border-radius: 5px;
+          background: var(--linux-disk);
+        }
+        .per-cpu {
+          display: flex;
+          gap: 2px;
+          margin: 0 0 4px;
+        }
+        .per-cpu span {
+          flex: 1;
+          height: 4px;
+          border-radius: 2px;
+          background: var(--linux-grid);
+          overflow: hidden;
+        }
+        .per-cpu span i {
+          display: block;
+          height: 100%;
+          background: var(--linux-cpu);
+        }
         code {
           font-family: var(--code-font, monospace);
           background: var(--bg-color--secondary);
@@ -165,7 +323,9 @@ class ExperimentalSettingsView extends LitElement {
     super();
     this.machine = null;
     this.busy = '';
+    this.usage = null;
     this.watching = null;
+    this.loadingUsage = false;
   }
 
   async load() {
@@ -174,8 +334,23 @@ class ExperimentalSettingsView extends LitElement {
       this.watching = nomad.machines.watch();
       this.watching.addEventListener('changed', async () => {
         this.machine = await nomad.machines.status();
+        this.loadUsage();
       });
+      this.watching.addEventListener('usage', () => this.loadUsage());
     }
+    this.loadUsage();
+  }
+
+  // What the running machine uses (a new read every 2 seconds while it runs).
+  async loadUsage() {
+    if (this.loadingUsage) return;
+    this.loadingUsage = true;
+    try {
+      this.usage = await nomad.machines.usage();
+    } catch {
+      this.usage = null;
+    }
+    this.loadingUsage = false;
   }
 
   disconnectedCallback() {
@@ -284,6 +459,7 @@ class ExperimentalSettingsView extends LitElement {
         >
         <span class="hint">Using ${sizeText(m.diskBytes)}</span>
       </div>
+      ${this.renderUsage(m)}
       <div class="actions">
         ${m.state === 'missing' || m.state === 'error'
           ? html`<button
@@ -403,6 +579,144 @@ class ExperimentalSettingsView extends LitElement {
           </p>`
         : ''}
     `;
+  }
+
+  // Graphs of what it uses: processors and memory over the last 3 minutes, and the disk now.
+  renderUsage(m) {
+    if (m.state === 'missing' || m.state === 'downloading') return '';
+    const u = this.usage;
+    const points = (u && u.running && u.history) || [];
+    const minutes = Math.round(((u && u.historyMs) || 180000) / 60000);
+    if (m.state !== 'running' || !points.length) {
+      return html`<div class="usage">
+        <h3>Usage</h3>
+        <p class="none">
+          ${m.state === 'running'
+            ? 'Reading what it uses…'
+            : 'Graphs of its processors, memory and disk show here while it runs.'}
+        </p>
+      </div>`;
+    }
+    const last = points[points.length - 1];
+    const end = last.at;
+    const start = end - u.historyMs;
+    const cpuPts = points.map((p) => [p.at, p.cpu]);
+    const memPts = points.map((p) => [p.at, p.memoryUsedMiB]);
+    const lastCpu = [...points].reverse().find((p) => p.cpu != null);
+    const cpuNow = lastCpu ? lastCpu.cpu : null;
+    const cpuPeak = Math.max(0, ...points.map((p) => p.cpu || 0));
+    const memTotal = last.memoryTotalMiB || 0;
+    const memNow = last.memoryUsedMiB;
+    const memPeak = Math.max(0, ...points.map((p) => p.memoryUsedMiB || 0));
+    const cpus = u.cpus || 1;
+    const perCpu = lastCpu && lastCpu.cpus && lastCpu.cpus.length > 1 ? lastCpu.cpus : null;
+    const diskPct =
+      last.diskTotalMiB ? (last.diskUsedMiB / last.diskTotalMiB) * 100 : null;
+    return html`<div class="usage">
+      <h3>Usage <small>last ${minutes} minutes</small></h3>
+      <div class="graphs">
+        <section
+          class="graph cpu"
+          aria-label="Processors: ${cpuNow == null
+            ? 'reading'
+            : pctText(cpuNow)} now, at most ${pctText(cpuPeak)} in the last ${minutes} minutes"
+        >
+          <header>
+            <span class="name">Processors</span>
+            <span class="now">${cpuNow == null ? '–' : pctText(cpuNow)}</span>
+          </header>
+          ${this.chart(cpuPts, start, end, 100)}
+          ${perCpu
+            ? html`<div class="per-cpu" aria-hidden="true">
+                ${perCpu.map(
+                  (v) => html`<span><i style="width:${Math.round(v)}%"></i></span>`,
+                )}
+              </div>`
+            : ''}
+          <small
+            ><span>${cpuText(cpus)}</span
+            ><span>peak ${pctText(cpuPeak)}</span></small
+          >
+        </section>
+        <section
+          class="graph memory"
+          aria-label="Memory: ${memNow == null ? 'unknown' : mibText(memNow)} of ${mibText(
+            memTotal,
+          )} used now, at most ${mibText(memPeak)} in the last ${minutes} minutes"
+        >
+          <header>
+            <span class="name">Memory</span>
+            <span class="now">${memNow == null ? '–' : mibText(memNow)}</span>
+          </header>
+          ${this.chart(memPts, start, end, memTotal || 1)}
+          <small
+            ><span>of ${mibText(memTotal)}</span
+            ><span>peak ${mibText(memPeak)}</span></small
+          >
+        </section>
+        <section
+          class="graph disk"
+          aria-label="Disk: ${last.diskUsedMiB == null
+            ? 'unknown'
+            : mibText(last.diskUsedMiB)} of ${last.diskTotalMiB == null
+            ? 'unknown'
+            : mibText(last.diskTotalMiB)} used"
+        >
+          <header>
+            <span class="name">Disk</span>
+            <span class="now"
+              >${last.diskUsedMiB == null ? '–' : mibText(last.diskUsedMiB)}</span
+            >
+          </header>
+          <div class="bar" aria-hidden="true">
+            <span style="width:${diskPct == null ? 0 : Math.min(100, diskPct).toFixed(1)}%"></span>
+          </div>
+          <small
+            ><span
+              >of ${last.diskTotalMiB == null ? '–' : mibText(last.diskTotalMiB)}</span
+            ><span>${diskPct == null ? '' : `${pctText(diskPct)} full`}</span></small
+          >
+        </section>
+      </div>
+    </div>`;
+  }
+
+  // A line over time, 0 to `max`, from `start` to `end`; a missing value breaks the line.
+  chart(pts, start, end, max) {
+    const span = Math.max(1, end - start);
+    const x = (t) => (((t - start) / span) * CHART_W).toFixed(1);
+    const y = (v) =>
+      (CHART_H - Math.min(1, Math.max(0, v / max)) * (CHART_H - 2) - 1).toFixed(1);
+    const runs = [];
+    let cur = [];
+    for (const [t, v] of pts) {
+      if (t < start) continue;
+      if (v == null) {
+        if (cur.length) runs.push(cur);
+        cur = [];
+      } else cur.push([x(t), y(v)]);
+    }
+    if (cur.length) runs.push(cur);
+    const line = (r) =>
+      r.length === 1
+        ? `M${r[0][0]},${r[0][1]}h1`
+        : r.map(([px, py], i) => `${i ? 'L' : 'M'}${px},${py}`).join('');
+    const area = (r) =>
+      `M${r[0][0]},${CHART_H}` +
+      r.map(([px, py]) => `L${px},${py}`).join('') +
+      `L${r[r.length - 1][0]},${CHART_H}Z`;
+    return html`<svg
+      viewBox="0 0 ${CHART_W} ${CHART_H}"
+      preserveAspectRatio="none"
+      aria-hidden="true"
+    >
+      ${svg`
+        <line class="grid" x1="0" x2="${CHART_W}" y1="${y(max / 2)}" y2="${y(max / 2)}"></line>
+        <line class="grid" x1="0" x2="${CHART_W}" y1="${CHART_H - 0.5}" y2="${CHART_H - 0.5}"></line>
+        ${runs.map((r) => svg`<path class="area" d="${area(r)}"></path>`)}
+        ${runs.map((r) => svg`<path class="line" d="${line(r)}"></path>`)}
+      `}
+    </svg>`;
   }
 
   onResize(change) {

@@ -398,6 +398,9 @@ Its size (memory, processors, disk) is set in the same Settings page and only th
 (`app/bg/machines/resources.ts`, ADR-0050 amendment 4); a change restarts the machine once no command
 runs. The user's AI asks for more with `growLinuxMachine` (every turn with `runLinux`, and the drive
 terminal's), an `aiLinuxGrow` prompt each time (the phone's with `linuxGrowPrompt`).
+Settings graphs what it uses (ADR-0050 amendment 5): the utility process reads the guest's `/proc`
+and `df` every 2 s while it runs (`app/bg/machines/usage.ts`), the host keeps 3 minutes, and Settings
+reads them with internal `nomad.machines.usage()` and the `usage` event of `watch()`.
 
 ### Links to the user's things in AI answers
 

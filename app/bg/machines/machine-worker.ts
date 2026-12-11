@@ -288,6 +288,20 @@ async function run(msg: Msg) {
   }
 }
 
+// One read of what the machine uses (usage.ts): its own process beside the user's commands.
+async function sample(msg: Msg) {
+  try {
+    if (!vm) throw new Error('not running');
+    const r = await vm.exec('sh', ['-c', String(msg.command)], {
+      signal: AbortSignal.timeout(Number(msg.timeout) || 4000),
+      maxBuffer: 256 * 1024,
+    });
+    post({ type: 'sample', sampleId: msg.sampleId, text: String((r && r.stdout) || '') });
+  } catch (err: any) {
+    post({ type: 'sample', sampleId: msg.sampleId, error: (err && err.message) || String(err) });
+  }
+}
+
 async function stop() {
   for (const r of runs.values()) {
     try {
@@ -317,6 +331,8 @@ parent.on('message', (event: any) => {
     });
   } else if (msg.type === 'run') {
     run(msg);
+  } else if (msg.type === 'sample') {
+    sample(msg);
   } else if (msg.type === 'kill') {
     const r = runs.get(msg.id);
     if (r) {

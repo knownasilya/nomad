@@ -25,6 +25,17 @@ import {
   settingsChange,
 } from './resources';
 import {
+  HISTORY_MS,
+  SAMPLE_COMMAND,
+  SAMPLE_MS,
+  SAMPLE_TIMEOUT_MS,
+  Sample,
+  UsagePoint,
+  addPoint,
+  parseSample,
+  usagePoint,
+} from './usage';
+import {
   DISTRO,
   IDLE_STOP_MS,
   OUTPUT_CAP,
@@ -49,6 +60,14 @@ let runSeq = 0;
 let mountSeq = 0;
 // What the running machine started with: a change takes a restart once no command is running.
 let booted: { net: boolean; resources: Resources; cpus: number } | null = null;
+
+// What it uses (usage.ts): read every SAMPLE_MS while it runs, the last HISTORY_MS kept for
+// Settings' graphs. Reading never keeps it running: the idle stop counts commands only.
+let history: UsagePoint[] = [];
+let lastSample: Sample | null = null;
+let sampleTimer: NodeJS.Timeout | null = null;
+let sampleSeq = 0;
+const sampleWaiters = new Map<number, (msg: any) => void>();
 
 interface Run {
   onData: (stream: 'stdout' | 'stderr', data: Uint8Array) => void;
@@ -186,6 +205,12 @@ function onMessage(msg: any) {
   } else if (msg.type === 'done') {
     const run = runs.get(msg.id);
     if (run) run.finish(msg);
+  } else if (msg.type === 'sample') {
+    const waiter = sampleWaiters.get(msg.sampleId);
+    if (waiter) {
+      sampleWaiters.delete(msg.sampleId);
+      waiter(msg);
+    }
   } else if (msg.type === 'fs') {
     const run = [...runs.values()].find((r) => r.mountId === msg.mountId && r.drive);
     const answer = (r: any) =>
@@ -193,6 +218,68 @@ function onMessage(msg: any) {
     if (!run || !run.drive) answer({ ok: false, code: 'EIO', message: 'The drive is gone' });
     else run.drive(msg.op, msg.args).then(answer, () => answer({ ok: false, code: 'EIO' }));
   }
+}
+
+function readUsage(proc: Electron.UtilityProcess): Promise<string | null> {
+  const sampleId = ++sampleSeq;
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => {
+      sampleWaiters.delete(sampleId);
+      resolve(null);
+    }, SAMPLE_TIMEOUT_MS + 1000);
+    sampleWaiters.set(sampleId, (msg) => {
+      clearTimeout(timer);
+      resolve(msg.error ? null : String(msg.text || ''));
+    });
+    try {
+      proc.postMessage({ type: 'sample', sampleId, command: SAMPLE_COMMAND, timeout: SAMPLE_TIMEOUT_MS });
+    } catch {
+      sampleWaiters.delete(sampleId);
+      clearTimeout(timer);
+      resolve(null);
+    }
+  });
+}
+
+function stopSampling() {
+  if (sampleTimer) clearTimeout(sampleTimer);
+  sampleTimer = null;
+  for (const waiter of sampleWaiters.values()) waiter({ error: 'stopped' });
+  sampleWaiters.clear();
+  history = [];
+  lastSample = null;
+}
+
+function startSampling(proc: Electron.UtilityProcess) {
+  stopSampling();
+  const tick = async () => {
+    sampleTimer = null;
+    const started = Date.now();
+    const text = await readUsage(proc);
+    if (child !== proc || state !== 'running') return;
+    if (text != null) {
+      const next = parseSample(text, Date.now());
+      history = addPoint(history, usagePoint(lastSample, next));
+      lastSample = next;
+      events.emit('usage');
+    }
+    sampleTimer = setTimeout(tick, Math.max(250, SAMPLE_MS - (Date.now() - started)));
+    if (sampleTimer.unref) sampleTimer.unref();
+  };
+  sampleTimer = setTimeout(tick, 0);
+  if (sampleTimer.unref) sampleTimer.unref();
+}
+
+/** What the running machine used over the last HISTORY_MS, a point each SAMPLE_MS (usage.ts). */
+export function usage() {
+  const running = state === 'running' && !!child && !!booted;
+  return {
+    running,
+    sampleMs: SAMPLE_MS,
+    historyMs: HISTORY_MS,
+    cpus: running ? booted!.cpus : 0,
+    history: running ? history : [],
+  };
 }
 
 async function ensureRunning(): Promise<void> {
@@ -230,6 +317,7 @@ async function ensureRunning(): Promise<void> {
         for (const run of runs.values()) run.finish({ error: 'The Linux machine stopped' });
         if (idleTimer) clearTimeout(idleTimer);
         idleTimer = null;
+        if (!child) stopSampling();
         done(() => reject(new Error(`The Linux machine didn’t start (${code})`)));
         if (state === 'running' || state === 'starting' || state === 'downloading')
           setState('stopped');
@@ -250,6 +338,7 @@ async function ensureRunning(): Promise<void> {
     booted = { net, resources, cpus: gotCpus };
     progress = null;
     setState('running');
+    startSampling(proc);
     armIdle();
   })()
     .catch((err) => {

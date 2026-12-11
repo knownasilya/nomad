@@ -179,3 +179,25 @@ makes from its template, which is too small for a compiler, a big `apk add` or a
   device; out of memory, `MemoryError`, a SIGKILL Nomad didn't send), and the result the model reads
   ends with what the machine has and that growLinuxMachine asks for more (or, where the turn can't,
   where in Settings the user can).
+
+## Amendment 5 (2026-12-11): graphs of what it uses
+
+Ilya asked to "show graphs for the current state of resources on the machine", next to the sizes of
+amendment 4, so the user can see whether a size is too small before raising it.
+
+- **Read from inside the guest.** unkernel's host stats count JIT work and block reads, not what the
+  guest's programs use, so the utility process runs `cat /proc/stat /proc/meminfo; df -kP /data` as
+  its own guest process (`vm.exec`, beside the user's commands) every 2 seconds while the machine
+  runs. One read takes about 10 ms of the machine's time, so an idle machine shows about 0.2%.
+  Parsing and the points are `app/bg/machines/usage.ts` (tests `tests/unit/machine-usage.test.js`):
+  processors as the share of busy ticks since the read before (all of them, and each one), memory
+  as MemTotal less MemAvailable, the disk as `/data`'s used and total.
+- **Three minutes, in memory only.** `index.ts` keeps the last 3 minutes while the machine runs and
+  drops them when it stops; reading never counts as a command, so it doesn't keep the machine up.
+  Settings asks with `nomad.machines.usage()` (Settings only) and redraws on the `usage` event of
+  `nomad.machines.watch()`.
+- **Settings → Experimental** draws processors and memory as lines over the 3 minutes (with each
+  processor's share now under the processors' line), and the disk as a bar, under the machine's
+  status. While it is stopped it says the graphs show while it runs.
+- `nomad.machines.watch()` returned a plain EventEmitter, which the RPC layer doesn't carry, so
+  Settings never heard `changed`; it is now an `emit-stream`, as other watch APIs are.

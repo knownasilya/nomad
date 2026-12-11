@@ -4,6 +4,7 @@
 // commands, in the drive it is in, with that page's own access to the drive.
 
 import { EventEmitter } from 'events';
+import emitStream from 'emit-stream';
 import * as machines from '../../machines';
 import { driveMount, plainText } from '../../machines/rules';
 import fsAPI from './fs';
@@ -20,6 +21,13 @@ const TERMINAL = /^nomad:\/\/webterm(\/|$)/;
 export default {
   async status() {
     return machines.status();
+  },
+
+  // What the running machine uses: processors, memory and disk over the last 3 minutes
+  // (bg/machines/usage.ts). Settings only.
+  async usage() {
+    from(this, SETTINGS, 'Only Settings can see what the Linux machine uses');
+    return machines.usage();
   },
 
   async setup() {
@@ -89,11 +97,23 @@ export default {
     });
   },
 
+  // A plain EventEmitter sends nothing over RPC: emit-stream turns its events into the stream's data.
   watch() {
-    const emitter: any = new EventEmitter();
+    const emitter = new EventEmitter();
     const changed = () => emitter.emit('changed', {});
+    // A new read of what it uses, for Settings (usage()).
+    const usage = () => emitter.emit('usage', {});
     machines.events.on('changed', changed);
-    emitter.close = () => machines.events.removeListener('changed', changed);
-    return emitter;
+    machines.events.on('usage', usage);
+    const sender = this?.sender;
+    const stop = () => {
+      machines.events.removeListener('changed', changed);
+      machines.events.removeListener('usage', usage);
+      if (sender) sender.removeListener('destroyed', stop);
+    };
+    if (sender) sender.once('destroyed', stop);
+    const stream = emitStream(emitter);
+    stream.on('close', stop);
+    return stream;
   },
 };
