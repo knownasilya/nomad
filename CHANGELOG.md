@@ -2,6 +2,22 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+## [1.66.0](https://github.com/knownasilya/nomad/compare/v1.65.0...v1.66.0) (2026-12-11)
+
+
+### Features
+
+* **ai:** allow commands like this one for the rest of a chat ([4bf7ff7](https://github.com/knownasilya/nomad/commit/4bf7ff702721db2401004db21ed19b0e9e588504))
+* **ai:** stage binary files in a drive's Draft ([d9f2469](https://github.com/knownasilya/nomad/commit/d9f246974a89361e09e133614101bb9ed2dc4a42))
+* **editor:** long lines scroll sideways in code, with a word wrap toggle ([905b586](https://github.com/knownasilya/nomad/commit/905b58634e5825630f803965c645fd6bfa4e5dbf))
+* **mobile:** keep tab thumbnails across restarts and Spaces ([c894343](https://github.com/knownasilya/nomad/commit/c8943431cabf457872d3935ae49274beae48a46c))
+* **mobile:** show drive names in My Library before they're opened ([5a5663c](https://github.com/knownasilya/nomad/commit/5a5663c86ce86c0367293ce7e95c5e28cfd46255))
+
+
+### Bug Fixes
+
+* let a site's fullscreen fill the window, with prompts over it ([f267ef0](https://github.com/knownasilya/nomad/commit/f267ef0844b1f2cbe2004e7f062d645a781a91b9))
+
 ## [1.65.0](https://github.com/knownasilya/nomad/compare/v1.64.0...v1.65.0) (2026-12-10)
 
 
