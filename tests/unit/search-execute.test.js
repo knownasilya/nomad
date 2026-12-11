@@ -103,6 +103,7 @@ describe('guides from the API reference', () => {
     expect(ids).toContain('nomad.fs');
     expect(ids).toContain('webmcp');
     expect(ids).toContain('spa');
+    expect(ids).toContain('wasm');
   });
 });
 

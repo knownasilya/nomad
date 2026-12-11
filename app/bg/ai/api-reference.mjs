@@ -419,6 +419,25 @@ Sub-resource \`fetch()\`es to missing paths still 404. Reference assets by absol
 legacy \`/.ui/ui.html\` convention (which shadows real HTML files and needs a stub \`/index.html\`);
 if a drive declares \`fallback\`, any \`/.ui/ui.html\` is ignored.
 
+## WebAssembly in a drive page
+
+A drive page runs WebAssembly like any web page: put the \`.wasm\` file in the drive (it is served
+as \`application/wasm\`) and load it with \`WebAssembly.instantiateStreaming(fetch('/app.wasm'))\`,
+in the page or a Worker. Threaded wasm (Emscripten \`-pthread\`, ffmpeg.wasm's multi-thread core,
+wasm-bindgen-rayon, SQLite's OPFS VFS) also needs \`SharedArrayBuffer\`, which only a cross-origin
+isolated page has. Ask for it in \`/index.json\`:
+
+\`\`\`json
+{ "title": "My App", "crossOriginIsolated": true }
+\`\`\`
+
+Every file of the drive is then served with \`Cross-Origin-Opener-Policy: same-origin\` and
+\`Cross-Origin-Embedder-Policy: credentialless\`, and \`self.crossOriginIsolated\` is true. The cost: a
+cross-origin popup loses \`window.opener\`, and an \`<iframe>\` of another site loads only if it sends
+COEP itself or has the \`credentialless\` attribute. Leave it off unless the app needs threads. Desktop
+only for now: the phone's WebView doesn't give pages \`SharedArrayBuffer\`, so check
+\`self.crossOriginIsolated\` and fall back to a single-threaded build.
+
 ## A Job in a drive (job.js and job.md)
 
 One of the user's AI Jobs can run from a drive (saveJob \`source\`): a folder with \`job.md\`, \`job.js\`, or

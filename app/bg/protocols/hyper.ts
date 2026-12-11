@@ -19,6 +19,7 @@ import * as mime from '../lib/mime';
 import * as auditLog from '../dbs/audit-log';
 import * as wcTrust from '../wc-trust';
 import { manifestFallback, isDocumentNavigation } from '../../../shared/frontend-routing.mjs';
+import { isolationHeaders } from '../../lib/cross-origin-isolation';
 
 const logger = logLib.child({ category: 'hyper', subcategory: 'hyper-scheme' });
 const md = markdown({
@@ -127,6 +128,8 @@ export function register(protocol: Electron.Protocol) {
 export const protocolHandler = async function (request: HyperRequest, respond: Respond) {
   var drive;
   var cspHeader = undefined;
+  // COOP + COEP when the drive's index.json asks for `crossOriginIsolated` (threaded wasm).
+  var isolation: Record<string, string> = {};
   var corsHeader = '*';
   var customFrontend = false;
   var wantsHTML = mime.acceptHeaderWantsHTML(request.headers.Accept);
@@ -168,6 +171,7 @@ export const protocolHandler = async function (request: HyperRequest, respond: R
         'Access-Control-Allow-Origin': corsHeader,
         'Allow-CSP-From': '*',
         'Content-Security-Policy': cspHeader,
+        ...isolation,
       },
       data: intoStream(b4a.toString((await checkoutFS.drive.get('/.ui/ui.html')) || b4a.alloc(0))),
     });
@@ -186,6 +190,7 @@ export const protocolHandler = async function (request: HyperRequest, respond: R
         'Allow-CSP-From': '*',
         'Cache-Control': 'no-cache',
         'Content-Security-Policy': cspHeader,
+        ...isolation,
       },
       data: intoStream(buf),
     });
@@ -397,6 +402,7 @@ export const protocolHandler = async function (request: HyperRequest, respond: R
       if (manifest && manifest.csp && typeof manifest.csp === 'string') {
         cspHeader = manifest.csp;
       }
+      isolation = isolationHeaders(manifest);
 
       // Frontend routing: a manifest-declared `fallback` (miss-only shell, ADR-0015) takes
       // precedence over the legacy /.ui/ui.html takeover, which is only consulted without one.
@@ -523,6 +529,7 @@ export const protocolHandler = async function (request: HyperRequest, respond: R
         'Access-Control-Allow-Origin': corsHeader,
         'Allow-CSP-From': '*',
         'Cache-Control': 'no-cache',
+        ...isolation,
       });
 
       // Read file buffer once (drives are in-process; no streaming needed)
@@ -735,6 +742,8 @@ async function serveAutobase(
     }
   } catch {}
   const fallbackPath = manifestFallback(manifest);
+  // COOP + COEP when the manifest asks for `crossOriginIsolated` (threaded wasm).
+  const isolation = isolationHeaders(manifest);
 
   // Legacy custom frontend at /.ui/ui.html — only consulted when the manifest doesn't declare
   // a `fallback`. Records are v1 { metadata, blob, value }; resolve the content (inline or
@@ -753,6 +762,7 @@ async function serveAutobase(
             'Access-Control-Allow-Origin': '*',
             'Allow-CSP-From': '*',
             'Cache-Control': 'no-cache',
+            ...isolation,
           },
           data: intoStream(buf),
         });
@@ -806,6 +816,7 @@ async function serveAutobase(
             'Access-Control-Allow-Origin': '*',
             'Allow-CSP-From': '*',
             'Cache-Control': 'no-cache',
+            ...isolation,
           },
           data: intoStream(fallbackBuf),
         });
@@ -866,6 +877,7 @@ body * { max-width: 100%; }
           'Access-Control-Allow-Origin': '*',
           'Allow-CSP-From': '*',
           'Cache-Control': 'no-cache',
+          ...isolation,
         },
         data: intoStream(html),
       });
@@ -878,6 +890,7 @@ body * { max-width: 100%; }
     'Allow-CSP-From': '*',
     'Cache-Control': 'no-cache',
     'Accept-Ranges': 'bytes',
+    ...isolation,
   };
 
   let statusCode = 200;

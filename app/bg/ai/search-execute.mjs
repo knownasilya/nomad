@@ -35,6 +35,7 @@ const GUIDE_IDS = [
   ['After using tools', 'after-tools'],
   ['Resolving which file', 'resolve-file'],
   ['Building an SPA', 'spa'],
+  ['WebAssembly', 'wasm'],
   ['A Job in a drive', 'job-drive'],
   ['Secrets', 'secrets'],
   ['Requests after private data', 'private-data'],
