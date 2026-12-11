@@ -169,3 +169,25 @@ export async function diskBytes(): Promise<number> {
   await walk(machinesDir());
   return total;
 }
+
+// How big the machine's disk is (its file's length, not what it uses), or 0 before it is made.
+export async function diskSize(): Promise<number> {
+  try {
+    return (await fs.stat(diskPath())).size;
+  } catch {
+    return 0;
+  }
+}
+
+// What is free on the drive that holds the machine's files (resources.ts limitsFor).
+export async function freeBytes(): Promise<number> {
+  for (const dir of [machinesDir(), app.getPath('userData')]) {
+    try {
+      const st = await fs.statfs(dir);
+      return Number(st.bavail) * Number(st.bsize);
+    } catch {
+      /* not made yet: try its parent */
+    }
+  }
+  return Infinity;
+}

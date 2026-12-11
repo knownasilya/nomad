@@ -151,7 +151,9 @@ function driveFs(mountId: string, readOnly: boolean) {
 
 async function boot(msg: Msg) {
   sdk = await import(/* @vite-ignore */ pathToFileURL(msg.entry).href);
-  const kernel = await sdk.loadKernelModule(sdk.bundledKernelUrl);
+  // More than one processor takes the SMP kernel, which the bundle carries as a patch.
+  const cpus = Math.max(1, Number(msg.cpus) || 1);
+  const kernel = await sdk.loadKernelModule(sdk.bundledKernelUrl, cpus > 1 ? { smp: true } : undefined);
   let made = false;
   try {
     await fsp.access(msg.disk);
@@ -161,6 +163,10 @@ async function boot(msg: Msg) {
     await sdk.createImageFromKwsparse(msg.disk, template);
     made = true;
   }
+  // A larger disk (resources.ts): the file grows, sparse, and the machine grows its file system
+  // into it as it starts. It never shrinks.
+  const want = Number(msg.diskBytes) || 0;
+  if (want > 0 && (await fsp.stat(msg.disk)).size < want) await fsp.truncate(msg.disk, want);
   const net = msg.net
     ? sdk.policyBackend(sdk.directBackend(), (info: any) => netVerdict(info))
     : undefined;
@@ -169,6 +175,7 @@ async function boot(msg: Msg) {
     distro: msg.distro,
     disks: [await sdk.openDisk(msg.disk)],
     memoryMiB: msg.memoryMiB,
+    cpus,
     net,
     log: (...args: any[]) => post({ type: 'log', text: args.map(String).join(' ') }),
   });
@@ -181,7 +188,15 @@ async function boot(msg: Msg) {
     });
     process.exit(0);
   });
-  post({ type: 'booted', madeDisk: made });
+  // How many processors it got: fewer than asked where this computer can't start their threads.
+  let gotCpus = cpus;
+  try {
+    const st = vm.stats ? await vm.stats() : null;
+    if (st && typeof st.cpus === 'number') gotCpus = st.cpus;
+  } catch {
+    /* not reported */
+  }
+  post({ type: 'booted', madeDisk: made, cpus: gotCpus });
 }
 
 // Mounting and unmounting one path happen in turn, so a run that starts as another ends waits for
@@ -273,6 +288,20 @@ async function run(msg: Msg) {
   }
 }
 
+// One read of what the machine uses (usage.ts): its own process beside the user's commands.
+async function sample(msg: Msg) {
+  try {
+    if (!vm) throw new Error('not running');
+    const r = await vm.exec('sh', ['-c', String(msg.command)], {
+      signal: AbortSignal.timeout(Number(msg.timeout) || 4000),
+      maxBuffer: 256 * 1024,
+    });
+    post({ type: 'sample', sampleId: msg.sampleId, text: String((r && r.stdout) || '') });
+  } catch (err: any) {
+    post({ type: 'sample', sampleId: msg.sampleId, error: (err && err.message) || String(err) });
+  }
+}
+
 async function stop() {
   for (const r of runs.values()) {
     try {
@@ -302,6 +331,8 @@ parent.on('message', (event: any) => {
     });
   } else if (msg.type === 'run') {
     run(msg);
+  } else if (msg.type === 'sample') {
+    sample(msg);
   } else if (msg.type === 'kill') {
     const r = runs.get(msg.id);
     if (r) {

@@ -10,8 +10,11 @@
 // says why.
 
 import { commandPrefixes, prefixesAllowed, prefixList } from '../../lib/command-prefix';
+import { cpuText, diskText, memoryText, resourcesText, type GrowRequest, type Resources } from '../machines/resources';
 
 export const LINUX_RUN_PERM = 'aiLinuxRun';
+// The AI asking to make the machine bigger (growLinuxMachine, ADR-0050 amendment 4). Asked each time.
+export const LINUX_GROW_PERM = 'aiLinuxGrow';
 export const DEFAULT_TIMEOUT_S = 120;
 export const MAX_TIMEOUT_S = 600;
 // What the model reads of one run's output: the start and the end, with the middle cut.
@@ -65,6 +68,27 @@ export function linuxTurn({
   if (terminal) return false;
   if (stage === 'sidebar' || stage === 'outside') return true;
   return stage === 'phone' && linuxPrompt === true;
+}
+
+/**
+ * Whether a turn may ask to make the Linux machine bigger (growLinuxMachine), when it is on: every
+ * turn that runs Linux commands, and the drive terminal's, whose `linux` lines need the room too.
+ * The phone says it can show that prompt as well (`linuxGrowPrompt`).
+ */
+export function linuxGrowTurn({
+  stage,
+  terminal = false,
+  linuxPrompt = false,
+  linuxGrowPrompt = false,
+}: {
+  stage?: string;
+  terminal?: boolean;
+  linuxPrompt?: boolean;
+  linuxGrowPrompt?: boolean;
+}): boolean {
+  if (terminal) return stage === 'sidebar';
+  if (stage === 'phone') return linuxPrompt === true && linuxGrowPrompt === true;
+  return linuxTurn({ stage });
 }
 
 export interface LinuxRunArgs {
@@ -283,8 +307,47 @@ function mountedText(m: { where: string; writable: boolean; url: string; draft?:
   return `${head} Staged: ${shown.join(', ')}${more}. Link each as ${m.url.replace(/\/+$/, '')}<path>.`;
 }
 
+/** What the `aiLinuxGrow` prompt shows: plain strings only. The phone gets it as `request`. */
+export function growPromptOpts(req: GrowRequest) {
+  const shown = {
+    changes: req.changes.map((c) => ({ what: GROW_WHAT[c.what], from: c.from, to: c.to })),
+    reason: req.reason,
+    disk: req.changes.some((c) => c.what === 'disk'),
+  };
+  return { ...shown, request: { kind: 'linuxGrow', ...shown } };
+}
+
+const GROW_WHAT = { memory: 'Memory', cpus: 'Processors', disk: 'Disk' } as const;
+
+/** What the model reads after the user's yes. */
+export function growResultText(req: GrowRequest, { busy = false }: { busy?: boolean } = {}): string {
+  const changed = req.changes.map((c) => `${GROW_WHAT[c.what].toLowerCase()} ${c.from} → ${c.to}`).join(', ');
+  return (
+    `The user said yes: ${changed}. The machine now has ${resourcesText(req.next)}. ` +
+    (busy
+      ? 'It restarts with them once the commands running in it end; '
+      : 'It restarts with them on the next command; ') +
+    'what was installed in it stays. Run the command again.'
+  );
+}
+
+/** What a run's result adds when the machine looks too small for it (resources.ts shortOf). */
+export function shortHint(kind: 'disk' | 'memory' | null, resources: Resources, canGrow: boolean): string {
+  if (!kind) return '';
+  const has = kind === 'disk' ? `a ${diskText(resources.diskGiB)} disk` : `${memoryText(resources.memoryMiB)} of memory`;
+  const what = kind === 'disk' ? 'out of disk space' : 'out of memory';
+  return canGrow
+    ? `It looks like the machine ran ${what} (it has ${has}). growLinuxMachine asks the user to make it bigger; then run the command again.`
+    : `It looks like the machine ran ${what} (it has ${has}). The user can make it bigger in Settings → Experimental → Linux machine.`;
+}
+
+/** The machine's size, for the turn's prompt. */
+export function sizeText(r: Resources): string {
+  return `${memoryText(r.memoryMiB)} of memory, ${cpuText(r.cpus)} and a ${diskText(r.diskGiB)} disk`;
+}
+
 /** What a turn that may run Linux commands is told, by whether the machine reaches the internet. */
-export function linuxPromptText(net: boolean): string {
+export function linuxPromptText(net: boolean, resources: Resources | null = null, canGrow = false): string {
   return (
     'The user turned on the experimental Linux machine: runLinux runs a shell line in a small Alpine ' +
     'Linux (arm64, busybox tools) on this computer. It sees no drive unless you pass `drive`, which ' +
@@ -295,7 +358,12 @@ export function linuxPromptText(net: boolean): string {
     'heavy computing. ' +
     (net
       ? 'It can reach the internet: `sudo apk add python3` installs a program.'
-      : 'It has no internet, so it can’t install programs; the user can allow that in Settings → Experimental.')
+      : 'It has no internet, so it can’t install programs; the user can allow that in Settings → Experimental.') +
+    (resources ? ` It has ${sizeText(resources)}.` : '') +
+    (canGrow
+      ? ' When a command needs more (a big build, a large download, many jobs at once), growLinuxMachine asks the ' +
+        'user to make it bigger; ask only for what the work needs.'
+      : '')
   );
 }
 

@@ -9,14 +9,35 @@
 
 import { app, utilityProcess } from 'electron';
 import { EventEmitter } from 'events';
+import os from 'os';
 import { join } from 'path';
 import * as settingsDb from '../dbs/settings';
 import * as runtime from './runtime';
 import { createDriveOps, DriveApi } from './drive-fs';
 import {
+  RESOURCE_SETTINGS,
+  Resources,
+  bootResources,
+  diskTarget,
+  limitsFor,
+  needsRestart,
+  resourcesOf,
+  settingsChange,
+} from './resources';
+import {
+  HISTORY_MS,
+  SAMPLE_COMMAND,
+  SAMPLE_MS,
+  SAMPLE_TIMEOUT_MS,
+  Sample,
+  UsagePoint,
+  addPoint,
+  parseSample,
+  usagePoint,
+} from './usage';
+import {
   DISTRO,
   IDLE_STOP_MS,
-  MEMORY_MIB,
   OUTPUT_CAP,
   RUNTIME,
   RUN_TIMEOUT_MS,
@@ -37,7 +58,16 @@ let progress: { loaded: number; total: number } | null = null;
 let idleTimer: NodeJS.Timeout | null = null;
 let runSeq = 0;
 let mountSeq = 0;
-let bootedWithNet = false;
+// What the running machine started with: a change takes a restart once no command is running.
+let booted: { net: boolean; resources: Resources; cpus: number } | null = null;
+
+// What it uses (usage.ts): read every SAMPLE_MS while it runs, the last HISTORY_MS kept for
+// Settings' graphs. Reading never keeps it running: the idle stop counts commands only.
+let history: UsagePoint[] = [];
+let lastSample: Sample | null = null;
+let sampleTimer: NodeJS.Timeout | null = null;
+let sampleSeq = 0;
+const sampleWaiters = new Map<number, (msg: any) => void>();
 
 interface Run {
   onData: (stream: 'stdout' | 'stderr', data: Uint8Array) => void;
@@ -61,6 +91,44 @@ async function netOn(): Promise<boolean> {
   return +(await settingsDb.get('linux_machine_net')) === 1;
 }
 
+// The size the user set (Settings → Experimental, or a yes to their AI's growLinuxMachine).
+export async function setResources(): Promise<Resources> {
+  return resourcesOf({
+    memoryMiB: await settingsDb.get(RESOURCE_SETTINGS.memoryMiB),
+    cpus: await settingsDb.get(RESOURCE_SETTINGS.cpus),
+    diskGiB: await settingsDb.get(RESOURCE_SETTINGS.diskGiB),
+  });
+}
+
+// What this computer can give the machine now (resources.ts limitsFor).
+export async function limits() {
+  return limitsFor({
+    totalMemBytes: os.totalmem(),
+    hostCpus: typeof os.availableParallelism === 'function' ? os.availableParallelism() : os.cpus().length,
+    freeDiskBytes: await runtime.freeBytes(),
+    diskBytes: await runtime.diskSize(),
+  });
+}
+
+// What the next boot gets: what is set, within what this computer can give.
+async function wantedResources(): Promise<Resources> {
+  return bootResources(await setResources(), await limits());
+}
+
+/**
+ * Change the machine's size: Settings, or the user's yes to their AI. Checked against what this
+ * computer can give and the disk it has (it only grows). The machine restarts with it once no
+ * command is running.
+ */
+export async function resize(next: Partial<Resources>): Promise<Resources> {
+  const current = await setResources();
+  const out = settingsChange(next, current, await limits(), await runtime.diskSize());
+  for (const key of ['memoryMiB', 'cpus', 'diskGiB'] as const) {
+    if (out[key] !== current[key]) await settingsDb.set(RESOURCE_SETTINGS[key], out[key]);
+  }
+  return out;
+}
+
 export async function status() {
   const enabled = await isOn();
   const installed = await runtime.isInstalled();
@@ -68,9 +136,20 @@ export async function status() {
   if (!enabled) shown = 'off';
   else if (state === 'off' || state === 'missing' || state === 'stopped')
     shown = installed ? 'stopped' : 'missing';
+  const set = await setResources();
+  const can = await limits();
+  const wanted = bootResources(set, can);
+  const running = shown === 'running' && booted;
   return {
     enabled,
     net: await netOn(),
+    // Its size: what is set, what this computer can give, what it runs with now (and whether it
+    // restarts for a change), and its disk file's length.
+    resources: set,
+    limits: can,
+    current: running ? { ...booted!.resources, cpus: booted!.cpus } : null,
+    restartPending: !!running && (booted!.net !== (await netOn()) || needsRestart(booted!.resources, wanted)),
+    diskSize: await runtime.diskSize(),
     state: shown,
     error: shown === 'error' ? lastError : '',
     progress: shown === 'downloading' ? progress : null,
@@ -126,6 +205,12 @@ function onMessage(msg: any) {
   } else if (msg.type === 'done') {
     const run = runs.get(msg.id);
     if (run) run.finish(msg);
+  } else if (msg.type === 'sample') {
+    const waiter = sampleWaiters.get(msg.sampleId);
+    if (waiter) {
+      sampleWaiters.delete(msg.sampleId);
+      waiter(msg);
+    }
   } else if (msg.type === 'fs') {
     const run = [...runs.values()].find((r) => r.mountId === msg.mountId && r.drive);
     const answer = (r: any) =>
@@ -135,18 +220,82 @@ function onMessage(msg: any) {
   }
 }
 
+function readUsage(proc: Electron.UtilityProcess): Promise<string | null> {
+  const sampleId = ++sampleSeq;
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => {
+      sampleWaiters.delete(sampleId);
+      resolve(null);
+    }, SAMPLE_TIMEOUT_MS + 1000);
+    sampleWaiters.set(sampleId, (msg) => {
+      clearTimeout(timer);
+      resolve(msg.error ? null : String(msg.text || ''));
+    });
+    try {
+      proc.postMessage({ type: 'sample', sampleId, command: SAMPLE_COMMAND, timeout: SAMPLE_TIMEOUT_MS });
+    } catch {
+      sampleWaiters.delete(sampleId);
+      clearTimeout(timer);
+      resolve(null);
+    }
+  });
+}
+
+function stopSampling() {
+  if (sampleTimer) clearTimeout(sampleTimer);
+  sampleTimer = null;
+  for (const waiter of sampleWaiters.values()) waiter({ error: 'stopped' });
+  sampleWaiters.clear();
+  history = [];
+  lastSample = null;
+}
+
+function startSampling(proc: Electron.UtilityProcess) {
+  stopSampling();
+  const tick = async () => {
+    sampleTimer = null;
+    const started = Date.now();
+    const text = await readUsage(proc);
+    if (child !== proc || state !== 'running') return;
+    if (text != null) {
+      const next = parseSample(text, Date.now());
+      history = addPoint(history, usagePoint(lastSample, next));
+      lastSample = next;
+      events.emit('usage');
+    }
+    sampleTimer = setTimeout(tick, Math.max(250, SAMPLE_MS - (Date.now() - started)));
+    if (sampleTimer.unref) sampleTimer.unref();
+  };
+  sampleTimer = setTimeout(tick, 0);
+  if (sampleTimer.unref) sampleTimer.unref();
+}
+
+/** What the running machine used over the last HISTORY_MS, a point each SAMPLE_MS (usage.ts). */
+export function usage() {
+  const running = state === 'running' && !!child && !!booted;
+  return {
+    running,
+    sampleMs: SAMPLE_MS,
+    historyMs: HISTORY_MS,
+    cpus: running ? booted!.cpus : 0,
+    history: running ? history : [],
+  };
+}
+
 async function ensureRunning(): Promise<void> {
   if (child && state === 'running') return;
   if (booting) return booting;
   booting = (async () => {
     await setup();
     const net = await netOn();
+    const resources = await wantedResources();
     setState('starting');
     const proc = utilityProcess.fork(join(app.getAppPath(), WORKER), [], {
       serviceName: 'nomad-linux-machine',
       stdio: 'ignore',
     });
     child = proc;
+    let gotCpus = resources.cpus;
     await new Promise<void>((resolve, reject) => {
       let settled = false;
       const done = (fn: () => void) => {
@@ -155,7 +304,10 @@ async function ensureRunning(): Promise<void> {
         fn();
       };
       proc.on('message', (msg: any) => {
-        if (msg && msg.type === 'booted') done(resolve);
+        if (msg && msg.type === 'booted') {
+          if (typeof msg.cpus === 'number') gotCpus = msg.cpus;
+          done(resolve);
+        }
         else if (msg && msg.type === 'boot-error')
           done(() => reject(new Error(msg.error || 'The Linux machine didn’t start')));
         else onMessage(msg);
@@ -165,6 +317,7 @@ async function ensureRunning(): Promise<void> {
         for (const run of runs.values()) run.finish({ error: 'The Linux machine stopped' });
         if (idleTimer) clearTimeout(idleTimer);
         idleTimer = null;
+        if (!child) stopSampling();
         done(() => reject(new Error(`The Linux machine didn’t start (${code})`)));
         if (state === 'running' || state === 'starting' || state === 'downloading')
           setState('stopped');
@@ -175,14 +328,17 @@ async function ensureRunning(): Promise<void> {
           entry: runtime.runtimeEntry(),
           disk: runtime.diskPath(),
           distro: runtime.distroPath(),
-          memoryMiB: MEMORY_MIB,
+          memoryMiB: resources.memoryMiB,
+          cpus: resources.cpus,
+          diskBytes: diskTarget(resources.diskGiB),
           net,
         });
       });
     });
-    bootedWithNet = net;
+    booted = { net, resources, cpus: gotCpus };
     progress = null;
     setState('running');
+    startSampling(proc);
     armIdle();
   })()
     .catch((err) => {
@@ -243,8 +399,10 @@ export async function run(opts: RunOptions): Promise<RunResult> {
     cwd = place.cwd;
     drive = createDriveOps(opts.api, place.key, { readOnly, draft, onChange: opts.onChange });
   }
-  // A change of the network setting takes a new boot; wait for the machine to be free.
-  if (child && state === 'running' && bootedWithNet !== (await netOn()) && !runs.size) await stop();
+  // A change of the network setting or the machine's size takes a new boot, once it is free.
+  if (child && state === 'running' && !runs.size && booted) {
+    if (booted.net !== (await netOn()) || needsRestart(booted.resources, await wantedResources())) await stop();
+  }
   await ensureRunning();
   if (!child) throw new Error('The Linux machine stopped');
   const proc = child;
@@ -357,10 +515,14 @@ export function init() {
     if (+value !== 1) stop().catch(() => {});
     events.emit('changed');
   });
-  settingsDb.on('set:linux_machine_net', () => {
-    if (!runs.size) stop().catch(() => {});
-    events.emit('changed');
-  });
+  // The network or the machine's size: a new boot, now if no command is running, else before the
+  // next command once they end.
+  for (const key of ['linux_machine_net', ...Object.values(RESOURCE_SETTINGS)]) {
+    settingsDb.on(`set:${key}`, () => {
+      if (!runs.size) stop().catch(() => {});
+      events.emit('changed');
+    });
+  }
   app.on('before-quit', () => {
     try {
       if (child) child.postMessage({ type: 'stop' });

@@ -70,6 +70,12 @@ export function aiPromptText (permission: string, drive?: { name: string; url: s
     return { icon: 'terminal', title: 'Allow AI to run a Linux command?', ...linuxPrompt(request) }
   }
 
+  // The AI asking to make the computer's Linux machine bigger (ADR-0050 amendment 4):
+  // `aiLinuxGrow:<n>`, with the sizes as `request` (kind 'linuxGrow').
+  if (/^aiLinuxGrow:\d+$/.test(permission)) {
+    return { icon: 'memory', title: 'Allow AI to make Linux bigger?', ...growPrompt(request) }
+  }
+
   const name = drive?.name || 'this drive'
   const url = drive?.url || ''
   return {
@@ -97,6 +103,19 @@ export function linuxPrompt (r?: AiPromptRequest | null): { message: string; req
   } else if (r.net) {
     lines.push({ text: 'The machine can reach the internet.' })
   }
+  return { message, request: lines }
+}
+
+// What a request to make the Linux machine bigger says: each size from and to, the AI's reason,
+// and that the machine restarts (and that a disk can't shrink again).
+export function growPrompt (r?: AiPromptRequest | null): { message: string; request: { text: string; warn?: boolean }[] } {
+  const message = 'The AI running on your other device wants more room in that computer’s Linux machine. It restarts before its next command and keeps what you installed.'
+  if (!r || r.kind !== 'linuxGrow' || !Array.isArray(r.changes) || !r.changes.length) {
+    return { message, request: [{ text: 'The sizes weren’t sent. Deny unless you know what it wants.', warn: true }] }
+  }
+  const lines: { text: string; warn?: boolean }[] = r.changes.map((c) => ({ text: `${c.what}: ${c.from} → ${c.to}` }))
+  if (r.reason) lines.push({ text: `“${r.reason}”` })
+  if (r.disk) lines.push({ text: 'The disk can’t shrink again without a Reset.' })
   return { message, request: lines }
 }
 

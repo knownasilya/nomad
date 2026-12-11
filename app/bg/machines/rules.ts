@@ -24,7 +24,6 @@ export const DISTRO = {
   sha256: '8ed3ab20d0e2124f5e77d530c72688c4d2bdd0e092e1febac06e3379dff5cc23',
   bytes: 4046848,
 };
-export const MEMORY_MIB = 1024;
 // The machine stops this long after its last command, and boots again (under a second) on the next.
 export const IDLE_STOP_MS = 10 * 60_000;
 // One command's limits. Output past the cap is dropped and the run says so.

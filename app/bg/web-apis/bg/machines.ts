@@ -4,6 +4,7 @@
 // commands, in the drive it is in, with that page's own access to the drive.
 
 import { EventEmitter } from 'events';
+import emitStream from 'emit-stream';
 import * as machines from '../../machines';
 import { driveMount, plainText } from '../../machines/rules';
 import fsAPI from './fs';
@@ -22,6 +23,13 @@ export default {
     return machines.status();
   },
 
+  // What the running machine uses: processors, memory and disk over the last 3 minutes
+  // (bg/machines/usage.ts). Settings only.
+  async usage() {
+    from(this, SETTINGS, 'Only Settings can see what the Linux machine uses');
+    return machines.usage();
+  },
+
   async setup() {
     from(this, SETTINGS, 'Only Settings can set up the Linux machine');
     await machines.setup();
@@ -35,6 +43,14 @@ export default {
   async reset() {
     from(this, SETTINGS, 'Only Settings can reset the Linux machine');
     await machines.reset();
+  },
+
+  // The machine's size (bg/machines/resources.ts): { memoryMiB?, cpus?, diskGiB? }. The disk only grows.
+  async resize(next: any) {
+    from(this, SETTINGS, 'Only Settings can change the Linux machine’s size');
+    const n = next && typeof next === 'object' ? next : {};
+    await machines.resize({ memoryMiB: n.memoryMiB, cpus: n.cpus, diskGiB: n.diskGiB });
+    return machines.status();
   },
 
   async removeFiles() {
@@ -81,11 +97,23 @@ export default {
     });
   },
 
+  // A plain EventEmitter sends nothing over RPC: emit-stream turns its events into the stream's data.
   watch() {
-    const emitter: any = new EventEmitter();
+    const emitter = new EventEmitter();
     const changed = () => emitter.emit('changed', {});
+    // A new read of what it uses, for Settings (usage()).
+    const usage = () => emitter.emit('usage', {});
     machines.events.on('changed', changed);
-    emitter.close = () => machines.events.removeListener('changed', changed);
-    return emitter;
+    machines.events.on('usage', usage);
+    const sender = this?.sender;
+    const stop = () => {
+      machines.events.removeListener('changed', changed);
+      machines.events.removeListener('usage', usage);
+      if (sender) sender.removeListener('destroyed', stop);
+    };
+    if (sender) sender.once('destroyed', stop);
+    const stream = emitStream(emitter);
+    stream.on('close', stop);
+    return stream;
   },
 };

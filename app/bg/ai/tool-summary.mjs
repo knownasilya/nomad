@@ -10,6 +10,7 @@ const PURPOSES = {
   driveHistory: 'look at a drive\'s history',
   runTerminalCommand: 'run terminal commands',
   runLinux: 'run a Linux command',
+  growLinuxMachine: 'ask to make the Linux machine bigger',
   writeDriveFile: 'write a file',
   createDrive: 'make a drive',
   fetchUrl: 'fetch a web page',
@@ -83,6 +84,8 @@ export function toolSummary(name, args) {
       return a.command ? `Running ${quote(a.command)} in the terminal` : 'Running a terminal command';
     case 'runLinux':
       return a.command ? `Running ${quote(a.command)} in Linux` : 'Running a Linux command';
+    case 'growLinuxMachine':
+      return 'Asking to make the Linux machine bigger';
     case 'createDrive':
       return a.title ? `Making the drive ${quote(a.title)}` : 'Making a drive';
     case 'fetchUrl':

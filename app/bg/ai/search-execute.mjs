@@ -318,6 +318,34 @@ export const CAPABILITIES = [
     },
     gates: { personal: true, linux: true },
   },
+  // The Linux machine's size (ADR-0050 amendment 4): the AI asks the user to make it bigger when a
+  // command needs it. Every ask is a prompt (ai.ts, ai/linux-run.ts, bg/machines/resources.ts).
+  {
+    name: 'growLinuxMachine',
+    returns: 'text',
+    description:
+      "Ask the user to make their Linux machine bigger: more memory, processors or disk. Use it when a command " +
+      'ran out of memory or disk space, or before work that plainly needs more (a large build, a big download or ' +
+      'data set, make -j). Pass only what the work needs, as the total wanted, not an increase; each is rounded up ' +
+      'to the next size offered (memory 0.5, 1, 2, 3 or 4 GB; processors 1, 2, 4, 6, 8, 12 or 16; disk 4, 8, 16, ' +
+      '32, 64 or 128 GB), within what the computer can give. The disk never shrinks. The user sees `reason` and ' +
+      'approves; the machine restarts with the new size before the next command, keeping what was installed. ' +
+      'Returns the new size, or that the user said no or what the computer can give.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        memoryGB: { type: 'number', description: 'Optional. The memory it should have, in GB, e.g. 2' },
+        cpus: { type: 'number', description: 'Optional. The processors it should have, e.g. 4' },
+        diskGB: { type: 'number', description: 'Optional. The disk it should have, in GB, e.g. 16' },
+        reason: {
+          type: 'string',
+          description: 'One sentence the user reads: what needs the room, e.g. "Installing PyTorch needs about 6 GB of disk"',
+        },
+      },
+      required: ['reason'],
+    },
+    gates: { personal: true, linuxGrow: true },
+  },
   {
     name: 'currentTab',
     description:
@@ -1225,7 +1253,9 @@ const TAB_DRIVE_ARG = {
 // `terminal`: the turn was asked from the drive terminal (ai-shell.ts). It adds runTerminalCommand.
 // `linux`: the user's Linux machine is on and the turn may use it (ai/linux-run.ts linuxTurn,
 // ADR-0050 amendment 1). It adds runLinux.
-/** @param {{ allowWrite?: boolean, allowVision?: boolean, remote?: boolean, personal?: boolean, tab?: boolean, job?: false | { extra?: string[], pages?: boolean }, secrets?: boolean, memory?: boolean, scratch?: boolean, terminal?: boolean, linux?: boolean }} [opts] */
+// `linuxGrow`: the machine is on and the turn may ask to make it bigger (ai/linux-run.ts
+// linuxGrowTurn, ADR-0050 amendment 4). It adds growLinuxMachine.
+/** @param {{ allowWrite?: boolean, allowVision?: boolean, remote?: boolean, personal?: boolean, tab?: boolean, job?: false | { extra?: string[], pages?: boolean }, secrets?: boolean, memory?: boolean, scratch?: boolean, terminal?: boolean, linux?: boolean, linuxGrow?: boolean }} [opts] */
 export function visibleCapabilities({
   allowWrite = true,
   allowVision = false,
@@ -1238,6 +1268,7 @@ export function visibleCapabilities({
   scratch = false,
   terminal = false,
   linux = false,
+  linuxGrow = false,
 } = {}) {
   const jobExtra = job && Array.isArray(job.extra) ? job.extra : []
   return CAPABILITIES.filter((cap) => {
@@ -1254,6 +1285,7 @@ export function visibleCapabilities({
     if (cap.gates?.scratch && !scratch) return false
     if (cap.gates?.terminal && (!terminal || job)) return false
     if (cap.gates?.linux && (!linux || job)) return false
+    if (cap.gates?.linuxGrow && (!linuxGrow || job)) return false
     if (job && (cap.gates?.personal || cap.gates?.job) && !JOB_CAPS.has(cap.name) && !jobExtra.includes(cap.name)) {
       return false
     }
@@ -1430,7 +1462,7 @@ export function dashboardGuide() {
 const GUIDES = [...splitGuides(API_REFERENCE), genuiPagesGuide(), genuiComponentsGuide(), dashboardGuide()]
 
 export function buildCatalog(opts) {
-  const { allowWrite, allowVision, remote, pageTools, listedDrives, personal, tab, job, secrets, memory, scratch, terminal, linux, names, skills, ownerId } =
+  const { allowWrite, allowVision, remote, pageTools, listedDrives, personal, tab, job, secrets, memory, scratch, terminal, linux, linuxGrow, names, skills, ownerId } =
     opts || {}
   const caps = visibleCapabilities({
     allowWrite,
@@ -1446,6 +1478,8 @@ export function buildCatalog(opts) {
     terminal: !!personal && !remote && !!terminal,
     // The user's Linux machine is on, and the turn may use it (ai/linux-run.ts linuxTurn): runLinux.
     linux: !!personal && !!linux,
+    // …and may ask to make it bigger (ai/linux-run.ts linuxGrowTurn): growLinuxMachine.
+    linuxGrow: !!personal && !!linuxGrow,
   })
   return {
     capabilities: caps,

@@ -147,3 +147,57 @@ that start with** this line's prefixes, or all Linux commands (the old box).
   `rm` for this chat** (key `a`) runs it and keeps the line's keys for that AI chat (`aiLineKeys` in
   `webterm/js/lib/ai-run.js`: each changing command's name, `>` for a write, and `linux` plus the
   shell prefixes, from `command-prefix.ts` bundled as `webterm/js/lib/command-prefix.build.js`).
+
+## Amendment 4 (2026-12-11): a bigger machine, and the AI can ask for one
+
+Ilya asked to "allow expanding linux resources/size, and allow ai to request to do it
+automatically". The machine was fixed at 1 GiB of memory, one processor and the 4 GiB disk unkernel
+makes from its template, which is too small for a compiler, a big `apk add` or a data set.
+
+- **Three sizes, in Settings → Experimental** (`linux_machine_memory` in MiB, `linux_machine_cpus`,
+  `linux_machine_disk` in GiB; rules in `app/bg/machines/resources.ts`, tests
+  `tests/unit/machine-resources.test.js`). Memory is 512 MB to 4 GB: the kernel is 32-bit
+  WebAssembly, and more takes unkernel's wasm64 build. It is offered up to half of the computer's
+  memory. Processors are 1 to 16 (unkernel's `MAX_CPUS`), up to the computer's own; more than one
+  loads the SMP kernel the bundle carries (`loadKernelModule(…, { smp: true })`), each processor a
+  thread of the utility process. The disk is 4 to 128 GB and only grows: the host makes the file
+  longer (it stays sparse) and the guest's `kw-data` grows the ext4 file system into it as it
+  boots. It is offered up to the free space beside it, less 2 GB. Reset keeps the size set.
+- **A change takes a restart.** The machine restarts with the new size at once when no command is
+  running, otherwise before the next command once they end (`needsRestart`, the same path as the
+  network switch). What was installed stays. Settings shows "restarts with the new size" while one
+  is waiting (`restartPending`), and the size it runs with.
+- **The AI asks** with `growLinuxMachine({ memoryGB?, cpus?, diskGB?, reason })`, given to every turn
+  that has `runLinux` and to the drive terminal's turn (`linuxGrowTurn`), never a page or a Job. It
+  asks for the total it needs; each is rounded up to the next size offered, and an ask past what the
+  computer can give is refused with what it can. Every ask is an `aiLinuxGrow` prompt (desktop
+  `perm-prompt`, the phone's sheet with `request` kind `linuxGrow`) showing each size from and to,
+  the AI's reason, and that a disk can't shrink again. It is not kept for the chat: a bigger machine
+  is a lasting change to the computer, and it comes up rarely. The phone says it can show that
+  prompt with `linuxGrowPrompt` beside `linuxPrompt`, so an older phone's turn doesn't get it.
+- **A run that was too small says so.** `shortOf` reads a run's output and end (no space left on
+  device; out of memory, `MemoryError`, a SIGKILL Nomad didn't send), and the result the model reads
+  ends with what the machine has and that growLinuxMachine asks for more (or, where the turn can't,
+  where in Settings the user can).
+
+## Amendment 5 (2026-12-11): graphs of what it uses
+
+Ilya asked to "show graphs for the current state of resources on the machine", next to the sizes of
+amendment 4, so the user can see whether a size is too small before raising it.
+
+- **Read from inside the guest.** unkernel's host stats count JIT work and block reads, not what the
+  guest's programs use, so the utility process runs `cat /proc/stat /proc/meminfo; df -kP /data` as
+  its own guest process (`vm.exec`, beside the user's commands) every 2 seconds while the machine
+  runs. One read takes about 10 ms of the machine's time, so an idle machine shows about 0.2%.
+  Parsing and the points are `app/bg/machines/usage.ts` (tests `tests/unit/machine-usage.test.js`):
+  processors as the share of busy ticks since the read before (all of them, and each one), memory
+  as MemTotal less MemAvailable, the disk as `/data`'s used and total.
+- **Three minutes, in memory only.** `index.ts` keeps the last 3 minutes while the machine runs and
+  drops them when it stops; reading never counts as a command, so it doesn't keep the machine up.
+  Settings asks with `nomad.machines.usage()` (Settings only) and redraws on the `usage` event of
+  `nomad.machines.watch()`.
+- **Settings → Experimental** draws processors and memory as lines over the 3 minutes (with each
+  processor's share now under the processors' line), and the disk as a bar, under the machine's
+  status. While it is stopped it says the graphs show while it runs.
+- `nomad.machines.watch()` returned a plain EventEmitter, which the RPC layer doesn't carry, so
+  Settings never heard `changed`; it is now an `emit-stream`, as other watch APIs are.

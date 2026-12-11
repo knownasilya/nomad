@@ -51,6 +51,9 @@ const GLOBAL_SETTINGS = new Set([
   'highlights_hidden',
   'linux_machine',
   'linux_machine_net',
+  'linux_machine_memory',
+  'linux_machine_cpus',
+  'linux_machine_disk',
   'url_routing_rules',
   'sync_open_tabs',
   'inbox_notify',
@@ -158,6 +161,10 @@ export const setup = async function (opts: { userDataPath: string; homePath?: st
     // The experimental Linux machine (ADR-0050): off, and with no network, until the user says so.
     linux_machine: 0,
     linux_machine_net: 0,
+    // The Linux machine's size (bg/machines/resources.ts): MiB of memory, processors, GiB of disk.
+    linux_machine_memory: 1024,
+    linux_machine_cpus: 1,
+    linux_machine_disk: 4,
     // Run the discovery crawler that nomad://search queries (bg/hyper/crawler-host.js). Synced to
     // the user's other Devices through the Vault (bg/hyper/synced-settings.js).
     crawler_enabled: 1,
