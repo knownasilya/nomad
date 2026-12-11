@@ -1,4 +1,5 @@
 import type { DriveType } from './hyperUrl'
+import { validTabId } from './tabThumbs'
 
 // Open tabs survive the app closing (Android closes a browser in the background often). Each Space's
 // tabs are kept in AsyncStorage under one key, with each tab's back/forward history. A restored tab
@@ -15,6 +16,7 @@ export type SavedEntry =
   | { kind: 'hyper'; url: string; driveType: DriveType }
 
 export interface SavedTab {
+  id?: string // the tab's id, so it comes back as the same tab (its thumbnail is kept by id, lib/tabThumbs.ts)
   title: string
   stack: SavedEntry[]
   sp: number // the entry on screen
@@ -61,6 +63,7 @@ export function saveTab (tab: TabLike): SavedTab | null {
   const start = Math.max(0, Math.min(sp - (MAX_STACK - 5), kept.length - MAX_STACK))
   const stack = kept.slice(start, start + MAX_STACK)
   const out: SavedTab = { title: String(tab.title || ''), stack, sp: Math.min(sp - start, stack.length - 1) }
+  if (validTabId(tab.id)) out.id = tab.id
   if (tab.desktop) out.desktop = true
   return out
 }
@@ -103,20 +106,28 @@ function parseTab (v: any): SavedTab | null {
   if (!stack.length) return null
   const sp = Number.isInteger(v.sp) ? Math.min(Math.max(0, v.sp), stack.length - 1) : stack.length - 1
   const out: SavedTab = { title: typeof v.title === 'string' ? v.title.slice(0, 500) : '', stack, sp }
+  if (validTabId(v.id)) out.id = v.id
   if (v.desktop === true) out.desktop = true
   return out
 }
 
-// What was kept, checked: anything that isn't a tab this version can open is dropped.
+// What was kept, checked: anything that isn't a tab this version can open is dropped. A tab id
+// seen twice, in any Space, is kept only on its first tab; the others come back with new ids.
 export function parseSavedTabs (raw: string | null | undefined): SavedTabs {
   let v: any
   try { v = raw ? JSON.parse(raw) : null } catch { return {} }
   if (!v || typeof v !== 'object' || Array.isArray(v)) return {}
   const out: SavedTabs = {}
+  const ids = new Set<string>()
   for (const [spaceId, space] of Object.entries<any>(v)) {
     if (!space || !Array.isArray(space.tabs)) continue
     const tabs = space.tabs.slice(0, MAX_TABS).map(parseTab).filter(Boolean) as SavedTab[]
     if (!tabs.length) continue
+    for (const tab of tabs) {
+      if (!tab.id) continue
+      if (ids.has(tab.id)) delete tab.id
+      else ids.add(tab.id)
+    }
     const active = Number.isInteger(space.active) ? Math.min(Math.max(0, space.active), tabs.length - 1) : 0
     out[spaceId] = { tabs, active }
   }

@@ -1262,6 +1262,12 @@ A web tab never hands a web page to another browser.
   An install from the in-app updater ends the app with no 'background' event, so the tabs are kept
   again as its download starts and nears its end (`onUpdateState` in `lib/updater.ts`). If the kept
   tabs can't be read at launch, nothing is saved that run, so they are never written over.
+- **Tab thumbnails are kept too.** A saved tab keeps its `id`, so it comes back as the same tab. The
+  grid's thumbnail of the tab on screen is taken a moment after its page settles, as the grid opens
+  and as the app goes to the background, and kept as a JPEG in the app's cache by tab id
+  (`mobile/lib/tabThumbStore.ts`, index `hb:tab-thumbs`; rules in `mobile/lib/tabThumbs.ts`, tests
+  `tests/unit/mobile-tab-thumbs.test.js`). Each capture is a new file name, since Android caches
+  images by URI. `saveTabs` forgets the thumbnails of tabs no Space has and Undo can't bring back.
 - **Default browser.** `app.json` gives the activity a VIEW filter for http and https, so Android
   offers Nomad as the browser; a link from another app opens in a new tab (`fromApp`: back from its
   first page closes it and Android returns to the app). `app/+native-intent.tsx` keeps such links

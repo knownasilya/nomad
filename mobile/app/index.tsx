@@ -67,6 +67,8 @@ import { resolveAddress, isHyperUrl, shortKey, hyperKeyOf, type DriveType } from
 import { useTheme, radius, type Theme } from '../lib/theme'
 import { CONSOLE_SHIM, WEB_NOMAD_SHIM, FAVICON_JS, THEME_COLOR_JS, PAGE_BG_JS, VIEW_SOURCE_JS, type ContentMsg, type StatusMsg, type ErrorMsg, type LogEntry } from '../lib/types'
 import { publishTabs, setTabActions, type TabThumb } from '../lib/tabSwitcher'
+import { THUMB_WIDTH, SETTLE_MS, MIN_GAP_MS } from '../lib/tabThumbs'
+import { loadThumbs, putThumb, keepOnly, discardCapture } from '../lib/tabThumbStore'
 import { useShareOpenTabs, type DeviceTabsList, type SyncedSpace } from '../lib/openTabs'
 import { checkForUpdate, onUpdateState } from '../lib/updater'
 import { parseColor, tintTheme, PAGE_CANVAS } from '../lib/siteTheme'
@@ -86,9 +88,6 @@ import { useSearchWidget } from '../lib/useSearchWidget'
 import type { ItemLink } from '../lib/itemLinks'
 import { pushScreen, closeScreen, loadEntry, startEntry, pageLoaded, planStep, backAction, type NavEntry as StackEntry, type TabHistory } from '../lib/navStack'
 import { DRIVE_TEMPLATES, templateDrive } from '../lib/driveTemplates'
-
-// Thumbnails for the tab grid are scaled to this width; a grid card is about half a phone wide.
-const THUMB_WIDTH = 360
 
 // Web tabs and their popups say they are Chrome. Google refuses sign-in in a WebView that names
 // itself one ("; wv" in the user agent), so "Sign in with Google" failed (modules/nomad-webview-windows).
@@ -161,8 +160,11 @@ function webIndex (nav: WebViewNavigation): number | undefined {
   return typeof i === 'number' ? i : undefined
 }
 
+// Tab ids outlive the app (lib/savedTabs.ts keeps them, with their thumbnails), so the launch time is
+// in each one: a new tab never takes the id of one kept from an earlier run.
 let seq = 0
-const newId = () => `tab_${++seq}_${Math.floor(Math.random() * 1e6)}`
+const runStamp = Date.now().toString(36)
+const newId = () => `tab_${runStamp}_${++seq}_${Math.floor(Math.random() * 1e6)}`
 // Each load of a history entry into a tab starts a new WebView session (see lib/navStack.ts).
 let sessionSeq = 0
 const newSession = () => ++sessionSeq
@@ -193,7 +195,7 @@ function restoredTab (saved: SavedTab): Tab {
     ? { kind: 'hyper', url: e.url, driveType: e.driveType, detect: false }
     : e.kind === 'web' ? { kind: 'web', url: e.url } : { kind: 'home' }))
   const cur = saved.stack[saved.sp]
-  const out: Tab = { ...base, stack, sp: saved.sp, desktop: saved.desktop }
+  const out: Tab = { ...base, id: saved.id || base.id, stack, sp: saved.sp, desktop: saved.desktop }
   if (cur.kind === 'home') return out
   return {
     ...out,
@@ -655,6 +657,13 @@ export default function Browser () {
     const cur = saveSpaceTabs(tabsRef.current, activeIdRef.current)
     if (cur.tabs.length) out[here] = cur
     AsyncStorage.setItem(SAVED_TABS_KEY, JSON.stringify(out)).catch(() => {})
+    // Thumbnails stay for the tabs still here, in any Space, and the ones Undo can bring back.
+    const keep = new Set<string>(tabsRef.current.map((tb) => tb.id))
+    for (const [spaceId, v] of Object.entries(tabsBySpace.current)) {
+      if (spaceId !== here && known.has(spaceId)) for (const tb of v.tabs) keep.add(tb.id)
+    }
+    for (const closed of closedTabs.current) for (const { tab } of closed.tabs) if (tab.id) keep.add(tab.id)
+    keepOnly(keep).then(dropThumbs).catch(() => {})
   }, [])
   useEffect(() => {
     if (!tabsRestored) return
@@ -1179,8 +1188,16 @@ export default function Browser () {
   }, [explorerDrive, closeScreenNamed, active, reload])
 
   // --- tab management ----------------------------------------------------
-  // Each tab's last look, taken when the tab grid opens (only the active tab is ever on screen).
+  // Each tab's last look for the tab grid: taken while it is on screen (a moment after its page
+  // settles, as the grid opens, and as the app goes to the background) and kept on this phone
+  // (lib/tabThumbStore.ts), so restored tabs and other Spaces' tabs show theirs without loading.
+  // A closed tab's stays while Undo can bring the tab back; saveTabs forgets the rest.
   const [thumbs, setThumbs] = useState<Record<string, TabThumb>>({})
+  useEffect(() => {
+    let live = true
+    loadThumbs().then((kept) => { if (live) setThumbs((prev) => ({ ...kept, ...prev })) }).catch(() => {})
+    return () => { live = false }
+  }, [])
   const contentRef = useRef<View>(null)
   const contentSize = useRef({ width: 0, height: 0 })
   const dropThumbs = (ids: string[]) =>
@@ -1245,7 +1262,6 @@ export default function Browser () {
         if (id === activeIdRef.current) setActiveId(show && next.some((tb) => tb.id === show) ? show : next[Math.max(0, at - 1)].id)
         return next
       })
-      dropThumbs([id])
     },
     [backend]
   )
@@ -1260,29 +1276,52 @@ export default function Browser () {
       if (tb.driveKey) backend.close(tb.driveType, tb.driveKey)
       delete webviews.current[tb.id]
     }
-    dropThumbs(closing.map((tb) => tb.id))
     const fresh = blankTab()
     setTabs([fresh])
     setActiveId(fresh.id)
   }, [backend])
 
-  // Snapshot the active tab's content area for its grid card. Best-effort: a failed capture just
-  // leaves the card on its placeholder.
-  const captureActive = useCallback(async () => {
+  // Snapshot the active tab's content area for its grid card and keep it. Best-effort: a failed
+  // capture leaves the card on its last look, or its placeholder. `force` skips the MIN_GAP_MS wait
+  // (the grid opening, the app leaving the screen).
+  const lastCapture = useRef<Record<string, number>>({})
+  const captureActive = useCallback(async (force = false) => {
     const id = activeIdRef.current
     const { width, height } = contentSize.current
     if (!contentRef.current || !width || !height) return
+    if (!force && Date.now() - (lastCapture.current[id] || 0) < MIN_GAP_MS) return
+    lastCapture.current[id] = Date.now()
     try {
-      const uri = await captureRef(contentRef, {
+      const tmp = await captureRef(contentRef, {
         format: 'jpg',
         quality: 0.6,
         width: THUMB_WIDTH,
         height: Math.round((THUMB_WIDTH * height) / width),
-        result: 'data-uri'
+        result: 'tmpfile'
       })
-      setThumbs((prev) => ({ ...prev, [id]: { uri, aspect: width / height } }))
+      // Another tab came on screen while it was taken: the picture may be of that one.
+      if (activeIdRef.current !== id) {
+        discardCapture(tmp)
+        return
+      }
+      const thumb = await putThumb(id, tmp, width / height)
+      if (thumb) setThumbs((prev) => ({ ...prev, [id]: thumb }))
     } catch {}
   }, [])
+  // A moment after the page on screen settles, take its look, so the grid has it even if the app
+  // closes before the grid is opened. Not while it waits to load, failed, or is a new tab page.
+  const settled = active.kind === 'web'
+    ? !active.loading && !active.deferred && !active.failed
+    : active.kind === 'hyper' && !active.loading && !!active.render && active.render.type !== 'loading' && active.render.type !== 'error'
+  useEffect(() => {
+    if (!settled) return
+    const timer = setTimeout(() => { if (AppState.currentState === 'active') captureActive() }, SETTLE_MS)
+    return () => clearTimeout(timer)
+  }, [settled, active.id, active.url, captureActive])
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (next) => { if (next === 'background') captureActive(true) })
+    return () => sub.remove()
+  }, [captureActive])
 
   // Open the tab grid (app/tabs.tsx). The capture gets a short head start so the current tab's
   // card shows what was just on screen; a slow one lands in the grid when it finishes.
@@ -1292,7 +1331,7 @@ export default function Browser () {
     gridOpening.current = true
     Keyboard.dismiss()
     leaveAddress()
-    await Promise.race([captureActive(), new Promise((resolve) => setTimeout(resolve, 400))])
+    await Promise.race([captureActive(true), new Promise((resolve) => setTimeout(resolve, 400))])
     router.push('/tabs')
     gridOpening.current = false
   }, [captureActive, leaveAddress])

@@ -11,6 +11,7 @@ describe('saveTab', () => {
   it('keeps the history and the entry on screen, without sessions or the screens it came from', () => {
     const kept = saveTab(tab('a', [{ kind: 'home', session: 0 }, web('https://a.example/'), web('https://a.example/2')], 1))
     expect(kept).toEqual({
+      id: 'a',
       title: 'Tab a',
       stack: [{ kind: 'home' }, { kind: 'web', url: 'https://a.example/' }, { kind: 'web', url: 'https://a.example/2' }],
       sp: 1
@@ -19,7 +20,7 @@ describe('saveTab', () => {
 
   it("keeps a drive's type, and Desktop site", () => {
     const kept = saveTab(tab('d', [{ kind: 'hyper', url: 'hyper://abc/', driveType: 'autobase', ns: 'secret', detect: false }], 0, { desktop: true }))
-    expect(kept).toEqual({ title: 'Tab d', stack: [{ kind: 'hyper', url: 'hyper://abc/', driveType: 'autobase' }], sp: 0, desktop: true })
+    expect(kept).toEqual({ id: 'd', title: 'Tab d', stack: [{ kind: 'hyper', url: 'hyper://abc/', driveType: 'autobase' }], sp: 0, desktop: true })
   })
 
   it('keeps at most MAX_STACK entries, around the one on screen', () => {
@@ -86,5 +87,20 @@ describe('parseSavedTabs', () => {
       empty: { tabs: [] }
     })
     expect(parseSavedTabs(raw)).toEqual({ s: { tabs: [{ title: 'ok', stack: [{ kind: 'web', url: 'https://ok.example/' }], sp: 0 }], active: 0 } })
+  })
+
+  it("keeps each tab's id once, so it comes back as the same tab with its thumbnail", () => {
+    const page = (id) => ({ id, title: id, stack: [{ kind: 'web', url: 'https://a.example/' }], sp: 0 })
+    const raw = JSON.stringify({
+      s1: { tabs: [page('tab_1'), page('../escape'), page('tab_2')], active: 0 },
+      s2: { tabs: [page('tab_2'), page('tab_3')], active: 0 }
+    })
+    const ids = (space) => parseSavedTabs(raw)[space].tabs.map((tb) => tb.id)
+    expect(ids('s1')).toEqual(['tab_1', undefined, 'tab_2'])
+    expect(ids('s2')).toEqual([undefined, 'tab_3'])
+  })
+
+  it('leaves out an id that is not a plain name', () => {
+    expect(saveTab(tab('a/b', [web('https://a.example/')])).id).toBeUndefined()
   })
 })
