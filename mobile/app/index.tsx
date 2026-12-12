@@ -15,7 +15,8 @@ import FindBar from '../components/FindBar'
 import HyperView from '../components/HyperView'
 import PageError from '../components/PageError'
 import RecentsSheet, { type RecentsSheetHandle } from '../components/RecentsSheet'
-import Library, { type DrivePeer } from '../components/Library'
+import Library, { type DrivePeer, type Page as LibraryPage } from '../components/Library'
+import type { PlacesProps } from '../components/SpaceSwitcher'
 import Reader from '../components/Reader'
 import Notes from '../components/Notes'
 import Calendar from '../components/Calendar'
@@ -105,7 +106,8 @@ type Kind = 'home' | 'web' | 'hyper'
 // The full-screen pages over the browser. They stack (lib/navStack.ts): one opened from another
 // sits on top of it, and back closes only the top one.
 type Screen =
-  | { name: 'library' | 'reader' | 'devices' | 'settings' | 'logs' | 'hosting' | 'devtools' | 'personas' | 'contacts' }
+  | { name: 'library'; page?: LibraryPage } // page: the one to open on, e.g. from the Spaces card
+  | { name: 'reader' | 'devices' | 'settings' | 'logs' | 'hosting' | 'devtools' | 'personas' | 'contacts' }
   | { name: 'assets'; assetId?: string; folder?: string; tag?: string } // a file, folder or tag to open, e.g. from a link in an AI answer or a note
   | { name: 'notes'; noteId?: string } // noteId: the note to open, e.g. the one a followed link was in
   | { name: 'jobs'; jobId?: string; runId?: string } // a tapped Job notification opens its run
@@ -345,6 +347,7 @@ export default function Browser () {
     openScreen({ name: 'reader' })
   }, [openScreen])
   const libraryOpen = isOpen('library')
+  const libraryScreen = screens.find((sc) => sc.name === 'library')
   const explorerScreen = screens.find((sc) => sc.name === 'explorer')
   const explorerDrive = explorerScreen?.name === 'explorer' ? explorerScreen.drive : null
   // FileExplorer renders nothing without a drive, so keep the last one while its Modal slides away.
@@ -1845,10 +1848,23 @@ export default function Browser () {
   const refreshDriveTitles = driveTitles.refresh
   const libraryDriveKeys = libraryDrives.map((d) => hyperKeyOf(d.url)).join(' ')
   useEffect(() => {
-    if (libraryOpen && libraryDrives.length) refreshDriveTitles(libraryDrives).catch(() => {})
-    // Asks again only when the Library opens or its drives change (not when a title arrives).
+    if ((libraryOpen || spacesOpen) && libraryDrives.length) refreshDriveTitles(libraryDrives).catch(() => {})
+    // Asks again only when the Library or the Spaces card opens, or its drives change (not when a
+    // title arrives).
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [libraryOpen, libraryDriveKeys, refreshDriveTitles])
+  }, [libraryOpen, spacesOpen, libraryDriveKeys, refreshDriveTitles])
+
+  // The Spaces card's first part: the places in the Space you're in (lib/spacePlaces.ts). All of it
+  // is already on the phone, so the card draws them at once.
+  const spacePlaces = useMemo<PlacesProps>(() => ({
+    pins: persist.pins,
+    drives: libraryDrives,
+    bookmarks: persist.bookmarks,
+    iconFor: favicons.iconFor,
+    onOpen: openFromLibrary,
+    onApp: (app) => openScreen({ name: app }),
+    onLibrary: (page) => openScreen({ name: 'library', page })
+  }), [persist.pins, persist.bookmarks, libraryDrives, favicons.iconFor, openFromLibrary, openScreen])
 
   // The Space's drives, for the calendar to look for calendar drives among (ADR-0042 amendment).
   const calendarDriveUrls = useMemo(() => libraryDrives.map((d) => d.url), [libraryDrives])
@@ -2131,6 +2147,7 @@ export default function Browser () {
         visible={libraryOpen}
         onClose={() => closeScreenNamed('library')}
         drives={libraryDrives}
+        initialPage={libraryScreen?.name === 'library' ? libraryScreen.page : undefined}
         bookmarks={persist.bookmarks}
         history={persist.history}
         iconFor={favicons.iconFor}
@@ -2301,6 +2318,7 @@ export default function Browser () {
         onReadInvite={readInvite}
         initialInvite={openedInvite}
         onInvite={(sp) => { setSpacesOpen(false); setInviteSpace(sp) }}
+        places={spacePlaces}
       />
 
       <InviteSheet space={inviteSpace} onClose={() => setInviteSpace(null)} backend={backend} />

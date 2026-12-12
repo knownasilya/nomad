@@ -18,7 +18,7 @@ import { queryWords } from '../lib/search'
 import type { DriveSearch } from '../lib/useBackend'
 import { folderView, folderTrail, parentFolder } from '../lib/bookmarkFolders'
 
-type Page = 'drives' | 'bookmarks' | 'history' | 'downloads'
+export type Page = 'drives' | 'bookmarks' | 'history' | 'downloads'
 
 const PAGES: { key: Page; label: string }[] = [
   { key: 'drives', label: 'Drives' },
@@ -67,6 +67,10 @@ export default function Library (props: Props) {
   const [page, setPage] = useState<Page>(initialPage)
   // The bookmarks folder open on the Bookmarks page ('' for the top). Back steps out of it first.
   const [folder, setFolder] = useState('')
+  // Opened on a page (the Spaces card's "See all"): that page, at its top.
+  useEffect(() => {
+    if (visible && props.initialPage) { setPage(props.initialPage); setFolder('') }
+  }, [visible, props.initialPage])
   const back = () => {
     if (page === 'bookmarks' && folder) setFolder(parentFolder(folder))
     else onClose()

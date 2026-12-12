@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   View,
   Text,
@@ -13,8 +13,14 @@ import {
 import BottomSheet from './BottomSheet'
 import Icon from './Icon'
 import IconButton from './IconButton'
-import { useTheme, radius, space, type Theme } from '../lib/theme'
+import { useTheme, radius, space, touch, type Theme } from '../lib/theme'
 import { SPACE_COLORS, SPACE_NAME_MAX, PERSONAL_ID, type Space } from '../lib/useSpaces'
+import { ListRow } from './List'
+import SiteIcon from './SiteIcon'
+import type { IconName } from './Icon'
+import type { SavedDrive, SavedSite } from '../lib/usePersistence'
+import type { DriveType } from '../lib/hyperUrl'
+import { spaceApps, spacePlaces, isEmpty, type SpaceApp } from '../lib/spacePlaces'
 
 const COLOR_NAMES: Record<string, string> = {
   '#6c6cff': 'Blue',
@@ -47,6 +53,18 @@ interface Props {
   initialInvite?: string | null
   // Invite people to a Space shared with other people (InviteSheet).
   onInvite?: (space: { rootDriveKey: string; name: string }) => void
+  // The places in the Space you're in, shown above the list to change Space (lib/spacePlaces.ts).
+  places?: PlacesProps
+}
+
+export interface PlacesProps {
+  pins: SavedSite[]
+  drives: SavedDrive[] // with their titles (My Library's list)
+  bookmarks: SavedSite[]
+  iconFor: (url: string) => string | undefined
+  onOpen: (url: string, type?: DriveType) => void
+  onApp: (app: SpaceApp) => void
+  onLibrary: (page: 'drives' | 'bookmarks') => void
 }
 
 export interface InvitePreview {
@@ -68,10 +86,13 @@ function checkText (p: InvitePreview) {
 
 interface Editing { id: string; name: string; color: string; personal: boolean; shared: boolean; rootDriveKey?: string }
 
-// Space switcher — a bottom sheet listing spaces (color dot + name; the active one highlighted) with a create
-// form, mirroring nomad desktop's spaces menu (app/fg/shell-menus/spaces.js).
-export default function SpaceSwitcher ({ visible, onClose, spaces, activeSpaceId, vaultKeys, peopleKeys = [], onSwitch, onCreate, onJoin, onEdit, onRemove, onReadInvite, initialInvite, onInvite }: Props) {
+// The Spaces card, in two parts. First the Space you're in: its apps and the places in its library
+// (pinned pages, drives, bookmarks) to open from wherever you are. Then changing Space: a chip per
+// Space (touch and hold one to edit it), and making or joining one, as in nomad desktop's spaces
+// menu (app/fg/shell-menus/spaces.js).
+export default function SpaceSwitcher ({ visible, onClose, spaces, activeSpaceId, vaultKeys, peopleKeys = [], onSwitch, onCreate, onJoin, onEdit, onRemove, onReadInvite, initialInvite, onInvite, places }: Props) {
   const t = useTheme()
+  const current = spaces.find((sp) => sp.id === activeSpaceId)
   const s = useMemo(() => makeStyles(t), [t])
   const shared = new Set(vaultKeys)
   const withPeople = new Set(peopleKeys)
@@ -120,6 +141,10 @@ export default function SpaceSwitcher ({ visible, onClose, spaces, activeSpaceId
   // Editing one Space: its name and color, and Delete (Leave, for a Space shared with other people).
   const [editing, setEditing] = useState<Editing | null>(null)
   const [editError, setEditError] = useState('')
+
+  // Neither form is open: the card shows the Space you're in and the Spaces to change to.
+  const browsing = !creating && !joining
+  const chipsRef = useRef<ScrollView>(null)
 
   const reset = () => {
     setEditing(null)
@@ -283,41 +308,84 @@ export default function SpaceSwitcher ({ visible, onClose, spaces, activeSpaceId
         </View>
       ) : (
       <>
-      <Text style={s.title}>Spaces</Text>
+      {/* Part one: the Space you're in and its places. It scrolls; part two stays in view under it.
+          Hidden while a form for a new or joined Space is open. */}
+      {browsing && current ? (
+        <ScrollView style={s.scroll} keyboardShouldPersistTaps='handled'>
+          <ThisSpace
+            space={current}
+            sharedWithPeople={!!current.rootDriveKey && withPeople.has(current.rootDriveKey)}
+            sharedWithDevices={!!current.rootDriveKey && shared.has(current.rootDriveKey)}
+            places={places}
+            onEdit={onEdit ? () => startEdit(current) : undefined}
+            onClose={close}
+            s={s}
+            t={t}
+          />
+        </ScrollView>
+      ) : null}
 
-      <ScrollView style={s.list} keyboardShouldPersistTaps='handled'>
-        {spaces.map((sp) => (
-          <Pressable
-            key={sp.id}
-            style={[s.row, sp.id === activeSpaceId && s.rowActive]}
-            onPress={() => { onSwitch(sp.id); close() }}
-            android_ripple={{ color: t.ripple }}
-            accessibilityRole='button'
-            accessibilityState={{ selected: sp.id === activeSpaceId }}
-          >
-            <View style={[s.dot, { backgroundColor: sp.color }]} />
-            <Text style={[s.rowName, sp.id === activeSpaceId && s.rowNameActive]} numberOfLines={1}>{sp.name}</Text>
-            {sp.rootDriveKey && withPeople.has(sp.rootDriveKey)
-              ? <Icon name='user-friends' size={13} color={t.accent} style={s.shared} />
-              : sp.rootDriveKey && shared.has(sp.rootDriveKey)
-                ? <Icon name='sync-alt' size={13} color={t.secure} style={s.shared} />
-                : null}
-            {onEdit ? <IconButton icon='pen' label={`Edit ${sp.name}`} size={14} onPress={() => startEdit(sp)} style={s.editBtn} /> : null}
-          </Pressable>
-        ))}
-      </ScrollView>
-      {anyShared ? (
-        <View style={s.legendRow}>
-          <Icon name='sync-alt' size={11} color={t.secure} />
-          <Text style={s.legend}>Shared across your devices</Text>
+      {/* Part two: changing Space. A chip per Space (touch and hold one to edit it), and making or
+          joining one. */}
+      <View style={browsing && current ? s.changePart : undefined}>
+        <View style={s.changeHead}>
+          <Text style={browsing ? s.changeTitle : s.formTitle} accessibilityRole='header'>{creating ? 'New space' : joining ? 'Join a shared space' : 'Change space'}</Text>
+          {browsing ? (
+            <>
+              <Pressable style={s.textBtn} onPress={() => setCreating(true)} android_ripple={{ color: t.ripple }} accessibilityRole='button' accessibilityLabel='New space'>
+                <Icon name='plus' size={12} color={t.accent} />
+                <Text style={s.textBtnText}>New</Text>
+              </Pressable>
+              {onJoin ? (
+                <Pressable style={s.textBtn} onPress={() => setJoining(true)} android_ripple={{ color: t.ripple }} accessibilityRole='button' accessibilityLabel='Join a shared space'>
+                  <Icon name='sign-in-alt' size={12} color={t.accent} />
+                  <Text style={s.textBtnText}>Join</Text>
+                </Pressable>
+              ) : null}
+            </>
+          ) : null}
         </View>
-      ) : null}
-      {anyPeople ? (
-        <View style={s.legendRow}>
-          <Icon name='user-friends' size={11} color={t.accent} />
-          <Text style={s.legend}>Shared with other people</Text>
-        </View>
-      ) : null}
+        {browsing ? (
+          <>
+            <ScrollView ref={chipsRef} horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.chips} keyboardShouldPersistTaps='handled'>
+              {spaces.map((sp) => {
+                const on = sp.id === activeSpaceId
+                const people = !!sp.rootDriveKey && withPeople.has(sp.rootDriveKey)
+                const devices = !people && !!sp.rootDriveKey && shared.has(sp.rootDriveKey)
+                return (
+                  <Pressable
+                    key={sp.id}
+                    style={[s.chip, on && s.chipActive]}
+                    onPress={() => { if (!on) onSwitch(sp.id); close() }}
+                    onLongPress={onEdit ? () => startEdit(sp) : undefined}
+                    android_ripple={{ color: t.ripple }}
+                    accessibilityRole='button'
+                    accessibilityLabel={`${sp.name}${people ? ', shared with other people' : devices ? ', shared across your devices' : ''}`}
+                    accessibilityHint={onEdit ? 'Touch and hold to edit' : undefined}
+                    accessibilityState={{ selected: on }}
+                    // The Space you're in is in view, however many come before it.
+                    onLayout={on ? (e) => chipsRef.current?.scrollTo({ x: Math.max(0, e.nativeEvent.layout.x - space.lg), animated: false }) : undefined}
+                  >
+                    <View style={[s.chipDot, { backgroundColor: sp.color }]} />
+                    <Text style={[s.chipName, on && s.chipNameActive]} numberOfLines={1}>{sp.name}</Text>
+                    {people
+                      ? <Icon name='user-friends' size={11} color={t.accent} />
+                      : devices
+                        ? <Icon name='sync-alt' size={11} color={t.secure} />
+                        : null}
+                  </Pressable>
+                )
+              })}
+            </ScrollView>
+            {anyShared || anyPeople ? (
+              <View style={s.legendRow}>
+                {anyShared ? <><Icon name='sync-alt' size={11} color={t.secure} /><Text style={s.legend}>Your devices</Text></> : null}
+                {anyPeople ? <><Icon name='user-friends' size={11} color={t.accent} style={anyShared ? s.legendGap : undefined} /><Text style={s.legend}>Other people</Text></> : null}
+              </View>
+            ) : null}
+            {onEdit ? <Text style={s.hint}>Touch and hold a space to rename, recolor or delete it.</Text> : null}
+          </>
+        ) : null}
 
       {joining ? (
         <View style={s.form}>
@@ -400,22 +468,147 @@ export default function SpaceSwitcher ({ visible, onClose, spaces, activeSpaceId
             </TouchableOpacity>
           </View>
         </View>
-      ) : (
-        <Pressable style={s.newBtn} onPress={() => setCreating(true)} android_ripple={{ color: t.ripple }} accessibilityRole='button'>
-          <View style={s.newIcon}><Icon name='plus' size={13} color={t.accent} /></View>
-          <Text style={s.newBtnText}>New space</Text>
-        </Pressable>
-      )}
-      {onJoin && !creating && !joining ? (
-        <Pressable style={s.newBtn} onPress={() => setJoining(true)} android_ripple={{ color: t.ripple }} accessibilityRole='button'>
-          <View style={s.newIcon}><Icon name='sign-in-alt' size={13} color={t.accent} /></View>
-          <Text style={s.newBtnText}>Join a shared space</Text>
-        </Pressable>
       ) : null}
+      </View>
       </>
       )}
     </BottomSheet>
   )
+}
+
+type Styles = ReturnType<typeof makeStyles>
+
+// Part one of the card: the Space you're in.
+function ThisSpace ({ space: sp, sharedWithPeople, sharedWithDevices, places, onEdit, onClose, s, t }: {
+  space: Space
+  sharedWithPeople: boolean
+  sharedWithDevices: boolean
+  places?: PlacesProps
+  onEdit?: () => void
+  onClose: () => void
+  s: Styles
+  t: Theme
+}) {
+  const list = useMemo(
+    () => (places ? spacePlaces({ pins: places.pins, drives: places.drives, bookmarks: places.bookmarks }) : null),
+    [places]
+  )
+  // The card closes first, then the place opens, so it shows over nothing.
+  const go = (run: () => void) => { onClose(); run() }
+  return (
+    <View>
+      <View style={s.here}>
+        <View style={[s.hereDot, { backgroundColor: sp.color }]} />
+        <View style={s.hereText}>
+          <Text style={s.kicker}>You’re in</Text>
+          <Text style={s.hereName} numberOfLines={1} accessibilityRole='header'>{sp.name}</Text>
+        </View>
+        {sharedWithPeople
+          ? <Icon name='user-friends' size={13} color={t.accent} />
+          : sharedWithDevices
+            ? <Icon name='sync-alt' size={13} color={t.secure} />
+            : null}
+        {onEdit ? <IconButton icon='pen' label={`Edit ${sp.name}`} size={14} onPress={onEdit} /> : null}
+      </View>
+
+      {places && list ? (
+        <>
+          <View style={s.apps}>
+            {spaceApps(sharedWithPeople).map((app) => (
+              <Pressable
+                key={app.id}
+                style={s.app}
+                onPress={() => go(() => places.onApp(app.id))}
+                android_ripple={{ color: t.ripple, borderless: false }}
+                accessibilityRole='button'
+                accessibilityLabel={app.label}
+              >
+                <View style={s.appIcon}><Icon name={app.icon as IconName} size={17} color={t.accent} /></View>
+                <Text style={s.appLabel} numberOfLines={1}>{app.label}</Text>
+              </Pressable>
+            ))}
+          </View>
+
+          {list.pins.length ? (
+            <>
+              <Text style={s.partTitle} accessibilityRole='header'>Pinned</Text>
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.pins} keyboardShouldPersistTaps='handled'>
+                {list.pins.map((pin) => (
+                  <Pressable
+                    key={pin.url}
+                    style={s.pin}
+                    onPress={() => go(() => places.onOpen(pin.url))}
+                    android_ripple={{ color: t.ripple }}
+                    accessibilityRole='button'
+                    accessibilityLabel={pin.title || pin.url}
+                  >
+                    <View style={s.pinIcon}><SiteIcon url={pin.url} title={pin.title} uri={places.iconFor(pin.url)} size={26} /></View>
+                    <Text style={s.appLabel} numberOfLines={1}>{pin.title || pin.url}</Text>
+                  </Pressable>
+                ))}
+              </ScrollView>
+            </>
+          ) : null}
+
+          {list.drives.length ? (
+            <>
+              <SectionHead title='Drives' more={list.moreDrives} onMore={() => go(() => places.onLibrary('drives'))} s={s} />
+              <View style={s.card}>
+                {list.drives.map((d, i) => (
+                  <ListRow
+                    key={d.url}
+                    title={d.name}
+                    subtitle={d.type === 'autobase' ? 'Collaborative drive' : 'Hyperdrive'}
+                    divider={i > 0}
+                    left={<View style={s.driveIcon}><Icon name={d.type === 'autobase' ? 'users' : 'hdd'} size={13} color={t.trustText} /></View>}
+                    onPress={() => go(() => places.onOpen(d.url, d.type))}
+                  />
+                ))}
+              </View>
+            </>
+          ) : null}
+
+          {list.bookmarks.length ? (
+            <>
+              <SectionHead title='Bookmarks' more={list.moreBookmarks} onMore={() => go(() => places.onLibrary('bookmarks'))} s={s} />
+              <View style={s.card}>
+                {list.bookmarks.map((b, i) => (
+                  <ListRow
+                    key={b.url}
+                    title={b.title || b.url}
+                    subtitle={hostOf(b.url)}
+                    divider={i > 0}
+                    left={<SiteIcon url={b.url} title={b.title} uri={places.iconFor(b.url)} size={24} />}
+                    onPress={() => go(() => places.onOpen(b.url))}
+                  />
+                ))}
+              </View>
+            </>
+          ) : null}
+
+          {isEmpty(list) ? (
+            <Text style={s.emptyPlaces}>Pin pages, bookmark sites and add drives in this space, and they show up here.</Text>
+          ) : null}
+        </>
+      ) : null}
+    </View>
+  )
+}
+
+function SectionHead ({ title, more, onMore, s }: { title: string; more: number; onMore: () => void; s: Styles }) {
+  return (
+    <View style={s.sectionHead}>
+      <Text style={[s.partTitle, s.sectionTitle]} accessibilityRole='header'>{title}</Text>
+      <Pressable onPress={onMore} hitSlop={12} accessibilityRole='button' accessibilityLabel={`All ${title.toLowerCase()} in My Library`}>
+        <Text style={s.sectionAction}>{more ? `${more} more` : 'See all'}</Text>
+      </Pressable>
+    </View>
+  )
+}
+
+function hostOf (url: string) {
+  const m = /^[a-z][a-z0-9+.-]*:\/\/([^/?#]+)/i.exec(url)
+  return m ? m[1].replace(/^www\./, '') : url
 }
 
 function makeStyles (t: Theme) {
@@ -426,19 +619,44 @@ function makeStyles (t: Theme) {
       paddingBottom: space.lg,
       maxHeight: '80%'
     },
-    title: { fontSize: 16, fontWeight: '600', color: t.text, marginBottom: space.sm, paddingHorizontal: space.lg },
-    list: { flexGrow: 0 },
-    row: { flexDirection: 'row', alignItems: 'center', gap: space.md, minHeight: 52, paddingLeft: space.lg, paddingRight: space.xs, borderRadius: radius.md, overflow: 'hidden' },
-    editBtn: { marginLeft: -space.xs },
+    scroll: { flexGrow: 0, flexShrink: 1 },
+    here: { flexDirection: 'row', alignItems: 'center', gap: space.md, paddingLeft: space.lg, paddingRight: space.xs, minHeight: 52, marginTop: -space.xs },
+    hereDot: { width: 16, height: 16, borderRadius: radius.pill },
+    hereText: { flex: 1 },
+    kicker: { color: t.textMuted, fontSize: 12 },
+    hereName: { color: t.text, fontSize: 18, fontWeight: '600' },
+    apps: { flexDirection: 'row', flexWrap: 'wrap', marginTop: space.sm },
+    app: { width: '25%', alignItems: 'center', paddingVertical: space.sm, borderRadius: radius.md, overflow: 'hidden' },
+    appIcon: { width: 44, height: 44, borderRadius: radius.pill, backgroundColor: t.trustBg, alignItems: 'center', justifyContent: 'center' },
+    appLabel: { color: t.text, fontSize: 12, marginTop: 6, textAlign: 'center', maxWidth: 76 },
+    partTitle: { color: t.textDim, fontSize: 13, fontWeight: '600', paddingHorizontal: space.lg, marginTop: space.lg, marginBottom: space.sm },
+    sectionHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingRight: space.lg, marginTop: space.lg, marginBottom: space.sm },
+    sectionTitle: { marginTop: 0, marginBottom: 0 },
+    sectionAction: { color: t.accent, fontSize: 13, fontWeight: '600' },
+    pins: { paddingHorizontal: space.xs, gap: space.xs },
+    pin: { width: 76, alignItems: 'center', paddingVertical: space.sm, borderRadius: radius.md, overflow: 'hidden' },
+    pinIcon: { width: 44, height: 44, borderRadius: radius.md, backgroundColor: t.surfaceAlt, alignItems: 'center', justifyContent: 'center' },
+    card: { marginHorizontal: space.sm, borderRadius: radius.lg, borderWidth: StyleSheet.hairlineWidth, borderColor: t.border, overflow: 'hidden', backgroundColor: t.surface },
+    driveIcon: { width: 24, height: 24, borderRadius: radius.pill, backgroundColor: t.trustBg, alignItems: 'center', justifyContent: 'center' },
+    emptyPlaces: { color: t.textMuted, fontSize: 13, lineHeight: 19, paddingHorizontal: space.lg, marginTop: space.md },
+    changePart: { marginTop: space.sm, paddingTop: space.xs, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: t.border },
+    changeHead: { flexDirection: 'row', alignItems: 'center', minHeight: touch, paddingLeft: space.lg, paddingRight: space.xs },
+    changeTitle: { flex: 1, color: t.textDim, fontSize: 13, fontWeight: '600' },
+    formTitle: { flex: 1, color: t.text, fontSize: 16, fontWeight: '600' },
+    textBtn: { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: touch, paddingHorizontal: space.md, borderRadius: radius.pill, overflow: 'hidden' },
+    textBtnText: { color: t.accent, fontSize: 14, fontWeight: '600' },
+    chips: { gap: space.sm, paddingHorizontal: space.lg, paddingVertical: space.xs },
+    legendGap: { marginLeft: space.md },
+    chip: { flexDirection: 'row', alignItems: 'center', gap: space.sm, minHeight: 44, paddingHorizontal: space.md, borderRadius: radius.pill, borderWidth: 1, borderColor: t.border, overflow: 'hidden', maxWidth: 220 },
+    chipActive: { backgroundColor: t.surfaceAlt, borderColor: t.textMuted },
+    chipDot: { width: 12, height: 12, borderRadius: radius.pill },
+    chipName: { fontSize: 15, color: t.text, flexShrink: 1 },
+    chipNameActive: { fontWeight: '600' },
+    hint: { color: t.textMuted, fontSize: 12, paddingHorizontal: space.lg, marginTop: space.sm },
     editHeader: { flexDirection: 'row', alignItems: 'center', gap: space.xs, marginTop: -space.sm },
     editTitle: { fontSize: 16, fontWeight: '600', color: t.text },
     note: { color: t.textMuted, fontSize: 13, paddingHorizontal: space.lg, marginTop: space.md },
     dangerText: { color: t.danger, fontSize: 15, fontWeight: '600' },
-    rowActive: { backgroundColor: t.surfaceAlt },
-    dot: { width: 14, height: 14, borderRadius: radius.pill },
-    rowName: { flex: 1, fontSize: 16, color: t.text },
-    rowNameActive: { fontWeight: '600' },
-    shared: { marginRight: space.sm },
     legendRow: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: space.lg, marginTop: space.sm },
     legend: { color: t.textMuted, fontSize: 12 },
     newBtn: { flexDirection: 'row', alignItems: 'center', gap: space.md, minHeight: 52, paddingHorizontal: space.lg, marginTop: space.xs, borderRadius: radius.md, overflow: 'hidden' },
