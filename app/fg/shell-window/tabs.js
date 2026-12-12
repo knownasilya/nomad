@@ -280,7 +280,10 @@ class ShellWindowTabs extends LitElement {
                 ? html`
                     <div
                       class="tab-close"
+                      role="button"
                       title="Close tab"
+                      aria-label="Close tab"
+                      @mousedown=${this.onMousedownClose}
                       @click=${(e) => this.onClickClose(e, index)}
                     ></div>
                   `
@@ -433,6 +436,12 @@ class ShellWindowTabs extends LitElement {
     e.preventDefault();
     e.stopPropagation();
     bg.views.toggleTabMuted(index);
+  }
+
+  // A press on close must not start dragging the tab: a few pixels of movement during the click
+  // would start a drag and the click would never come (the sidebar does the same).
+  onMousedownClose(e) {
+    if (e.button === 0) e.preventDefault();
   }
 
   onClickClose(e, index) {
