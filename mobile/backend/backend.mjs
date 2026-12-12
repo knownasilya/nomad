@@ -17,6 +17,7 @@ import * as vaultApps from './lib/vault-apps.mjs'
 import * as pe from '../../shared/personas.mjs'
 import hcrypto from 'hypercore-crypto'
 import { decodeInlineJson, WRITERS_PREFIX as DRIVE_WRITERS } from '../../shared/fs-core.mjs'
+import * as fsRead from '../../shared/fs-read.mjs'
 import { jobPath } from '../../shared/jobs.mjs'
 import * as spaceLib from './lib/space-library.mjs'
 import * as calendar from './lib/calendar.mjs'
@@ -876,7 +877,7 @@ async function dispatchNomad (api, method, url, args) {
     // Writes — stage into the Vault-hosted Draft while Draft Mode is on; otherwise write live (owned
     // drives only: manager.writeFile throws a clear read-only error when drivesNs[key] is undefined).
     if (method === 'put' || method === 'writeFile') {
-      const data = args[0]; const opts = args[1] || {}
+      const data = args[0]; const opts = fsRead.readOptions(args[1])
       const buf = opts && opts.encoding === 'base64' ? b4a.from(String(data), 'base64') : b4a.from(String(data == null ? '' : data))
       if (await draftOn(opts)) { await drafts.stagePut(vault, keyHex, path, buf, opts); return true }
       await manager.writeFile(DRIVE_AUTOBASE, keyBuf(key), drivesNs[keyHex], path, buf)
@@ -903,20 +904,32 @@ async function dispatchNomad (api, method, url, args) {
     const wantMerge = (opts) =>
       opts.draft === true ? true : opts.draft === false ? false : drafts.isPreview(keyHex)
     if (method === 'getInfo') return manager.bridgeInfo(DRIVE_AUTOBASE, key)
+    // get/readFile take an encoding as desktop's do (a string or { encoding }): 'json' parses,
+    // 'base64'/'hex' encode, 'binary' crosses as base64 for the shim to turn into bytes
+    // (shared/fs-read.mjs). Before, every read came back as text, so get(path, 'json') gave a page
+    // a string where desktop gives the parsed value.
     if (method === 'get' || method === 'readFile') {
-      const opts = args[0] || {}
-      if (wantMerge(opts)) return drafts.readMerged(vault, manager, keyHex, path)
-      return manager.bridgeRead(DRIVE_AUTOBASE, key, path)
+      const opts = fsRead.readOptions(args[0])
+      const buf = wantMerge(opts)
+        ? await drafts.readMergedBytes(vault, manager, keyHex, path)
+        : await manager.bridgeReadBytes(DRIVE_AUTOBASE, key, path)
+      return fsRead.decodeRead(buf, opts.encoding, b4a)
     }
     if (method === 'list' || method === 'query' || method === 'readdir') {
-      const opts = args[0] || {}
+      const opts = fsRead.readOptions(args[0])
       let keys = await manager.bridgeListKeys(DRIVE_AUTOBASE, key, path)
       if (wantMerge(opts)) {
         const { removed, put } = await drafts.dirOverlay(vault, keyHex, path)
         keys = keys.filter((k) => !removed.has(k))
         for (const p of put) if (!keys.includes(p)) keys.push(p)
       }
-      return keys.map((k) => ({ key: k }))
+      // readdir is the folder's own names, as on desktop; includeStats adds a stat the shim wraps.
+      if (method === 'readdir') {
+        const children = fsRead.childNames(keys, path)
+        if (opts.includeStats) return children.map((c) => ({ name: c.name, stat: fsRead.plainStat(c.isDir) }))
+        return children.map((c) => c.name)
+      }
+      return keys.map((k) => ({ key: k, value: {} }))
     }
     // stat/entry not wired yet (bridge has no per-file stat) — reject clearly rather than fake it.
     throw new Error(`nomad.fs.${method} isn’t supported on mobile yet`)

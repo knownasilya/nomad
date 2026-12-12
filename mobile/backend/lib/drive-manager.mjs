@@ -459,9 +459,14 @@ export default class DriveManager {
   // here (those need the Vault's writable-drive plumbing). isWritable() is false
   // for these opens, so app frontends render read-only on mobile.
   async bridgeRead (driveType, key, path) {
-    const { reader } = await this.open(driveType, key, () => {}, null)
-    const buf = await reader.read(path)
+    const buf = await this.bridgeReadBytes(driveType, key, path)
     return buf ? b4a.toString(buf) : null
+  }
+
+  // The file's bytes, or null: for a page's get(path, { encoding }) (shared/fs-read.mjs).
+  async bridgeReadBytes (driveType, key, path) {
+    const { reader } = await this.open(driveType, key, () => {}, null)
+    return (await reader.read(path)) || null
   }
 
   // Flat, recursive list of every file path under `folder` — mirrors desktop's
