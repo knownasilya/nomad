@@ -21,8 +21,17 @@ import { attachPaneDrop } from './pane-drop';
 import { importDropped } from './drop-import';
 import { addedMessage, fileToOpen } from './file-drop';
 import { readWrap, wrapKind, wrapLabel, wrapOption, writeWrap } from './word-wrap';
+import { editorPageTitle } from './page-title';
 
 const IS_MAC = navigator.platform.includes('Mac');
+
+function hostOf(url) {
+  try {
+    return new URL(url).hostname;
+  } catch {
+    return '';
+  }
+}
 
 class EditorApp extends LitElement {
   static get properties() {
@@ -115,6 +124,7 @@ class EditorApp extends LitElement {
     this.editor = undefined; // monaco instance
     this.attachedPane = undefined;
     this.url = '';
+    this.driveTitle = ''; // the open drive's title, for the tab title (page-title.ts)
     this.isUnloaded = true;
     this.stat = undefined;
     this.isLoading = false;
@@ -394,6 +404,8 @@ class EditorApp extends LitElement {
       // The first file decides whether the files panel starts open (a folder or a missing
       // file opens it, a file closes it). After that it stays as the user left it.
       const isFirstLoad = !this.url;
+      // keep the drive's title while moving between its files; another drive's comes from getInfo
+      if (hostOf(this.url) !== hostOf(url)) this.driveTitle = '';
       this.url = url;
       history.replaceState({}, '', `/?url=${url}`);
 
@@ -511,6 +523,7 @@ class EditorApp extends LitElement {
     let drive = this.drive;
     let info = await step('getInfo', drive.getInfo());
     this.readOnly = !info.writable;
+    this.driveTitle = info.title || '';
 
     // readonly if viewing historic version
     if (info.writable) {
@@ -917,6 +930,12 @@ class EditorApp extends LitElement {
 
   updated(changedProperties) {
     this.ensureEditorEl();
+    // Every load ends in a render, so the tab title follows the file and drive that are open.
+    document.title = editorPageTitle({
+      url: this.url,
+      path: this.url ? this.resolvedPath || this.pathname : '',
+      driveTitle: this.driveTitle,
+    });
     if (changedProperties.has('isFilesOpen')) {
       if (this.editor) {
         this.editor.layout();
