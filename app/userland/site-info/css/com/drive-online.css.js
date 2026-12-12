@@ -37,6 +37,23 @@ const cssStr = css`
     margin-top: 2px;
   }
 
+  .heading {
+    margin: 12px 0 4px;
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.02em;
+    text-transform: uppercase;
+    color: var(--text-color--light);
+  }
+
+  .heading:first-of-type {
+    margin-top: 0;
+  }
+
+  .fas.family-on {
+    color: var(--drive-online-ok);
+  }
+
   .foot a {
     color: var(--text-color--link);
   }

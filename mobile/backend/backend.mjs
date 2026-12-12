@@ -7,7 +7,8 @@ import { join } from 'bare-path'
 import Corestore from 'corestore'
 import goodbye from 'graceful-goodbye'
 
-import DriveManager from './lib/drive-manager.mjs'
+import DriveManager, { useFamilyGate } from './lib/drive-manager.mjs'
+import { createFamilyGateFor, createPhoneFamily, familyStatus, setFamilyDrive } from './lib/family.mjs'
 import { HttpGateway } from './lib/http-gateway.mjs'
 import { parseHyperUrl } from './lib/hyper-url.mjs'
 import { listPeers, setPeerSpace, removePeer, peersForDrive, setPeerDrive } from './lib/peers.mjs'
@@ -139,6 +140,10 @@ if (!fs.existsSync(storagePath)) fs.mkdirSync(storagePath, { recursive: true })
 logStore = createLogStore({ fs, join, dir: join(URL.fileURLToPath(Bare.argv[0]), 'nomad-logs') })
 
 const store = new Corestore(storagePath)
+// Family-only drives (ADR-0054, lib/family.mjs): the gate goes on the store before any drive opens
+// or any peer connects, with what it knew last run.
+const familyGate = createFamilyGateFor({ store, fs, join, dir: storagePath })
+useFamilyGate(familyGate)
 // Draft Mode (ADR-0012): the serve path resolves reads through this overlay when a Drive is being
 // previewed, so a navigated page shows the merged Draft (not just the in-page bridge). `vault` is
 // assigned later on pairing; the closure reads it at request time.
@@ -168,6 +173,7 @@ function vaultChanged () {
   vaultChangedTimer = setTimeout(() => {
     send(RPC_VAULT_CHANGED, {})
     liveNotes.recordsChanged().catch(() => {})
+    family.changed()
     liveNotes.syncSpaces().catch(() => {})
     chatRefreshSoon()
   }, 400)
@@ -355,6 +361,18 @@ function setPhoneActive (active) {
     presence.announce().catch(() => {})
   }
 }
+// Family-only drives (ADR-0054): the nomad/family link proves this phone to the user's other
+// Devices and the people in their shared Spaces, and the gate follows the Vault's and Libraries'
+// records. Late-bound to the Vault like the rest.
+const family = createPhoneFamily({
+  gate: familyGate,
+  swarm: manager.swarm,
+  getVault: () => vault,
+  libraryOf: (space) => libraryOf(space),
+  driveOf: (key) => manager.drives.get(manager.cacheKey(DRIVE_AUTOBASE, key))?.drive || null
+})
+family.install()
+const familyCtx = { gate: familyGate, getVault: () => vault, libraryOf: (space) => libraryOf(space), sync: () => family.sync() }
 // Live Notes (ADR-0041, lib/live-notes.mjs): the Note open in the editor is a session joined to the
 // same Note open on the user's computers, and on the other members' Devices in a shared Space.
 // Late-bound to the Vault like the two above.
@@ -1132,6 +1150,9 @@ async function handleApps ({ reqId, app, action, ...args }) {
     else if (app === 'peers' && action === 'remove') value = await removePeer(vault, args)
     else if (app === 'peers' && action === 'forDrive') value = await peersForDrive(vault, args, { connected: presence.connectedDevices(), statuses: presence.statuses() })
     else if (app === 'peers' && action === 'setDrive') value = await setPeerDrive(vault, args)
+    // Family only (ADR-0054): `space` is { rootDriveKey, name } of the Space whose library has the drive.
+    else if (app === 'family' && action === 'status') value = await familyStatus(familyCtx, args.driveKey, args.space || null, { autobase: args.autobase !== false })
+    else if (app === 'family' && action === 'set') value = await setFamilyDrive(familyCtx, args.driveKey, args.space || null, !!args.on, { autobase: args.autobase !== false })
     else if (app === 'updates' && action === 'list') value = await vaultApps.deviceUpdates(vault, args.version)
     else if (app === 'updates' && action === 'request') value = await vaultApps.requestDeviceUpdate(vault, { device: args.device, version: args.version, prerelease: !!args.prerelease })
     else throw new Error(`Unknown ${app} action: ${action}`)

@@ -46,11 +46,17 @@ interface Props {
   // keepsDrive), and keeping it on one by itself. Left out on a phone not linked to a Vault.
   drivePeers?: (drive: SavedDrive) => Promise<DrivePeer[] | null>
   setPeerDrive?: (peerKey: string, drive: SavedDrive, on: boolean) => Promise<boolean>
+  // Family only (ADR-0054): whether a drive syncs only with the user's devices and the people in its
+  // Space, and turning that on or off. Left out on a phone not linked to a Vault.
+  familyDrive?: (drive: SavedDrive) => Promise<FamilyState | null>
+  setFamilyDrive?: (drive: SavedDrive, on: boolean) => Promise<FamilyState>
   // Version history of a collaborative drive (components/VersionHistory.tsx), and search in the
   // text files of the drives listed here (backend/lib/drive-search.mjs).
   onDriveHistory?: (drive: SavedDrive) => void
   searchDrives?: (query: string, drives: SavedDrive[]) => Promise<DriveSearch | null>
 }
+
+export interface FamilyState { on: boolean; canChange: boolean; reason: string | null; shared: boolean; words: string }
 
 export interface DrivePeer { key: string; name: string; online: boolean; summary: string; keeps: 'space' | 'drive' | false; space?: string | null }
 
@@ -88,6 +94,47 @@ export default function Library (props: Props) {
     props.drivePeers(target.drive).then((list) => { if (live) setPeers(list) }).catch(() => {})
     return () => { live = false }
   }, [sheetOpen, target])
+
+  // Who can get a copy (ADR-0054): the Family only row, for the drive whose actions are open.
+  const [family, setFamily] = useState<FamilyState | null>(null)
+  useEffect(() => {
+    setFamily(null)
+    if (!sheetOpen || target?.kind !== 'drive' || !props.familyDrive) return
+    let live = true
+    props.familyDrive(target.drive).then((f) => { if (live) setFamily(f) }).catch(() => {})
+    return () => { live = false }
+  }, [sheetOpen, target])
+
+  const familyActions = (): SheetAction[] => {
+    if (target?.kind !== 'drive' || !family || !props.setFamilyDrive) return []
+    const d = target.drive
+    const f = family
+    const change = (on: boolean) => {
+      props.setFamilyDrive!(d, on)
+        .then((next) => ToastAndroid.show(on ? `Only ${next.words} can sync ${d.name} now` : `Anyone with the link can sync ${d.name} again`, ToastAndroid.SHORT))
+        .catch((err) => Alert.alert('Couldn’t change that', String(err?.message || err)))
+    }
+    return [{
+      label: f.on ? 'Family only is on' : 'Make family only',
+      icon: 'user-shield',
+      active: f.on,
+      disabled: !f.canChange,
+      onPress: () => {
+        if (!f.canChange) return
+        if (f.on) {
+          Alert.alert('Let anyone with the link sync it?', `Right now only ${f.words} can sync ${d.name}. Anyone who has its link will be able to sync a copy again.`, [
+            { text: 'Cancel', style: 'cancel' },
+            { text: 'Let anyone', onPress: () => change(false) }
+          ])
+        } else {
+          Alert.alert('Make it family only?', `Only ${f.words} will be able to sync ${d.name}. Its link opens nothing for anyone else, and it can’t be listed. Their devices need this version of Nomad. Anyone who synced it before keeps what they have.`, [
+            { text: 'Cancel', style: 'cancel' },
+            { text: 'Family only', onPress: () => change(true) }
+          ])
+        }
+      }
+    }]
+  }
 
   // One row per Peer: kept with its Space (nothing to change here), kept on its own, or not kept.
   const peerActions = (): SheetAction[] => {
@@ -183,7 +230,7 @@ export default function Library (props: Props) {
           onClose={() => setSheetOpen(false)}
           title={target ? (target.kind === 'drive' ? target.drive.name : target.site.title) : ''}
           subtitle={target ? (target.kind === 'drive' ? target.drive.url : target.site.url) : ''}
-          groups={[actions(), peerActions()]}
+          groups={[actions(), familyActions(), peerActions()]}
         />
       </SafeAreaView>
     </Modal>

@@ -25,6 +25,8 @@ export default {
   setPeerSpace: 'promise', // (peerKey, rootDriveKey, on)
   drivePeers: 'promise', // (url) -> { space: { rootDriveKey, name } | null, peers: [{ key, name, kind, online, summary, keeps: 'space' | 'drive' | false }] }
   setPeerDrive: 'promise', // (peerKey, url, on): keep one drive online on a Peer
+  familyDrive: 'promise', // (url) -> { on, canChange, reason, shared, space, words }: Family only (ADR-0054)
+  setFamilyDrive: 'promise', // (url, on) -> the same, after turning it on or off
   renamePeer: 'promise', // (peerKey, name)
   removePeer: 'promise', // (peerKey)
 

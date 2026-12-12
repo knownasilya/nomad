@@ -1,7 +1,8 @@
 // Site info's Online tab: what keeps this drive reachable while this computer is off. A drive is
 // served only by the devices that have it, so this lists the user's always-on Peers (ADR-0038) and
 // whether each keeps the drive, with its Space or on its own (shared/peers.mjs keepsDrive), and
-// lets the user keep it on a Peer by itself (`extra` in the Peer's hold).
+// lets the user keep it on a Peer by itself (`extra` in the Peer's hold). Above that, the Family only
+// switch (ADR-0054): the drive syncs only with the user's Devices and the people in its Space.
 
 import { LitElement, html } from 'lit';
 import { repeat } from 'lit/directives/repeat.js';
@@ -15,6 +16,7 @@ class DriveOnline extends LitElement {
       info: { type: Object },
       saved: { type: Boolean },
       state: { type: Object },
+      family: { type: Object },
       busy: { type: String },
     };
   }
@@ -29,6 +31,7 @@ class DriveOnline extends LitElement {
     this.info = undefined;
     this.saved = false;
     this.state = undefined;
+    this.family = undefined;
     this.busy = '';
   }
 
@@ -38,12 +41,18 @@ class DriveOnline extends LitElement {
   }
 
   async load() {
-    try {
-      this.state = await nomad.vault.drivePeers(this.url);
-    } catch (e) {
-      console.error(e);
-      this.state = { space: null, peers: [] };
-    }
+    const [peers, family] = await Promise.all([
+      nomad.vault.drivePeers(this.url).catch((e) => {
+        console.error(e);
+        return { space: null, peers: [] };
+      }),
+      nomad.vault.familyDrive(this.url).catch((e) => {
+        console.error(e);
+        return null;
+      }),
+    ]);
+    this.state = peers;
+    this.family = family;
   }
 
   get keptBy() {
@@ -57,6 +66,8 @@ class DriveOnline extends LitElement {
     const here = this.info?.writable || this.saved;
     return html`
       <link rel="stylesheet" href="nomad://assets/font-awesome.css" />
+      ${this.renderFamily()}
+      <div class="heading">Online</div>
       ${kept.length
         ? html`
             <div class="card ok">
@@ -107,6 +118,68 @@ class DriveOnline extends LitElement {
             </div>
           `}
     `;
+  }
+
+  // Who can get a copy: anyone with the link, or only the family.
+  renderFamily() {
+    const f = this.family;
+    if (!f) return '';
+    const on = !!f.on;
+    const title = !f.canChange
+      ? f.reason
+      : on
+        ? 'Let anyone with the link sync this drive'
+        : `Sync this drive only with ${f.words}`;
+    return html`
+      <div class="heading">Who can get a copy</div>
+      <div class="list">
+        <div class="item">
+          <span class="fas fa-fw ${on ? 'fa-user-shield family-on' : 'fa-link muted'}"></span>
+          <div class="grow">
+            <div>Family only</div>
+            <div class="hint">
+              ${on
+                ? html`Only ${f.words} can sync it. Its link opens nothing for anyone else.`
+                : html`Anyone who has its link can sync a copy.`}
+            </div>
+          </div>
+          <label class="toggle" title=${title}>
+            <input
+              type="checkbox"
+              aria-label=${title}
+              .checked=${on}
+              ?disabled=${!f.canChange || this.busy === 'family'}
+              @change=${(e) => this.onFamily(e.target.checked)}
+            />
+            <span class="switch"></span>
+          </label>
+        </div>
+      </div>
+      ${!f.canChange && f.reason ? html`<div class="hint foot">${f.reason}.</div>` : ''}
+      ${on
+        ? html`<div class="hint foot">
+            Their devices need this version of Nomad to sync it. Anyone who synced it before keeps
+            what they have.
+          </div>`
+        : ''}
+    `;
+  }
+
+  async onFamily(on) {
+    this.busy = 'family';
+    try {
+      this.family = await nomad.vault.setFamilyDrive(this.url, on);
+      toast.create(
+        on ? `Only ${this.family.words} can sync this drive now` : 'Anyone with the link can sync this drive again',
+        'success',
+        3000
+      );
+    } catch (err) {
+      toast.create(err.message || String(err), 'error');
+    } finally {
+      this.busy = '';
+      await this.load();
+    }
   }
 
   renderPeer(p) {

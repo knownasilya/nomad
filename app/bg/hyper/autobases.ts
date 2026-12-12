@@ -28,12 +28,24 @@ import {
 } from '../../../shared/drive-invites.mjs';
 import * as logLib from '../logger';
 import * as daemon from './daemon';
+import * as familyGate from './family-gate';
 import * as archivesDb from '../dbs/archives';
 
 // The canonical view-open + pure reducer + blob helpers, shared byte-for-byte with the mobile
 // backend (see nomad/shared/fs-core.mjs). Deps are injected because the shared module has no
 // bare P2P imports (root node_modules is empty; see that file's header).
 const { open: _openFn, apply: _applyFn } = createFsCore({ Hyperbee, b4a });
+
+// The drive's apply, noting the blobs cores its ops name for the family gate (ADR-0054 §3). The
+// note is outside the view, so apply stays deterministic.
+function _applyFor(keyOf: () => string | null) {
+  return (nodes, view, host) => {
+    try {
+      familyGate.noteBlobs(keyOf(), nodes);
+    } catch {}
+    return _applyFn(nodes, view, host);
+  };
+}
 const _blobStore = createBlobStore({ Hyperblobs, b4a });
 const _content = createContentReader({ Hyperblobs, b4a });
 
@@ -79,15 +91,19 @@ export async function createCollaborativeDrive(
   // Without a unique namespace, concurrent creates conflict on the 'local' named
   // core (exclusive lock) and hang. Each drive gets its own namespace; loading
   // still works because Corestore finds private keys by public key across namespaces.
-  const namespacedStore = store.namespace(randomBytes(32));
+  // Tracked, so the family gate knows every core of the drive (ADR-0054 §3).
+  let made: string | null = null;
+  const namespacedStore = familyGate.track(() => made, store.namespace(randomBytes(32)));
   const base = new Autobase(namespacedStore, null, {
-    apply: _applyFn,
+    apply: _applyFor(() => made),
     open: _openFn,
     ...AUTOBASE_OPTS,
   });
   await base.ready();
 
   const keyStr = b4a.toString(base.key, 'hex');
+  made = keyStr;
+  (namespacedStore as any).flushFamilyCores?.();
   const sess = _makeSession(keyStr, base);
   // Whether this drive accepts writer-access requests (locked by default). Persisted in index.json.
   sess.collaborative = !!meta.collaborative;
@@ -155,10 +171,10 @@ async function _storeFor(keyStr, { root = false, ns = null } = {}) {
 }
 
 async function _loadCollaborativeDriveInner(keyStr: string, opts: LoadOpts = {}) {
-  const store = await _storeFor(keyStr, opts);
+  const store = familyGate.track(keyStr, await _storeFor(keyStr, opts));
   const keyBuf = b4a.from(keyStr, 'hex');
   const base = new Autobase(store, keyBuf, {
-    apply: _applyFn,
+    apply: _applyFor(() => keyStr),
     open: _openFn,
     ...AUTOBASE_OPTS,
   });
@@ -252,7 +268,7 @@ export function unloadCollaborativeDrive(key) {
 // it reopens to the SAME core key across restarts (the pointer we stamp must stay resolvable).
 function _blobsFor(sess) {
   if (!sess.blobs) {
-    const store = daemon.getCorestore();
+    const store = familyGate.track(sess.keyStr, daemon.getCorestore());
     const nsName = b4a.toString(sess.base.local.key, 'hex');
     sess.blobs = new Hyperblobs(store.namespace(nsName).get({ name: BLOBS_CORE_NAME }));
   }
@@ -454,6 +470,10 @@ export async function createInvite(
   sess,
   { multiUse = false, days, note }: { multiUse?: boolean; days?: number; note?: string } = {}
 ) {
+  // A Family-only drive syncs with no one outside its family, so a link would let no one in
+  // (ADR-0054 §2). Add them to the Space instead.
+  if (familyGate.gate.isFamily(sess.keyStr))
+    throw new Error('This drive is family only. Add them to the Space to let them in');
   const token = randomBytes(16).toString('hex');
   const rec = makeInvite({ multiUse, days, note, by: b4a.toString(sess.base.local.key, 'hex') });
   await putInline(sess, invitePath(inviteIdFor(token)), b4a.from(JSON.stringify(rec)));

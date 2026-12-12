@@ -16,6 +16,7 @@ import * as calendar from './calendar';
 import * as householdContacts from './household-contacts';
 import * as assets from './assets';
 import * as liveNotes from '../../notes/live-notes';
+import * as family from '../../hyper/family';
 import * as names from '../../hyper/names';
 import * as driveWriters from '../../hyper/drive-writers';
 import * as spaceLibrary from '../../hyper/space-library';
@@ -350,6 +351,20 @@ export default {
         };
       }),
     };
+  },
+
+  // Family only (ADR-0054): whether drive `url` syncs only with the user's Devices and the people in
+  // its Space, and whether this Device may change that.
+  async familyDrive(url) {
+    const key = driveKeyOf(url);
+    if (!key) throw new Error('Not a drive');
+    return family.status(key, await driveSpace(key));
+  },
+
+  async setFamilyDrive(url, on) {
+    const key = driveKeyOf(url);
+    if (!key) throw new Error('Not a drive');
+    return family.setFamily(key, await driveSpace(key), !!on);
   },
 
   // Keep drive `url` online on Peer `peerKey` on its own, or stop.

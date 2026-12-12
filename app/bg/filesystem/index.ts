@@ -15,6 +15,7 @@ import * as autobases from '../hyper/autobases';
 import * as vault from '../hyper/vault';
 import * as devicePresence from '../hyper/device-presence';
 import * as liveNotes from '../notes/live-notes';
+import * as family from '../hyper/family';
 import * as driveWriters from '../hyper/drive-writers';
 import * as spaceChat from '../hyper/space-chat';
 import * as objects from '../objects/index';
@@ -209,6 +210,9 @@ export async function setup() {
   // Devices opened), so the Device sat off the topic and unreachable by its own phone until then.
   // Background + guarded: getVault() is a no-op (null) when this Device has no Vault yet.
   vault.watchOwnSpaces();
+  // Family-only drives (ADR-0054): the nomad/family link on every connection, and the gate kept
+  // current from the Vault and the Space Libraries.
+  family.install();
   vault
     .getVault()
     .then((sess) => {
