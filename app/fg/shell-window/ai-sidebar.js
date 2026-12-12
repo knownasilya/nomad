@@ -7,6 +7,7 @@ import { splitGenUi } from '../../lib/genui/segments.mjs';
 import { mergeUserTurns } from '../../bg/ai/steering.mjs';
 import { parseItemLink } from '../../../shared/item-links.mjs';
 import { mdToHtml } from '../../lib/ai-markdown';
+import { MAX_IMAGES, fitImages, isImageFile, readImageFiles, roomFor, skippedText } from '../../lib/ai-images';
 import {
   applyToolEvent,
   finishSteps,
@@ -83,6 +84,11 @@ class ShellWindowAiSidebar extends LitElement {
       _copied: { state: true },
       _queued: { state: true },
       _pins: { state: true },
+      _attachments: { state: true },
+      _attaching: { state: true },
+      _attachNote: { state: true },
+      _dropping: { state: true },
+      _imagesModel: { state: true },
     };
   }
 
@@ -879,6 +885,20 @@ class ShellWindowAiSidebar extends LitElement {
       border: 1px solid var(--ai-border);
       cursor: zoom-in;
     }
+    /* The user's own pictures sit with their message, on the right, as a row of thumbnails. */
+    .screenshots.user {
+      align-self: flex-end;
+      flex-direction: row;
+      flex-wrap: wrap;
+      justify-content: flex-end;
+      max-width: 85%;
+    }
+    .screenshots.user .screenshot {
+      width: auto;
+      max-width: 160px;
+      max-height: 160px;
+      object-fit: cover;
+    }
 
     /* A turn's edits, with Revert. */
     .checkpoint {
@@ -1120,6 +1140,106 @@ class ShellWindowAiSidebar extends LitElement {
         border-color 0.12s,
         box-shadow 0.12s;
     }
+    /* Pictures for the next message, above the input. */
+    .attachments {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      padding: 8px 10px 0;
+    }
+    .attachment {
+      position: relative;
+      width: 56px;
+      height: 56px;
+      border-radius: 8px;
+      border: 1px solid var(--ai-border);
+      overflow: hidden;
+      background: var(--ai-hover);
+    }
+    .attachment img {
+      display: block;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+    }
+    .attachment.loading {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: var(--ai-text-muted);
+    }
+    .attachment-remove {
+      position: absolute;
+      top: 3px;
+      right: 3px;
+      width: 18px;
+      height: 18px;
+      padding: 0;
+      border: 0;
+      border-radius: 50%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: rgba(0, 0, 0, 0.6);
+      color: #fff;
+      font-size: 9px;
+      cursor: pointer;
+    }
+    .attachment-remove:hover {
+      background: rgba(0, 0, 0, 0.8);
+    }
+    .attach-note {
+      display: flex;
+      align-items: flex-start;
+      gap: 6px;
+      margin: 8px 10px 0;
+      color: var(--ai-text-muted);
+      font-size: 12px;
+      line-height: 1.4;
+    }
+    .attach-note .fas {
+      margin-top: 2px;
+    }
+    .attach-note.warn {
+      color: var(--ai-warning);
+    }
+    .attach-note .link-btn {
+      padding: 0;
+      font-size: 12px;
+      color: var(--ai-accent);
+    }
+    .file-input {
+      display: none;
+    }
+    .drop-overlay {
+      position: absolute;
+      inset: 0;
+      z-index: 20;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+      background: color-mix(in srgb, var(--bg-color--background) 88%, transparent);
+      pointer-events: none;
+    }
+    .drop-card {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 10px;
+      padding: 24px 20px;
+      width: 100%;
+      box-sizing: border-box;
+      border: 2px dashed var(--ai-accent);
+      border-radius: 12px;
+      background: var(--bg-color--background);
+      color: var(--ai-accent);
+      font-size: 13px;
+      text-align: center;
+    }
+    .drop-card .far {
+      font-size: 26px;
+    }
     .composer:focus-within {
       border-color: var(--border-color--input--focused);
       box-shadow: 0 0 0 3px color-mix(in srgb, var(--border-color--input--focused) 18%, transparent);
@@ -1307,6 +1427,20 @@ class ShellWindowAiSidebar extends LitElement {
     // Drawings pinned to the home page from this sidebar: program -> { busy } | { id } | { error }.
     this._pins = new Map();
     this._turnId = null;
+    // Pictures for the next message, as data:image/jpeg URLs (lib/ai-images.ts): from the picture
+    // button, a paste, or a drop anywhere on the sidebar. _attachNote says why some weren't added.
+    this._attachments = [];
+    this._attaching = false;
+    this._attachNote = '';
+    this._dropping = false;
+    this._dragDepth = 0;
+    // Whether the model can see pictures, as bg can tell (true for Claude and Ollama's vision
+    // models, false for Ollama's others, null when it can't tell: the Vision switch decides then).
+    this._imagesModel = null;
+    this.addEventListener('dragenter', (e) => this._onDragEnter(e));
+    this.addEventListener('dragover', (e) => this._onDragOver(e));
+    this.addEventListener('dragleave', (e) => this._onDragLeave(e));
+    this.addEventListener('drop', (e) => this._onDrop(e));
     // The assistant is the user's, not a tab's (ADR-0021): one conversation and one model choice,
     // whatever tab is open.
     this._loadModels();
@@ -1552,31 +1686,37 @@ class ShellWindowAiSidebar extends LitElement {
   // vision" from a failed probe shouldn't stomp a preference the user set by hand.
   async _refreshModelInfo() {
     const m = this._model;
-    if (!m) {
-      this._reasoningModel = true;
-      return;
-    }
     if (this._modelInfoCache.has(m)) {
-      const cached = this._modelInfoCache.get(m);
-      this._reasoningModel = cached.reasoning;
-      if (cached.probed) this._visionModel = cached.vision;
+      this._applyModelInfo(this._modelInfoCache.get(m));
       return;
     }
+    this._imagesModel = null;
     try {
       const info = await bg.aiShell.modelInfo(m);
       const cached = {
-        reasoning: info?.reasoning !== false,
+        // The default model ('') shows the reasoning controls and keeps its Vision switch.
+        reasoning: !m || info?.reasoning !== false,
         vision: info?.vision === true,
-        probed: !!info?.probed,
+        probed: !!m && !!info?.probed,
+        images: typeof info?.images === 'boolean' ? info.images : null,
       };
       this._modelInfoCache.set(m, cached);
-      if (this._model === m) {
-        this._reasoningModel = cached.reasoning;
-        if (cached.probed) this._visionModel = cached.vision;
-      }
+      if (this._model === m) this._applyModelInfo(cached);
     } catch {
       this._reasoningModel = true;
     }
+  }
+
+  _applyModelInfo(cached) {
+    this._reasoningModel = cached.reasoning;
+    if (cached.probed) this._visionModel = cached.vision;
+    this._imagesModel = cached.images;
+  }
+
+  // Whether the model will see the pictures on a message: bg knows (Claude, Ollama), or the user
+  // switched Vision on for it. bg leaves them out for one that can't (ai.ts modelSeesImages).
+  _seesImages() {
+    return this._imagesModel === true || this._visionModel === true;
   }
 
   async _onModelChange(e) {
@@ -1701,6 +1841,65 @@ class ShellWindowAiSidebar extends LitElement {
         : this._sessionsOpen
           ? this._renderSessions()
           : this._renderChat()}
+      ${this._dropping
+        ? html`<div class="drop-overlay">
+            <div class="drop-card">
+              <span class="far fa-image"></span>
+              ${this.streaming
+                ? 'Pictures can be added once the assistant is done'
+                : 'Drop pictures to add them to your message'}
+            </div>
+          </div>`
+        : ''}
+    `;
+  }
+
+  // The pictures for the next message, above the input, each with a button that takes it off.
+  _renderAttachments() {
+    const items = this._attachments;
+    const unseen = items.length > 0 && !this._seesImages();
+    if (!items.length && !this._attaching && !this._attachNote) return '';
+    return html`
+      ${items.length || this._attaching
+        ? html`<div class="attachments">
+            ${items.map(
+              (src, i) => html`<div class="attachment">
+                <img src=${src} alt="Picture ${i + 1}" />
+                <button
+                  class="attachment-remove"
+                  title="Remove this picture"
+                  aria-label="Remove picture ${i + 1}"
+                  @click=${() => this._removeAttachment(i)}
+                >
+                  <span class="fas fa-times"></span>
+                </button>
+              </div>`
+            )}
+            ${this._attaching
+              ? html`<div class="attachment loading" aria-label="Adding a picture">
+                  <span class="fas fa-circle-notch fa-spin"></span>
+                </div>`
+              : ''}
+          </div>`
+        : ''}
+      ${unseen
+        ? html`<div class="attach-note warn">
+            <span class="fas fa-fw fa-eye-slash"></span>
+            <span
+              >${this._imagesModel === false
+                ? 'This model can’t see pictures. Choose one that can, or the assistant gets your text only.'
+                : 'This model may not see pictures. If it can, turn on Vision; otherwise the assistant gets your text only.'}
+              ${this._imagesModel === false
+                ? ''
+                : html`<button class="link-btn" @click=${this._turnOnVision}>Turn on Vision</button>`}</span
+            >
+          </div>`
+        : ''}
+      ${this._attachNote
+        ? html`<div class="attach-note">
+            <span class="fas fa-fw fa-info-circle"></span><span>${this._attachNote}</span>
+          </div>`
+        : ''}
     `;
   }
 
@@ -1778,6 +1977,7 @@ class ShellWindowAiSidebar extends LitElement {
           </div>`}
       ${this._toolsOpen ? this._renderTools() : ''}
       <div class="composer">
+        ${this._renderAttachments()}
         <textarea
           class="input"
           rows="1"
@@ -1789,9 +1989,29 @@ class ShellWindowAiSidebar extends LitElement {
               : 'Ask about this tab, or anything…'}
           @input=${this._onInput}
           @keydown=${this._onKeydown}
+          @paste=${this._onPaste}
         ></textarea>
         <div class="composer-bar">
           <div class="options">
+            <button
+              class="chip"
+              title=${this._attachments.length >= MAX_IMAGES
+                ? `A message takes at most ${MAX_IMAGES} pictures`
+                : 'Add pictures (you can also paste or drop them here)'}
+              aria-label="Add pictures"
+              @click=${this._pickImages}
+              ?disabled=${this.streaming || this._attaching || this._attachments.length >= MAX_IMAGES}
+            >
+              <span class="far fa-fw fa-image"></span>
+            </button>
+            <input
+              class="file-input"
+              type="file"
+              accept="image/*"
+              multiple
+              hidden
+              @change=${this._onFilesPicked}
+            />
             <select
               class="select"
               title="Model"
@@ -1836,10 +2056,11 @@ class ShellWindowAiSidebar extends LitElement {
               : ''}
             <label
               class="chip"
-              title="Vision: offer the screenshot tool for this model. Auto-detected on servers that support it (Ollama); switch on by hand elsewhere if your model supports image input."
+              title="Vision: this model can see pictures, the ones you add and the page's screenshots. Auto-detected on servers that support it (Ollama); switch on by hand elsewhere if your model supports image input."
             >
               <input
                 type="checkbox"
+                aria-label="Vision: this model can see pictures"
                 .checked=${this._visionModel === true}
                 @change=${this._onVisionChange}
                 ?disabled=${this.streaming}
@@ -1864,7 +2085,7 @@ class ShellWindowAiSidebar extends LitElement {
                 <span class="stop-icon"></span>
               </button>`
             : ''}
-          ${!this.streaming && !this.draft.trim() && this._lastFailed()
+          ${!this.streaming && !this._hasDraft() && this._lastFailed()
             ? // The turn failed: the button asks again, from the last thing the user said.
               html`<button
                 class="send-btn retry-btn"
@@ -1882,7 +2103,7 @@ class ShellWindowAiSidebar extends LitElement {
                     : 'Send (Enter)'}
                   aria-label=${this.streaming ? 'Send now' : 'Send'}
                   @click=${this._send}
-                  ?disabled=${!this.draft.trim()}
+                  ?disabled=${!this._hasDraft() || this._attaching}
                 >
                   <span class="fas fa-arrow-up"></span>
                 </button>`
@@ -2008,18 +2229,19 @@ class ShellWindowAiSidebar extends LitElement {
       ${steps.length ? this._renderSteps(steps, streamingLast) : ''}
       ${waiting ? html`<div class="status"><span class="shimmer">Thinking…</span></div>` : ''}
       ${m.images && m.images.length
-        ? html`<div class="screenshots">
+        ? html`<div class="screenshots ${m.role}">
             ${m.images.map(
-              (src) => html`<img
+              (src, j) => html`<img
                 class="screenshot"
                 src=${src}
+                alt=${m.role === 'user' ? `Your picture ${j + 1}` : `Screenshot ${j + 1}`}
                 title="Click to open full size in a new tab"
                 @click=${() => bg.views.createTab(src, { setActive: true })}
               />`
             )}
           </div>`
         : ''}
-      ${m.role === 'assistant' && !content
+      ${(m.role === 'assistant' || (m.role === 'user' && m.images?.length)) && !content
         ? ''
         : html`<div
             class="msg ${m.role}${streamingLast ? ' streaming' : ''}"
@@ -2222,7 +2444,9 @@ class ShellWindowAiSidebar extends LitElement {
     while (j > 0 && msgs[j - 1].role === 'user') j--;
     const texts = msgs
       .slice(j, i + 1)
-      .map((m) => (m.content || '').trim())
+      .map((m) =>
+        m.images?.length ? { content: (m.content || '').trim(), images: m.images } : (m.content || '').trim()
+      )
       .filter(Boolean);
     return texts.length ? { before: msgs.slice(0, j), texts } : null;
   }
@@ -2324,6 +2548,92 @@ class ShellWindowAiSidebar extends LitElement {
     `;
   }
 
+  // — pictures —
+
+  _hasDraft() {
+    return !!this.draft.trim() || this._attachments.length > 0;
+  }
+
+  _pickImages() {
+    this.renderRoot?.querySelector('.file-input')?.click();
+  }
+
+  async _onFilesPicked(e) {
+    const input = e.target;
+    const files = Array.from(input.files || []);
+    input.value = '';
+    await this._addImageFiles(files);
+  }
+
+  // A pasted picture (a screenshot, a copied image) is added. Text pastes as usual; a copied
+  // picture that also carries text (an image copied from a page) adds the picture only.
+  async _onPaste(e) {
+    const files = Array.from(e.clipboardData?.files || []).filter(isImageFile);
+    if (!files.length) return;
+    e.preventDefault();
+    await this._addImageFiles(files);
+  }
+
+  _isFileDrag(e) {
+    return Array.from(e.dataTransfer?.types || []).includes('Files');
+  }
+
+  // A file dragged over the sidebar shows where to drop it. The shell window opens dropped files
+  // as tabs (index.js), so a drop here stops there.
+  _onDragEnter(e) {
+    if (!this._isFileDrag(e)) return;
+    e.preventDefault();
+    this._dragDepth += 1;
+    this._dropping = true;
+  }
+
+  _onDragOver(e) {
+    if (!this._isFileDrag(e)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    e.dataTransfer.dropEffect = this.streaming || !this.activeTab ? 'none' : 'copy';
+  }
+
+  _onDragLeave(e) {
+    if (!this._isFileDrag(e)) return;
+    this._dragDepth = Math.max(0, this._dragDepth - 1);
+    if (!this._dragDepth) this._dropping = false;
+  }
+
+  async _onDrop(e) {
+    if (!this._isFileDrag(e)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    this._dragDepth = 0;
+    this._dropping = false;
+    if (this.streaming || !this.activeTab || this._sessionsOpen) return;
+    await this._addImageFiles(Array.from(e.dataTransfer.files || []));
+  }
+
+  async _addImageFiles(files) {
+    if (!files.length || this.streaming || this._attaching) return;
+    this._attaching = true;
+    this._attachNote = '';
+    try {
+      const { urls, skipped } = await readImageFiles(files, roomFor(this._attachments.length));
+      this._attachments = [...this._attachments, ...urls].slice(0, MAX_IMAGES);
+      this._attachNote = skippedText(skipped);
+    } finally {
+      this._attaching = false;
+    }
+    await this.updateComplete;
+    this.renderRoot?.querySelector('.input')?.focus();
+  }
+
+  _removeAttachment(i) {
+    this._attachments = this._attachments.filter((_, j) => j !== i);
+    this._attachNote = '';
+  }
+
+  _turnOnVision() {
+    this._onVisionChange({ target: { checked: true } });
+  }
+
   // — events —
 
   _onInput(e) {
@@ -2356,10 +2666,14 @@ class ShellWindowAiSidebar extends LitElement {
 
   async _send() {
     const text = this.draft.trim();
-    if (!text || !this.activeTab) return;
-    if (this.streaming) return this._steer(text);
+    const images = this._attachments;
+    if ((!text && !images.length) || !this.activeTab || this._attaching) return;
+    // Pictures go with a new turn, not into one that runs (the button is off while it runs).
+    if (this.streaming) return text ? this._steer(text) : undefined;
     this.draft = '';
-    await this._runTurn([text]);
+    this._attachments = [];
+    this._attachNote = '';
+    await this._runTurn([images.length ? { content: text, images } : text]);
   }
 
   // A message sent while the assistant works. bg's turn reads it at its next step: after the tool
@@ -2424,13 +2738,27 @@ class ShellWindowAiSidebar extends LitElement {
       }
     }
 
-    const messages = [...this.messages, ...texts.map((content) => ({ role: 'user', content }))];
+    // Each is the text the user sent, or { content, images } for a message with pictures.
+    const messages = [
+      ...this.messages,
+      ...texts.map((t) =>
+        typeof t === 'string' ? { role: 'user', content: t } : { role: 'user', content: t.content, images: t.images }
+      ),
+    ];
     // 'error' is a UI-only pseudo-role (a failed turn's bubble) — the runtime only accepts
     // system/user/assistant/tool/developer, so a past failure must never be replayed as history.
-    const history = mergeUserTurns(
-      messages
-        .filter((m) => m.role === 'user' || m.role === 'assistant')
-        .map((m) => ({ role: m.role, content: m.content }))
+    // The user's pictures go too (an answer's screenshots don't); the oldest are left out once the
+    // chat's pictures pass the budget (lib/ai-images.ts fitImages).
+    const history = fitImages(
+      mergeUserTurns(
+        messages
+          .filter((m) => m.role === 'user' || m.role === 'assistant')
+          .map((m) =>
+            m.role === 'user' && m.images?.length
+              ? { role: m.role, content: m.content, images: m.images }
+              : { role: m.role, content: m.content }
+          )
+      )
     );
     // An earlier turn read the user's private data (ADR-0037).
     const privateData = messages.some((m) => m.privateData === true);

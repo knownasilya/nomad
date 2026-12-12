@@ -241,10 +241,10 @@ export function mergeUserTurns(history) {
       typeof prev.content === 'string' &&
       typeof m.content === 'string'
     ) {
-      out[out.length - 1] = {
-        ...prev,
-        content: [prev.content, m.content].filter(Boolean).join('\n\n'),
-      };
+      // Pictures the user attached (nomad.ai.chat's `images`) go with the merged message.
+      const images = [...(prev.images || []), ...(m.images || [])];
+      const content = [prev.content, m.content].filter(Boolean).join('\n\n');
+      out[out.length - 1] = images.length ? { ...prev, content, images } : { ...prev, content };
     } else {
       out.push(m);
     }

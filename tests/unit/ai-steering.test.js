@@ -252,6 +252,23 @@ describe('mergeUserTurns', () => {
     ]);
   });
 
+  it('keeps the sidebar’s pictures when it joins', () => {
+    expect(
+      mergeUserTurns([
+        { role: 'user', content: 'what is this', images: ['data:image/jpeg;base64,aA=='] },
+        { role: 'user', content: '', images: ['data:image/jpeg;base64,bB=='] },
+        { role: 'assistant', content: 'A cat' },
+      ]),
+    ).toEqual([
+      {
+        role: 'user',
+        content: 'what is this',
+        images: ['data:image/jpeg;base64,aA==', 'data:image/jpeg;base64,bB=='],
+      },
+      { role: 'assistant', content: 'A cat' },
+    ]);
+  });
+
   it('keeps the phone’s photos when it joins', () => {
     expect(
       mergeMobile([

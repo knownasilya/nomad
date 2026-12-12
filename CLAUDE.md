@@ -328,6 +328,19 @@ per model. The phone's AI panel saves its chats in the same files, in the active
 renames and deletes them in `mobile/components/AiChats.tsx`). The format and the list's rules are
 `shared/ai-chats.mjs`, used by desktop's `chat-store.js` too, so keep a saved chat's shape there.
 
+### Pictures in the user's AI chat
+
+The AI Sidebar takes pictures on a message from its picture button, a paste, or a drop anywhere on the
+sidebar (the shell window would otherwise open a dropped file as a tab); the phone's AI panel takes
+photos and camera shots (`mobile/lib/pickImages.ts`). Both shrink each to `MAX_SIDE` px JPEG and keep
+them on the user message as `images` (data URLs, nomad.ai.chat's short form), so `content` stays a
+string and a saved chat carries them. Each turn leaves the oldest out past `IMAGE_BUDGET`
+(`fitImages`). Rules: `app/lib/ai-images.ts` (tests `tests/unit/ai-images.test.js`); the phone keeps its
+own numbers in `AiPanel.tsx` and `pickImages.ts`. A sidebar or phone turn whose model can't see them
+(`modelSeesImages` in `ai.ts`: Claude and Cursor can, else the sidebar's Vision switch for the model,
+else Ollama's `/api/show`) gets a line in their place (`withoutImages`), never an error; the sidebar
+says so before sending (`aiShell.modelInfo`'s `images`). Pictures never go into a steered message.
+
 ### Steering a running turn
 
 The AI Sidebar and the phone's AI panel keep their input open while the assistant works. A message
