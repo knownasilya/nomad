@@ -33,8 +33,9 @@ const CLOSE_MS = 180
 // fits below the status bar (a ScrollView in it gives up its height first).
 //
 // The Modal stays up until the slide-out finishes, so `visible` going false animates the sheet away
-// rather than cutting it. Every animation runs on the JS driver: the drag feeds the same value from
-// JS, and one value can't be shared between the two drivers.
+// rather than cutting it. The slide and the backdrop's fade run on the native driver, so they start at
+// once and play smoothly even while JavaScript is busy drawing what is in the sheet. A drag moves the
+// sheet through the same value, set from JS (setValue reaches a native-driven value too).
 export default function BottomSheet ({ visible, onClose, style, handle = true, onShow, children }: Props) {
   const t = useTheme()
   const insets = useSafeAreaInsets()
@@ -45,8 +46,11 @@ export default function BottomSheet ({ visible, onClose, style, handle = true, o
     : typeof flat.paddingVertical === 'number' ? flat.paddingVertical : 0
 
   const [mounted, setMounted] = useState(visible)
-  const progress = useRef(new Animated.Value(0)).current // 0 = hidden, 1 = open
-  const drag = useRef(new Animated.Value(0)).current // px dragged down
+  // 0 = hidden, 1 = open; the sheet sits (1 - progress) * screenH below its place, so a drag of dy
+  // px is progress 1 - dy / screenH.
+  const progress = useRef(new Animated.Value(0)).current
+  const screenHRef = useRef(screenH)
+  screenHRef.current = screenH
   const sheetH = useRef(screenH)
   // How far the keyboard reaches up from the bottom of the screen. It covers the navigation bar,
   // so while it is open the sheet sits on it and leaves out the bar's inset.
@@ -58,10 +62,9 @@ export default function BottomSheet ({ visible, onClose, style, handle = true, o
   useEffect(() => {
     if (visible) {
       setMounted(true)
-      drag.setValue(0)
-      Animated.timing(progress, { toValue: 1, duration: OPEN_MS, easing: Easing.out(Easing.cubic), useNativeDriver: false }).start()
+      Animated.timing(progress, { toValue: 1, duration: OPEN_MS, easing: Easing.out(Easing.cubic), useNativeDriver: true }).start()
     } else if (mounted) {
-      Animated.timing(progress, { toValue: 0, duration: CLOSE_MS, easing: Easing.in(Easing.cubic), useNativeDriver: false })
+      Animated.timing(progress, { toValue: 0, duration: CLOSE_MS, easing: Easing.in(Easing.cubic), useNativeDriver: true })
         .start(({ finished }) => { if (finished) setMounted(false) })
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -70,13 +73,13 @@ export default function BottomSheet ({ visible, onClose, style, handle = true, o
   const pan = useMemo(() => PanResponder.create({
     onStartShouldSetPanResponder: () => true,
     onMoveShouldSetPanResponder: (_, g) => g.dy > 4 && Math.abs(g.dy) > Math.abs(g.dx),
-    onPanResponderMove: (_, g) => drag.setValue(Math.max(0, g.dy)),
+    onPanResponderMove: (_, g) => progress.setValue(1 - Math.max(0, g.dy) / screenHRef.current),
     onPanResponderRelease: (_, g) => {
       if (g.dy > Math.min(120, sheetH.current * 0.3) || g.vy > 0.8) closeRef.current()
-      else Animated.spring(drag, { toValue: 0, useNativeDriver: false, bounciness: 0 }).start()
+      else Animated.spring(progress, { toValue: 1, useNativeDriver: true, bounciness: 0 }).start()
     },
-    onPanResponderTerminate: () => Animated.spring(drag, { toValue: 0, useNativeDriver: false, bounciness: 0 }).start()
-  }), [drag])
+    onPanResponderTerminate: () => Animated.spring(progress, { toValue: 1, useNativeDriver: true, bounciness: 0 }).start()
+  }), [progress])
 
   const slide = progress.interpolate({ inputRange: [0, 1], outputRange: [screenH, 0] })
 
@@ -94,7 +97,7 @@ export default function BottomSheet ({ visible, onClose, style, handle = true, o
               s.sheet,
               { backgroundColor: t.surface },
               style,
-              { paddingBottom: basePad + (lifted ? 0 : insets.bottom), transform: [{ translateY: Animated.add(slide, drag) }] }
+              { paddingBottom: basePad + (lifted ? 0 : insets.bottom), transform: [{ translateY: slide }] }
             ]}
           >
             {handle ? (

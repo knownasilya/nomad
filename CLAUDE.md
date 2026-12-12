@@ -409,9 +409,11 @@ When the user's AI makes or changes something, it links it in its answer (`Links
 `nomad://library/jobs?id=`, `nomad://library/mods?id=`), `Link:` after a `writeDriveFile`, the memory
 and Reader pages in `remember`/`followFeed`. `shared/item-links.mjs` `parseItemLink` decides what a
 link in an answer may open, and rebuilds every nomad:// link from its id, so a query the model wrote
-(`nomad://reader/?subscribe=…`) never runs on a click. The sidebar renders links in
-`fg/shell-window/ai-markdown.js` and opens them in a new tab (`_onAnswerClick`); GenUI cards use the
-same check. The phone keeps a copy in `mobile/lib/itemLinks.ts` (`tests/unit/item-links.test.js` keeps
+(`nomad://reader/?subscribe=…`) never runs on a click. The sidebar draws an answer's Markdown with
+`app/lib/ai-markdown.ts` (markdown-it, GitHub-flavored: tables, task lists, strikethrough; HTML in an
+answer is shown as text except a few bare inline tags such as `<br>`, and pictures show as links, never
+loaded), renders links there, and opens them in a new tab (`_onAnswerClick`); GenUI cards use the
+same check. The phone draws the same Markdown natively (`mobile/components/Markdown.tsx`). The phone keeps a copy in `mobile/lib/itemLinks.ts` (`tests/unit/item-links.test.js` keeps
 them equal): `AiPanel` passes `onLink` to `Markdown`, and `openAiLink` in `mobile/app/index.tsx` opens
 Notes, Jobs and Reader on their screens and pages in a new tab. A new kind of item needs a link
 builder and a `parseItemLink` case in both files, and its tool result needs the `url`.

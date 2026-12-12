@@ -22,3 +22,23 @@ export function collapseRecents<T extends { url: string }> (history: T[]): T[] {
   }
   return out
 }
+
+// The entries one row of collapseRecents stands for: `head` and the pages of its site right after it
+// (the run it folded). Swiping that row away forgets all of them, so the next page of the same run
+// doesn't take its place.
+export function recentRun<T extends { url: string; ts: number }> (history: T[], head: T): T[] {
+  const i = history.findIndex((h) => h.url === head.url && h.ts === head.ts)
+  if (i < 0) return [head]
+  const site = recentSite(head.url)
+  const run = [history[i]]
+  if (!site) return run
+  for (let j = i + 1; j < history.length && recentSite(history[j].url) === site; j++) run.push(history[j])
+  return run
+}
+
+// `list` without the entries for these addresses (compared without case, as the recent-sites card
+// matches them).
+export function withoutUrls<T extends { url: string }> (list: T[], urls: string[]): T[] {
+  const gone = new Set(urls.map((u) => u.toLowerCase()))
+  return list.filter((h) => !gone.has(h.url.toLowerCase()))
+}
