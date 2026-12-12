@@ -53,6 +53,8 @@ class ShellWindowSidebar extends LitElement {
     this._pinTip = null;
     this._pinTipTimer = null;
     this._tabsScrolled = false;
+    // Tabs (by index) a close was asked for, dimmed until the tab list comes back without them.
+    this._closing = new Set();
     this.spaces = [];
     this.activeSpace = null;
     this.groups = [];
@@ -340,6 +342,7 @@ class ShellWindowSidebar extends LitElement {
       'in-group': inGroup,
       // Draft Mode (ADR-0012): this tab is previewing a Drive's unpublished Draft
       'draft-previewing': tab.draftPreviewing,
+      closing: this._closing.has(index),
     });
     return html`
       <div
@@ -377,11 +380,17 @@ class ShellWindowSidebar extends LitElement {
           : tab.isCurrentlyAudible
             ? this._renderAudioBtn(tab, index, 'tab-audio')
             : ''}
-        <div
+        <button
           class="tab-close"
           title="Close tab"
+          aria-label="Close tab"
+          tabindex="-1"
+          draggable="false"
+          @mousedown=${this._onMousedownClose}
           @click=${(e) => this._onClickClose(e, index)}
-        ></div>
+        >
+          <span class="fas fa-times"></span>
+        </button>
       </div>
     `;
   }
@@ -411,6 +420,11 @@ class ShellWindowSidebar extends LitElement {
         ${personaAvatar(this.activePersona, (e) => this._onClickPersona(e))}
       </button>
     `;
+  }
+
+  willUpdate(changedProperties) {
+    // a new tab list: the closed tabs are gone and the indexes moved
+    if (changedProperties.has('tabs') && this._closing.size) this._closing = new Set();
   }
 
   updated(changedProperties) {
@@ -481,10 +495,33 @@ class ShellWindowSidebar extends LitElement {
     bg.views.toggleTabMuted(index);
   }
 
+  // A press on the close button must not start dragging the tab (it's draggable): a hand that
+  // moves a few pixels during the click would start a drag, and the click never comes. No focus
+  // either. A middle press goes on to the tab, which closes it.
+  _onMousedownClose(e) {
+    if (e.button === 0) e.preventDefault();
+  }
+
   _onClickClose(e, index) {
     e.preventDefault();
     e.stopPropagation();
-    bg.views.closeTab(index);
+    this._closeTab(index);
+  }
+
+  // Dim the tab at once and ignore more clicks on it, so a second click while the page answers
+  // beforeunload can't close the tab that slides up next. closeTab resolves once the tab is gone
+  // (its new list arrives first) or the user chose to stay.
+  async _closeTab(index) {
+    if (this._closing.has(index)) return;
+    this._closing.add(index);
+    this.requestUpdate();
+    try {
+      await bg.views.closeTab(index);
+    } catch (e) {
+      console.warn('closeTab failed', e);
+    } finally {
+      if (this._closing.delete(index)) this.requestUpdate();
+    }
   }
 
   _onContextmenuTab(e, index) {
@@ -493,7 +530,9 @@ class ShellWindowSidebar extends LitElement {
   }
 
   _onMousedownTab(e, index) {
-    if (e.which === 2) bg.views.closeTab(index);
+    if (e.button !== 1) return;
+    e.preventDefault(); // no autoscroll (Windows) or paste (Linux)
+    this._closeTab(index);
   }
 
   async _onContextmenuGroup(e, groupId) {
@@ -1180,35 +1219,58 @@ ShellWindowSidebar.styles = css`
     background: var(--bg-color--tab-close--hover);
   }
 
+  /* The close button: 22px to see, and it takes clicks across the row's whole height and out to
+     its right edge (::after), so a click a little off the x still closes. It shows on the tab
+     under the pointer and always on the current tab. */
   .tab-close {
+    appearance: none;
+    border: 0;
+    padding: 0;
+    margin: 0 -3px 0 0;
+    background: transparent;
+    font: inherit;
+    position: relative;
     opacity: 0;
     flex-shrink: 0;
-    width: 16px;
-    height: 16px;
-    border-radius: 3px;
+    width: 22px;
+    height: 22px;
+    border-radius: 5px;
     display: flex;
     align-items: center;
     justify-content: center;
-    font-size: 15px;
+    font-size: 11px;
     line-height: 1;
     color: var(--text-color--tab--close);
+    cursor: default;
     transition:
       opacity 0.1s,
       background 0.1s;
   }
 
-  .tab-close::before {
-    content: '\\00D7';
-    font-weight: 300;
+  .tab-close::after {
+    content: '';
+    position: absolute;
+    inset: -6px -8px -6px -5px;
   }
 
-  .sidebar-tab:hover .tab-close {
+  .sidebar-tab:hover .tab-close,
+  .sidebar-tab.current .tab-close {
     opacity: 0.6;
   }
 
   .tab-close:hover {
     opacity: 1 !important;
-    background: var(--bg-color--tab-close--hover);
+    background: color-mix(in srgb, currentColor 13%, transparent);
+  }
+
+  .tab-close:active {
+    background: color-mix(in srgb, currentColor 22%, transparent);
+  }
+
+  /* closing: dimmed, and no more clicks, until the tab list comes back without it */
+  .sidebar-tab.closing {
+    opacity: 0.4;
+    pointer-events: none;
   }
 
   /* groups */

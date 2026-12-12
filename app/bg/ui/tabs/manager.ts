@@ -2137,9 +2137,12 @@ rpc.exportAPI('background-process-views', viewsRPCManifest, {
     minimizeToBg(win, getByIndex(win, index));
   },
 
+  // Resolves once the tab is gone (its tab list sent first) or its page kept it open
+  // (beforeunload), so the sidebar knows when to stop showing it as closing.
   async closeTab(index) {
     var win = getWindow(this.sender);
-    remove(win, getByIndex(win, index));
+    var tab = getByIndex(win, index);
+    if (tab) await remove(win, tab);
   },
 
   // The speaker on a tab playing sound (tab strip, sidebar): mute or unmute it.
