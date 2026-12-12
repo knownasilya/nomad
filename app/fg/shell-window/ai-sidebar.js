@@ -6,7 +6,7 @@ import { streamToAsyncIterator } from '../../bg/web-apis/fg/ai-stream';
 import { splitGenUi } from '../../lib/genui/segments.mjs';
 import { mergeUserTurns } from '../../bg/ai/steering.mjs';
 import { parseItemLink } from '../../../shared/item-links.mjs';
-import { mdToHtml } from './ai-markdown.js';
+import { mdToHtml } from '../../lib/ai-markdown';
 import {
   applyToolEvent,
   finishSteps,
@@ -99,6 +99,9 @@ class ShellWindowAiSidebar extends LitElement {
       --ai-hover: rgba(0, 0, 0, 0.05);
       --ai-code-bg: rgba(0, 0, 0, 0.045);
       --ai-inline-code-bg: rgba(0, 0, 0, 0.065);
+      --ai-table-head: rgba(0, 0, 0, 0.04);
+      --ai-table-stripe: rgba(0, 0, 0, 0.018);
+      --ai-mark: #fff1a8;
       --ai-success: #2f9a4c;
       --ai-warning: #9a6700;
       --ai-error-bg: #fdeeee;
@@ -131,6 +134,9 @@ class ShellWindowAiSidebar extends LitElement {
         --ai-hover: rgba(255, 255, 255, 0.07);
         --ai-code-bg: rgba(255, 255, 255, 0.05);
         --ai-inline-code-bg: rgba(255, 255, 255, 0.1);
+        --ai-table-head: rgba(255, 255, 255, 0.06);
+        --ai-table-stripe: rgba(255, 255, 255, 0.025);
+        --ai-mark: rgba(224, 169, 74, 0.35);
         --ai-success: #67bf6b;
         --ai-warning: #e0a94a;
         --ai-error-bg: #352121;
@@ -500,7 +506,7 @@ class ShellWindowAiSidebar extends LitElement {
     .msg.error .fas {
       margin-top: 3px;
     }
-    .msg.streaming > :last-child:not(.genui-block)::after {
+    .msg.streaming > :last-child:not(.genui-block):not(.md-table)::after {
       content: '';
       display: inline-block;
       width: 7px;
@@ -517,23 +523,58 @@ class ShellWindowAiSidebar extends LitElement {
       }
     }
 
+    /* An answer's Markdown (app/lib/ai-markdown.ts): GitHub-flavored, as the phone draws it. */
     .msg.assistant p,
     .msg.assistant ul,
-    .msg.assistant pre {
+    .msg.assistant ol,
+    .msg.assistant pre,
+    .msg.assistant blockquote,
+    .msg.assistant .md-table {
       margin: 0 0 10px;
     }
-    .msg.assistant ul {
+    .msg.assistant ul,
+    .msg.assistant ol {
       padding-left: 20px;
     }
     .msg.assistant li {
       margin: 2px 0;
     }
+    .msg.assistant li > ul,
+    .msg.assistant li > ol,
+    .msg.assistant li > p {
+      margin: 2px 0;
+    }
     .msg.assistant li::marker {
       color: var(--ai-text-muted);
     }
+    .msg.assistant ol > li::marker {
+      font-variant-numeric: tabular-nums;
+    }
+    /* Task lists: a checkbox in place of the marker. */
+    .msg.assistant ul.tasks {
+      padding-left: 2px;
+    }
+    .msg.assistant li.task {
+      list-style: none;
+    }
+    .msg.assistant li.task > ul.tasks {
+      padding-left: 22px;
+    }
+    .msg.assistant .task-box {
+      margin-right: 2px;
+      font-size: 14px;
+      vertical-align: -1px;
+      color: var(--ai-text-muted);
+    }
+    .msg.assistant .task-box.done {
+      color: var(--ai-accent);
+    }
     .msg.assistant h1,
     .msg.assistant h2,
-    .msg.assistant h3 {
+    .msg.assistant h3,
+    .msg.assistant h4,
+    .msg.assistant h5,
+    .msg.assistant h6 {
       margin: 14px 0 6px;
       line-height: 1.3;
       font-weight: 600;
@@ -546,6 +587,85 @@ class ShellWindowAiSidebar extends LitElement {
     }
     .msg.assistant h3 {
       font-size: 14px;
+    }
+    .msg.assistant h4,
+    .msg.assistant h5 {
+      font-size: 13px;
+    }
+    .msg.assistant h6 {
+      font-size: 12px;
+      color: var(--ai-text-muted);
+    }
+    .msg.assistant blockquote {
+      padding: 0 0 0 10px;
+      border-left: 3px solid var(--ai-border);
+      color: var(--ai-text-muted);
+    }
+    .msg.assistant blockquote > :last-child {
+      margin-bottom: 0;
+    }
+    .msg.assistant hr {
+      margin: 12px 0;
+      border: 0;
+      border-top: 1px solid var(--ai-border);
+    }
+    .msg.assistant s,
+    .msg.assistant del {
+      color: var(--ai-text-muted);
+    }
+    .msg.assistant kbd {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 11px;
+      padding: 1px 5px;
+      border: 1px solid var(--ai-border);
+      border-bottom-width: 2px;
+      border-radius: 4px;
+      background: var(--ai-surface);
+    }
+    .msg.assistant mark {
+      background: var(--ai-mark);
+      color: inherit;
+      border-radius: 2px;
+    }
+    .msg.assistant sup,
+    .msg.assistant sub {
+      font-size: 10px;
+      line-height: 0;
+    }
+    /* A table fills the answer's width, and scrolls sideways in its box when it's wider. */
+    .msg.assistant .md-table {
+      overflow-x: auto;
+      border: 1px solid var(--ai-border);
+      border-radius: 8px;
+    }
+    .msg.assistant table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 12.5px;
+      line-height: 1.4;
+    }
+    .msg.assistant th,
+    .msg.assistant td {
+      padding: 6px 9px;
+      text-align: left;
+      vertical-align: top;
+      border-top: 1px solid var(--ai-border);
+      border-left: 1px solid var(--ai-border);
+      /* A cell wraps between words, never inside one: a table too wide for that scrolls. */
+      overflow-wrap: normal;
+      word-break: normal;
+    }
+    .msg.assistant th {
+      font-weight: 600;
+      background: var(--ai-table-head);
+      border-top: 0;
+    }
+    .msg.assistant th:first-child,
+    .msg.assistant td:first-child {
+      border-left: 0;
+    }
+    .msg.assistant tbody tr:nth-child(even) td {
+      background: var(--ai-table-stripe);
     }
     .msg.assistant > *:first-child {
       margin-top: 0;
