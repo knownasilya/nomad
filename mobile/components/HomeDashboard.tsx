@@ -45,6 +45,8 @@ export interface HomeDashboardProps {
   onOpenNote: (id?: string) => void
   onOpenAsset: (id?: string) => void
   onOpenJoin: (space: string) => void
+  // The home page's pull to refresh calls this to load the dashboard again.
+  reloadRef?: { current: (() => Promise<void>) | null }
 }
 
 const NOTIFY_ICONS: Record<DashNotification['kind'], IconName> = {
@@ -103,7 +105,7 @@ export function until (iso: string, now = Date.now()): string {
   return `${d.getDate()} ${MONTHS[d.getMonth()]}`
 }
 
-export default function HomeDashboard ({ apps, onVaultChange, space: spaceKey, onGreeting, onOpenJob, onOpenMessages, onOpenCalendar, onOpenNote, onOpenAsset, onOpenJoin }: HomeDashboardProps) {
+export default function HomeDashboard ({ apps, onVaultChange, space: spaceKey, onGreeting, onOpenJob, onOpenMessages, onOpenCalendar, onOpenNote, onOpenAsset, onOpenJoin, reloadRef }: HomeDashboardProps) {
   const t = useTheme()
   const s = useMemo(() => makeStyles(t), [t])
   const [dash, setDash] = useState<Dashboard | null>(null)
@@ -118,6 +120,11 @@ export default function HomeDashboard ({ apps, onVaultChange, space: spaceKey, o
   }, [apps, spaceKey])
 
   useEffect(() => { load() }, [load])
+  useEffect(() => {
+    if (!reloadRef) return
+    reloadRef.current = load
+    return () => { reloadRef.current = null }
+  }, [reloadRef, load])
   useEffect(() => onGreeting?.(dash ? dash.greeting : null), [dash, onGreeting])
   // Another Device's change, a new Job run or a Message: load again, once for a burst.
   useEffect(() => {

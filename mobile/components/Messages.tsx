@@ -11,6 +11,7 @@ import IconButton from './IconButton'
 import Icon from './Icon'
 import KeyboardInset from './KeyboardInset'
 import Tabs from './Tabs'
+import { useRefreshControl } from './PullRefresh'
 
 interface Props {
   visible: boolean
@@ -62,6 +63,7 @@ export default function Messages ({ visible, onClose, apps, onVaultChange, onOpe
     if (!res.ok || !res.value) { setError(res.message || 'Couldn’t load your messages'); return }
     setSummary(res.value)
   }, [call])
+  const refreshControl = useRefreshControl(refresh)
 
   const loadThread = useCallback(async (personaId: string, other: string) => {
     const res = await call<InboxThread>('messages', 'thread', { personaId, profileUrl: other })
@@ -321,7 +323,7 @@ export default function Messages ({ visible, onClose, apps, onVaultChange, onOpe
           value={tab}
           onChange={setTab}
         />
-        <ScrollView contentContainerStyle={s.page}>
+        <ScrollView contentContainerStyle={s.page} refreshControl={refreshControl}>
           <ListSection
             footer={tab === 'requests'
               ? 'Messages from people who aren’t your contacts wait here, without a notification.'

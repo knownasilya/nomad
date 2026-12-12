@@ -11,6 +11,7 @@ import Markdown from './Markdown'
 import ScreenHeader from './ScreenHeader'
 import SearchField from './SearchField'
 import { queryWords, matchesWords } from '../lib/search'
+import { useRefreshControl } from './PullRefresh'
 
 interface Props {
   visible: boolean
@@ -64,6 +65,7 @@ export default function Jobs ({ visible, onClose, apps, onVaultChange, openJobId
     if (!res.ok || !res.value) { setError(res.message || 'Couldn’t load your Jobs'); return }
     setList(res.value)
   }, [call])
+  const refreshControl = useRefreshControl(refresh)
 
   // A notification opens its Job, with its run unfolded.
   useEffect(() => {
@@ -215,7 +217,7 @@ export default function Jobs ({ visible, onClose, apps, onVaultChange, openJobId
             />
           </ScrollView>
         ) : (
-          <ScrollView contentContainerStyle={s.page}>
+          <ScrollView contentContainerStyle={s.page} refreshControl={refreshControl}>
             {!list.writable && (
               <Text style={s.hint}>This phone can’t save changes to your Vault yet. Keep your other device online until it syncs.</Text>
             )}

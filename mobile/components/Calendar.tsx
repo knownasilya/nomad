@@ -11,6 +11,7 @@ import LinkPhone from './LinkPhone'
 import ScreenHeader from './ScreenHeader'
 import { TimeField, TimePicker } from './TimePicker'
 import { formatTime, isTime, minutesOf, shiftEnd, timeFrom } from '../lib/timeOfDay'
+import { useRefreshControl } from './PullRefresh'
 
 interface Props {
   visible: boolean
@@ -195,6 +196,8 @@ export default function Calendar ({ visible, onClose, apps, onVaultChange, space
   useEffect(() => { if (visible) return onVaultChange(refresh) }, [visible, onVaultChange, refresh])
   const listFeeds = list?.feeds
   useEffect(() => { if (visible && listFeeds?.some((f) => f.due)) fetchDue(listFeeds) }, [visible, listFeeds, fetchDue])
+  // Pull down to load the calendar again and fetch every followed feed now.
+  const refreshControl = useRefreshControl(async () => { await refresh(); await fetchDue(listFeeds || [], true) })
 
   const canWriteSpace = !!list?.canWriteSpace && !!space
   const shared = !!list?.shared
@@ -403,7 +406,7 @@ export default function Calendar ({ visible, onClose, apps, onVaultChange, space
         ) : !list ? (
           <View style={s.center}><ActivityIndicator color={t.accent} /></View>
         ) : (
-          <ScrollView contentContainerStyle={s.page}>
+          <ScrollView contentContainerStyle={s.page} refreshControl={refreshControl}>
             <View style={s.monthBar}>
               <IconButton icon='chevron-left' label='Previous month' onPress={() => goMonth(-1)} size={16} />
               <Text style={s.monthTitle} accessibilityRole='header'>{MONTHS[+month.slice(5, 7) - 1]} {month.slice(0, 4)}</Text>

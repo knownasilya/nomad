@@ -5,7 +5,9 @@ import { PAGE_CANVAS } from '../lib/siteTheme'
 import { useTheme, radius, type Theme } from '../lib/theme'
 import { type DirEntry, CONSOLE_SHIM, FAVICON_JS, NOMAD_SHIM, OBJECTS_SHIM, PEERSOCKETS_SHIM, SESSION_SHIM, THEME_COLOR_JS, PAGE_BG_JS, FULLSCREEN_JS } from '../lib/types'
 import { shortKey } from '../lib/hyperUrl'
+import { PULL_REFRESH_JS } from '../lib/pullToRefresh'
 import Icon from './Icon'
+import { useRefreshControl } from './PullRefresh'
 
 export type HyperRender =
   | { type: 'loading'; status: string; peers: number }
@@ -26,13 +28,16 @@ interface Props {
   // the document title (when the page has a real one) so the tab label follows the page.
   // `index` is where the WebView is in its own history (Android; lib/navStack.ts followWebView).
   onHyperNav?: (hyperUrl: string, canGoBack: boolean, canGoForward: boolean, title?: string, index?: number) => void
+  // Read the drive again (a pull down on a folder listing).
+  onReload?: () => unknown
 }
 
 // Renders content the backend pulled out of a hyper:// drive, themed to match
 // nomad's chrome. HTML/text/images go through a WebView; directories render as
 // a tappable file listing.
-export default function HyperView ({ render, onNavigate, onMessage, registerWebView, onHyperNav }: Props) {
+export default function HyperView ({ render, onNavigate, onMessage, registerWebView, onHyperNav, onReload }: Props) {
   const t = useTheme()
+  const refreshControl = useRefreshControl(() => onReload?.())
   const s = useMemo(() => makeStyles(t), [t])
   // Android kills WebView renderer processes under memory pressure; the view then goes permanently
   // WHITE until the native WebView is recreated. Our pages are heavy (all assets inlined as data:
@@ -49,7 +54,7 @@ export default function HyperView ({ render, onNavigate, onMessage, registerWebV
     injectedJavaScriptBeforeContentLoaded: CONSOLE_SHIM + SESSION_SHIM + PEERSOCKETS_SHIM + OBJECTS_SHIM + NOMAD_SHIM,
     // The page's icon (shortcuts, tab cards), its color (the top bar) and the color at its bottom (the
     // navigation bar).
-    injectedJavaScript: FAVICON_JS + THEME_COLOR_JS + PAGE_BG_JS + FULLSCREEN_JS,
+    injectedJavaScript: FAVICON_JS + THEME_COLOR_JS + PAGE_BG_JS + FULLSCREEN_JS + PULL_REFRESH_JS,
     // A page's fullscreen (a video's button, element.requestFullscreen()) fills the screen.
     allowsFullscreenVideo: true,
     webviewDebuggingEnabled: true,
@@ -168,6 +173,7 @@ export default function HyperView ({ render, onNavigate, onMessage, registerWebV
       <FlatList
         data={render.entries}
         keyExtractor={(e) => e.path}
+        refreshControl={onReload ? refreshControl : undefined}
         ListEmptyComponent={<Text style={s.empty}>Empty directory</Text>}
         renderItem={({ item }) => (
           <TouchableOpacity

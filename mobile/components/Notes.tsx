@@ -20,6 +20,7 @@ import SearchField, { Marked } from './SearchField'
 import KeyboardInset from './KeyboardInset'
 import { queryWords, matchesWords, matchSnippet } from '../lib/search'
 import { parseItemLink } from '../lib/itemLinks'
+import { useRefreshControl } from './PullRefresh'
 
 const SAVE_DELAY = 800
 const VIEW_KEY = 'nomad-notes-view' // 'list' or 'canvas', the last one used
@@ -206,6 +207,7 @@ export default function Notes ({ visible, onClose, apps, onVaultChange, noteLive
     if (ready.current) send({ type: 'notes', notes: res.value.notes })
     loadAssets()
   }, [call, send, loadAssets])
+  const refreshControl = useRefreshControl(load)
 
 
   useEffect(() => { if (visible) load(); else setListLoaded(false) }, [visible, load])
@@ -728,7 +730,7 @@ export default function Notes ({ visible, onClose, apps, onVaultChange, noteLive
                 ) : null}
               </View>
             ) : (
-              <ScrollView contentContainerStyle={[s.page, keyboard > insets.bottom && { paddingBottom: 96 + keyboard - insets.bottom }]} keyboardShouldPersistTaps='handled'>
+              <ScrollView contentContainerStyle={[s.page, keyboard > insets.bottom && { paddingBottom: 96 + keyboard - insets.bottom }]} keyboardShouldPersistTaps='handled' refreshControl={refreshControl}>
                 <SearchField value={query} onChangeText={setQuery} placeholder='Search notes' style={s.searchField} />
                 {topicList.length > 0 && (
                   <View style={s.filterRow}>
