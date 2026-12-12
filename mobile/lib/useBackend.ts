@@ -407,7 +407,8 @@ export interface AiPromptRequest {
 // A relayed prompt's answer: 'similar' is a yes with the prompt's longer-yes box ticked, 'wider' a
 // yes with its wider choice picked.
 export type AiPromptAnswer = boolean | 'similar' | 'wider'
-export type AiPromptHandler = (permission: string, request?: AiPromptRequest | null, similar?: string | null, wider?: string | null) => AiPromptAnswer | Promise<AiPromptAnswer>
+// `doing` is the assistant's few words on what it is doing (ADR-0055), shown first on the prompt.
+export type AiPromptHandler = (permission: string, request?: AiPromptRequest | null, similar?: string | null, wider?: string | null, doing?: string | null) => AiPromptAnswer | Promise<AiPromptAnswer>
 
 export interface AiChatHandlers {
   onChunk?: (text: string) => void
@@ -686,7 +687,8 @@ export function useBackend (handlers: BackendHandlers): Backend {
       else if (msg.kind === 'prompt') {
         const similar = typeof msg.similar === 'string' && msg.similar ? msg.similar : null
         const wider = similar && typeof msg.wider === 'string' && msg.wider ? msg.wider : null
-        Promise.resolve(h.onPrompt ? h.onPrompt(msg.permission, msg.request || null, similar, wider) : false).then((allow) => {
+        const doing = typeof msg.doing === 'string' && msg.doing ? msg.doing.slice(0, 200) : null
+        Promise.resolve(h.onPrompt ? h.onPrompt(msg.permission, msg.request || null, similar, wider, doing) : false).then((allow) => {
           const r = rpc.request(RPC_AI_PROMPT_RESULT)
           const answer = allow === 'similar' && similar ? 'similar' : allow === 'wider' && wider ? 'wider' : allow === true
           r.send(b4a.from(JSON.stringify({ reqId, allow: answer })))

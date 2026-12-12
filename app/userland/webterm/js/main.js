@@ -24,7 +24,7 @@ import * as hist from './lib/history.js';
 import { friendlyError } from './lib/errors.js';
 import { aiLineAllowed, aiLineKeys, classifyAiLine, wasmLine } from './lib/ai-run.js';
 // app/lib/command-prefix.ts, bundled by scripts/build.js.
-import { commandPrefixes } from './lib/command-prefix.build.js';
+import { commandPrefixes, readOnlyLine } from './lib/command-prefix.build.js';
 import { render as litRender } from 'nomad://app-stdlib/vendor/lit-element/lit-html/lit-html.js';
 import * as builtinsFns from './builtins/index.js';
 import builtinsManifest, { GROUPS, ALIASES } from './builtins/manifest.js';
@@ -513,7 +513,11 @@ class WebTerm extends LitElement {
     };
     run.block = block;
     const update = () => run.update && run.update();
-    const verdict = classifyAiLine(command, { expand: expandAlias, known: (name) => !!this.commands[name] });
+    const verdict = classifyAiLine(command, {
+      expand: expandAlias,
+      known: (name) => !!this.commands[name],
+      readOnlyShell: readOnlyLine,
+    });
     if (verdict.kind === 'refuse') {
       block.status = 'error';
       block.entries.push(html`<div class="faint">The AI can't run this here: ${verdict.reason.split('. ')[0]}</div>`);

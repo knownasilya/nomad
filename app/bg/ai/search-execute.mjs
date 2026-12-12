@@ -2063,6 +2063,12 @@ export const MODEL_TOOLS = [
         properties: {
           code: { type: 'string', description: 'The module source' },
           params: { type: 'object', description: 'First argument to the default export' },
+          doing: {
+            type: 'string',
+            description:
+              "A few plain words on what this step does for the user, e.g. \"Checking tomorrow's weather in Lisbon\". " +
+              'Shown to the user as the step, and on any permission prompt it raises.',
+          },
         },
         required: ['code'],
       },

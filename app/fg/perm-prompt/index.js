@@ -168,8 +168,24 @@ function withCode(label) {
 }
 
 // A Job's own click asks under aiPageAction with `job` set: it reads as the Job's, like jobPage.
+// Any other prompt that says what the assistant is doing (`doing`, ADR-0055) is the assistant's,
+// even one a site could ask too (modifyDrive): the site in the tab didn't ask for it.
+const ASSISTANT_ASKS = {
+  lead: 'The AI assistant wants to:',
+  caution: "Only click 'Allow' if you asked the assistant for this.",
+};
 function aiAsk(permId, opts) {
-  return AI_ASKS[permId] || (permId === 'aiPageAction' && opts?.job ? AI_ASKS.jobAction : null);
+  return (
+    AI_ASKS[permId] ||
+    (permId === 'aiPageAction' && opts?.job ? AI_ASKS.jobAction : null) ||
+    (doingOf(opts) ? ASSISTANT_ASKS : null)
+  );
+}
+
+// What the assistant says it is doing, one short line in its own words (bg/ai/auto-mode.ts).
+function doingOf(opts) {
+  const d = typeof opts?.doing === 'string' ? opts.doing.trim() : '';
+  return d.length > 200 ? d.slice(0, 199) + '…' : d;
 }
 
 class PermPrompt extends LitElement {
@@ -257,6 +273,17 @@ class PermPrompt extends LitElement {
     return html`
       <link rel="stylesheet" href="nomad://assets/font-awesome.css" />
       <div class="wrapper" @contextmenu=${this.onContextMenu}>
+        ${doingOf(this.permOpts)
+          ? html`<p class="doing">
+              <i
+                class="fas fa-robot"
+                role="img"
+                title="What the assistant says it is doing"
+                aria-label="What the assistant says it is doing"
+              ></i>
+              <span>${doingOf(this.permOpts)}</span>
+            </p>`
+          : ''}
         <p>
           ${aiAsk(this.permId, this.permOpts)?.lead ||
           (this.siteName ? `${this.siteName} wants to:` : 'This site wants to:')}
@@ -409,6 +436,26 @@ PermPrompt.styles = [
 
     p.perm {
       font-weight: 400;
+    }
+
+    /* The assistant's own few words on what it is doing: first, small and quiet. */
+    p.doing {
+      display: flex;
+      align-items: baseline;
+      gap: 6px;
+      margin: -2px 0 10px;
+      padding-bottom: 8px;
+      border-bottom: 1px solid #e6e6e8;
+      font-weight: 400;
+      font-size: 12px;
+      line-height: 1.35;
+      color: #555;
+    }
+
+    p.doing i {
+      flex: none;
+      color: #2864dc;
+      font-size: 11.5px;
     }
 
     p.perm::first-letter {
@@ -653,6 +700,15 @@ PermPrompt.styles = [
 
     @media (prefers-color-scheme: dark) {
       a {
+        color: #8ab4f8;
+      }
+
+      p.doing {
+        color: #bbb;
+        border-bottom-color: #3a3a3e;
+      }
+
+      p.doing i {
         color: #8ab4f8;
       }
 

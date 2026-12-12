@@ -74,6 +74,7 @@ class ShellWindowAiSidebar extends LitElement {
       _model: { state: true },
       _think: { state: true },
       _effort: { state: true },
+      _auto: { state: true },
       _reasoningModel: { state: true },
       _visionModel: { state: true },
       _models: { state: true },
@@ -1282,9 +1283,9 @@ class ShellWindowAiSidebar extends LitElement {
     }
     .select {
       appearance: none;
-      max-width: 140px;
+      max-width: 100px;
       height: 26px;
-      padding: 0 20px 0 8px;
+      padding: 0 18px 0 6px;
       border: 0;
       border-radius: 6px;
       background: transparent
@@ -1309,7 +1310,7 @@ class ShellWindowAiSidebar extends LitElement {
       align-items: center;
       gap: 5px;
       height: 26px;
-      padding: 0 8px;
+      padding: 0 5px;
       border: 0;
       border-radius: 6px;
       background: transparent;
@@ -1410,6 +1411,8 @@ class ShellWindowAiSidebar extends LitElement {
     this._model = '';
     this._think = true;
     this._effort = '';
+    // Auto mode (ADR-0055): the assistant asks only before it could send data off this device.
+    this._auto = false;
     this._reasoningModel = null;
     this._visionModel = false; // conservative default — never offer screenshots until confirmed
     // The user's own "this model can see images", per model id ('' is the Settings default).
@@ -1554,6 +1557,7 @@ class ShellWindowAiSidebar extends LitElement {
     this._model = prefs?.model || '';
     this._think = prefs?.think !== false;
     this._effort = prefs?.effort || '';
+    this._auto = prefs?.auto === true;
     this._visionByModel = prefs?.vision || {};
     // Vision: prefer a saved manual choice (needed on servers modelInfo can't probe, e.g. LM
     // Studio / llama.cpp — anything without Ollama's /api/show); _refreshModelInfo() below will
@@ -1569,6 +1573,7 @@ class ShellWindowAiSidebar extends LitElement {
         think: this._think,
         effort: this._effort,
         vision: this._visionByModel,
+        auto: this._auto,
       });
     } catch {
       /* non-fatal */
@@ -1737,6 +1742,11 @@ class ShellWindowAiSidebar extends LitElement {
 
   _onEffortChange(e) {
     this._effort = e.target.value;
+    this._savePrefs();
+  }
+
+  _onAutoChange(e) {
+    this._auto = e.target.checked;
     this._savePrefs();
   }
 
@@ -2074,6 +2084,21 @@ class ShellWindowAiSidebar extends LitElement {
             >
               <span class="fas fa-fw fa-wrench"></span>
             </button>
+            <label
+              class="chip auto-chip"
+              title=${this._auto
+                ? 'Auto mode is on: the assistant works without asking, and asks only before it could send your data off this computer'
+                : 'Auto mode: let the assistant work without asking, except before it could send your data off this computer'}
+            >
+              <input
+                type="checkbox"
+                aria-label="Auto mode: ask only before sending data off this computer"
+                .checked=${this._auto}
+                @change=${this._onAutoChange}
+                ?disabled=${this.streaming}
+              />
+              <span class="fas fa-fw fa-bolt"></span>
+            </label>
           </div>
           ${this.streaming
             ? html`<button
@@ -2772,6 +2797,7 @@ class ShellWindowAiSidebar extends LitElement {
           think: this._think,
           effort: this._think ? this._effort || undefined : undefined,
           allowVision: this._visionModel === true,
+          auto: this._auto,
           turnId,
           // A page-action confirm can allow similar clicks for the rest of this chat.
           chatId: turnSessionId || undefined,

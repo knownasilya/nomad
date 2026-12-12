@@ -147,7 +147,8 @@ export function createSession({
     );
     if (stored !== 'ask') return stored === 'allow';
     const ok = await requestPermission(PAGE_CONTROL_PERM, wc);
-    if (ok) await sitedata.set(url, 'perm:' + PAGE_CONTROL_PERM, grantUntil()).catch(() => {});
+    // Auto mode's yes ('auto', bg/ai/auto-mode.ts) is for this chat: no 30-day grant (ADR-0055).
+    if (ok && ok !== 'auto') await sitedata.set(url, 'perm:' + PAGE_CONTROL_PERM, grantUntil()).catch(() => {});
     return !!ok;
   }
 

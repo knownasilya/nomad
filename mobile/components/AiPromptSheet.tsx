@@ -15,6 +15,8 @@ export interface AiPrompt extends AiPromptText {
   // commands…" beside "Allow commands that start with `git status`…". With it, the sheet offers
   // three choices (this one only, `similar`, `wider`) instead of a box.
   wider?: string | null
+  // What the AI says it is doing, in its own few words (ADR-0055): shown first, one short line.
+  doing?: string | null
 }
 
 type Keep = 'once' | 'similar' | 'wider'
@@ -55,6 +57,12 @@ export default function AiPromptSheet ({ prompt, onAnswer }: Props) {
       {p ? (
         <>
           <ScrollView style={{ maxHeight: height * 0.55 }} contentContainerStyle={s.body}>
+            {p.doing ? (
+              <View style={s.doing} accessibilityLabel={`The AI says it is: ${p.doing}`}>
+                <Icon name='robot' size={12} color={t.accent} style={s.doingIcon} />
+                <Text style={s.doingText} numberOfLines={2}>{p.doing}</Text>
+              </View>
+            ) : null}
             <View style={s.head}>
               <View style={s.iconWrap}>
                 <Icon name={p.icon} size={16} color={t.accent} />
@@ -133,6 +141,9 @@ function makeStyles (t: Theme) {
   return StyleSheet.create({
     sheet: { backgroundColor: t.surface, paddingHorizontal: space.xl, paddingBottom: space.lg },
     body: { gap: space.md, paddingBottom: space.sm },
+    doing: { flexDirection: 'row', alignItems: 'flex-start', gap: space.sm, paddingBottom: space.md, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: t.border },
+    doingIcon: { marginTop: 3 },
+    doingText: { flex: 1, fontSize: 14, lineHeight: 19, color: t.textDim },
     head: { flexDirection: 'row', alignItems: 'center', gap: space.md },
     iconWrap: { width: 32, height: 32, borderRadius: radius.pill, backgroundColor: t.trustBg, alignItems: 'center', justifyContent: 'center' },
     title: { flex: 1, fontSize: 17, fontWeight: '600', color: t.text },

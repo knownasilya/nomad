@@ -1,6 +1,7 @@
 import { useCallback, useMemo, useRef, useState, useEffect } from 'react'
 import { View, Text, TextInput, TouchableOpacity, Pressable, ScrollView, ActivityIndicator, Image, Alert, Keyboard, Platform, StyleSheet, type NativeSyntheticEvent, type NativeScrollEvent } from 'react-native'
 import * as Clipboard from 'expo-clipboard'
+import AsyncStorage from '@react-native-async-storage/async-storage'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { useTheme, radius, type Theme } from '../lib/theme'
 import type { AiChatHandlers, AiChatHandle, AiPromptHandler, AppsResult } from '../lib/useBackend'
@@ -147,6 +148,10 @@ interface Props {
   chatRequest?: { id: string; n: number } | null
 }
 
+// Auto mode (ADR-0055), kept on this phone: the AI works without asking, and asks only before it
+// could send the user's data off their Devices. The computer that runs the turn decides what that is.
+const AUTO_KEY = 'hb:ai-auto'
+
 // The user's own AI, over whatever tab is open. The turn runs on the user's desktop (the AI
 // Provider) — this phone has no local runtime. The Client owns the transcript (ADR-0013 §5): each
 // send ships the full history, so the panel keeps `messages` and forwards them. Each chat is saved
@@ -168,6 +173,19 @@ export default function AiPanel ({ visible, onClose, url, title, space, spaceNs 
     const hide = Keyboard.addListener(hideEvent, () => setKeyboardHeight(0))
     return () => { show.remove(); hide.remove() }
   }, [visible])
+  // Auto mode: the ref is what a turn sends; the state draws the switch.
+  const [auto, setAutoState] = useState(false)
+  const autoRef = useRef(false)
+  useEffect(() => {
+    AsyncStorage.getItem(AUTO_KEY).then((v) => { autoRef.current = v === '1'; setAutoState(v === '1') }).catch(() => {})
+  }, [])
+  const toggleAuto = () => {
+    const next = !autoRef.current
+    autoRef.current = next
+    setAutoState(next)
+    AsyncStorage.setItem(AUTO_KEY, next ? '1' : '0').catch(() => {})
+    showLabel(next ? 'Auto mode on: asks only before sending your data out' : 'Auto mode off: asks before each new kind of action')
+  }
   // One conversation, whatever tab is open (ADR-0021). In memory for the session.
   const [messages, setMessages] = useState<ChatMsg[]>([])
   const [input, setInput] = useState('')
@@ -391,7 +409,7 @@ export default function AiPanel ({ visible, onClose, url, title, space, spaceNs 
     // An earlier answer read the user's private data: requests to sites they didn't name ask first
     // from the start of this turn (ADR-0037).
     const privateData = history.some((m) => m.privateData === true)
-    handleRef.current = aiChat(fitImages(mergeUserTurns(history.filter((m) => m.role !== 'error'))), { context: describeContext(url, title), personal: true, space, tab, privateData, chat: chatId }, {
+    handleRef.current = aiChat(fitImages(mergeUserTurns(history.filter((m) => m.role !== 'error'))), { context: describeContext(url, title), personal: true, space, tab, privateData, chat: chatId, auto: autoRef.current }, {
       onChunk: (chunk) => { stopThinking(); finishSteps(); appendToLast(chunk) },
       onReasoning: appendReasoning,
       onTool: (event: any) => {
@@ -996,6 +1014,20 @@ export default function AiPanel ({ visible, onClose, url, title, space, spaceNs 
                   <Text style={s.pageChipText} numberOfLines={1}>{title || hostOf(url)}</Text>
                 </Pressable>
               ) : <View style={s.flex} />}
+              <Pressable
+                style={[s.autoChip, auto && s.autoChipOn]}
+                onPress={toggleAuto}
+                onLongPress={() => showLabel('Auto mode: the AI asks only before it could send your data off your devices')}
+                disabled={busy}
+                accessibilityRole='switch'
+                accessibilityState={{ checked: auto, disabled: busy }}
+                accessibilityLabel='Auto mode: ask only before sending data out'
+                android_ripple={{ color: t.ripple, borderless: false }}
+                hitSlop={6}
+              >
+                <Icon name='bolt' size={11} color={auto ? t.accent : t.textMuted} />
+                <Text style={[s.autoChipText, auto && s.autoChipTextOn]}>Auto</Text>
+              </Pressable>
               {busy && (
                 <TouchableOpacity style={[s.sendBtn, s.stopBtn]} onPress={stop} onLongPress={() => showLabel('Stop')} accessibilityRole='button' accessibilityLabel='Stop'>
                   <Icon name='stop' size={13} color={t.onAccent} />
@@ -1120,6 +1152,10 @@ function makeStyles (t: Theme) {
     // The tab the AI sees, between the tools and Send.
     pageChip: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 32, paddingHorizontal: 4 },
     pageChipText: { flexShrink: 1, color: t.textMuted, fontSize: 13 },
+    autoChip: { flexDirection: 'row', alignItems: 'center', gap: 5, minHeight: 32, paddingHorizontal: 10, borderRadius: radius.pill, borderWidth: StyleSheet.hairlineWidth, borderColor: t.border, overflow: 'hidden' },
+    autoChipOn: { borderColor: t.accent, backgroundColor: t.trustBg },
+    autoChipText: { color: t.textMuted, fontSize: 13, fontWeight: '500' },
+    autoChipTextOn: { color: t.accent },
     sendBtn: { width: 38, height: 38, borderRadius: radius.pill, backgroundColor: t.accent, alignItems: 'center', justifyContent: 'center' },
     stopBtn: { backgroundColor: t.danger },
     retrySendBtn: { backgroundColor: 'transparent', borderWidth: 1, borderColor: t.danger },

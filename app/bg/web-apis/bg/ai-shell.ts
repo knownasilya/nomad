@@ -198,11 +198,13 @@ function cleanPrefs(prefs: any = {}) {
     effort: typeof prefs?.effort === 'string' ? prefs.effort : '',
     // The user's "this model can see images", per model id.
     vision,
+    // Auto mode (ADR-0055): ask only before sending data off this device.
+    auto: prefs?.auto === true,
   };
 }
 
 export default {
-  // opts: { model, think, effort, allowVision, turnId, chatId, privateData } — the sidebar's own choices, the
+  // opts: { model, think, effort, allowVision, auto, turnId, chatId, privateData } — the sidebar's own choices, the
   // id it steers this turn by, and the chat (session) it's in. The rest of a turn's options are set here: the stage, the tab lookup and
   // the context.
   chat(messages, opts: any = {}) {
@@ -271,6 +273,9 @@ export default {
         effort: opts.effort,
         allowVision: opts.allowVision,
         stage: 'sidebar',
+        // Auto mode (ADR-0055), the sidebar's switch: what stays on the user's Devices is allowed
+        // without asking. Not for the drive terminal, which has its own ask list, or the Space Chat.
+        auto: opts.auto === true && !terminal && !inChat,
         // The sidebar renders charts, maps and other UI the model writes in openui-lang; the
         // terminal shows text.
         genUi: !terminal && !inChat,

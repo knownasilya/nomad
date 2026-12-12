@@ -40,6 +40,9 @@ import {
 } from '../../ai/api-reference.mjs';
 import { genuiPrompt } from '../../../lib/genui/library.mjs';
 import { askOncePerTurn, jobPermitFor } from '../../ai/vault-tools.mjs';
+import { autoModeFor, autoPermit, cleanDoing, whileDoing, withDoing, type Activity } from '../../ai/auto-mode';
+import { toolSummary } from '../../ai/tool-summary.mjs';
+import { readOnlyLine } from '../../../lib/command-prefix';
 import { readOffset, partText } from '../../ai/text-part.mjs';
 import { createScratch, readPageText, runScratchTool, scratchFor, SCRATCH_TOOLS } from '../../ai/scratch.mjs';
 import * as secretStore from '../../ai/secret-store';
@@ -390,14 +393,19 @@ async function routeChat(messages, sender, emitter, opts) {
       tab: tab ? tabSnapshot(tab) : null,
       // An earlier turn of this chat read the user's private data (ADR-0037).
       privateData: opts.privateData === true,
+      // Auto mode (ADR-0055): only for the user's own assistant. The Provider checks the stage too.
+      auto: autoModeFor(opts),
     },
     signal: opts.signal,
     onChunk: (text) => emitter.emit('chunk', { text }),
     onTool: (event) => emitter.emit('tool', event),
     onReasoning: (text) => emitter.emit('reasoning', { text }),
     // The human is on THIS (Client) Device, so the relayed modifyDrive prompt is shown here.
-    onPrompt: (permission, request) =>
-      permissions.requestPermission(permission, sender, request ? { request } : undefined),
+    onPrompt: (permission, request, doing) =>
+      permissions.requestPermission(permission, sender, {
+        ...(request ? { request } : {}),
+        ...(doing ? { doing } : {}),
+      }),
     // The user steers the turn from this window; the Provider's loop reads it (steering.mjs).
     steering: opts.steering || null,
     onSteered: (event) => emitter.emit('steer', event),
@@ -1068,8 +1076,21 @@ async function runChat(messages, sender, emitter, opts: any = {}) {
   // What the AI saves to use again in this chat: the store the caller passes (a Job's run), the
   // sidebar chat's (`scratchScope`), else one for this turn alone.
   const scratch = opts.scratch || (opts.scratchScope ? scratchFor(String(opts.scratchScope)) : createScratch());
+  // What the assistant is doing now, in the model's words (an execute call's `doing`): every prompt
+  // it raises says so (auto-mode.ts withDoing).
+  const activity: Activity = { doing: '' };
+  // Auto mode (ADR-0055): the sidebar or the phone asked for it, so what stays on the user's Devices
+  // is allowed without asking, unless they said no to it for good on this site. What could carry
+  // their data off them still asks.
+  const basePermit = opts.requestPermission || permissions.requestPermission;
+  const turnPermit = autoModeFor(opts)
+    ? autoPermit(basePermit, {
+        denied: async (permission, who) =>
+          (await sitedata.getPermission(who.getURL(), permission).catch(() => undefined)) === 0,
+      })
+    : basePermit;
   // One answer per Notes, Reader or drive-edit permission per turn (vault-tools.mjs askOncePerTurn).
-  const requestPermission = askOncePerTurn(opts.requestPermission || permissions.requestPermission);
+  const requestPermission = askOncePerTurn(withDoing(turnPermit, activity));
   // Once the user's own AI holds their private data, a request to a host they didn't name asks
   // them first (egress.mjs, ADR-0037). A Job brings its own guard, shared with its job.js and
   // limited to the hosts its prompt names. The sidebar and the phone say whether an earlier turn
@@ -1188,6 +1209,8 @@ async function runChat(messages, sender, emitter, opts: any = {}) {
     // Counts calls that give the same result again, so a turn going round in circles ends
     // (loop-guard.mjs). A CLI's loopback MCP calls count too.
     loopGuard: createLoopGuard(),
+    // What the assistant is doing now, for its prompts (set by each execute call).
+    activity,
   };
   const loopGuard = toolOpts.loopGuard;
   const steering = toolOpts.steering;
@@ -1489,7 +1512,14 @@ async function executeToolInner(name, args, sender, opts: any = {}) {
   // The user's Notes and Reader (ai-vault.ts): a personal turn only, each after its permission.
   if (isVaultTool(name)) {
     if (!catalog?.personal) throw new Error(`${name} is not available here`);
-    return runVaultTool(name, args || {}, { ctx, space, permit, scratch, origin });
+    return runVaultTool(name, args || {}, {
+      ctx,
+      space,
+      permit,
+      scratch,
+      origin,
+      checkSend: (url) => egress?.check(url, { ask: askToSend({ kind: 'fetch', url }) }),
+    });
   }
 
   // The chat's scratch space (scratch.mjs): what the AI saved to use again later in this chat.
@@ -1538,7 +1568,10 @@ async function executeToolInner(name, args, sender, opts: any = {}) {
       // A module that loops on its own (the same call, the same result) is ended (loop-guard.mjs);
       // the turn's guard also counts what it called, across this turn's executes.
       const loopParent = opts.loopParent || opts.toolCallId;
-      const value = await guardedModule(signal, (moduleGuard, runSignal) =>
+      // Any prompt this module's calls raise says what it is for: the model's `doing`, else what
+      // the code calls ("Running code to fetch a web page").
+      const doing = cleanDoing(args.doing) || toolSummary('execute', { code: args.code });
+      const value = await whileDoing(opts.activity, doing, () => guardedModule(signal, (moduleGuard, runSignal) =>
         executeInUtilityProcess({
           code: args.code,
           params: args.params,
@@ -1567,7 +1600,7 @@ async function executeToolInner(name, args, sender, opts: any = {}) {
             return inner;
           },
         })
-      );
+      ));
       if (imageDataUrl) {
         const text =
           typeof value === 'string'
@@ -1805,6 +1838,12 @@ async function executeToolInner(name, args, sender, opts: any = {}) {
         throw new Error('runLinux is not available here');
       }
       const run = linuxRunArgs(args);
+      // A line that only reads (ls, cat, grep, git status, …; command-prefix.ts readOnlyLine) runs
+      // without asking, with its drive mounted read-only: it can't change the drive, run another
+      // program or reach the network, and the AI reads the user's drives without asking anyway
+      // (ADR-0055 §5).
+      const readsOnly = readOnlyLine(run.command);
+      if (readsOnly) run.write = false;
       const state = await linuxState();
       if (!state) throw new Error('The Linux machine is off. The user turns it on in Settings → Experimental.');
       // The drive the command works in, if any: read-only unless `write`, and only with the user's yes
@@ -1838,6 +1877,7 @@ async function executeToolInner(name, args, sender, opts: any = {}) {
       const prefixes = linuxCommandPrefixes(run.command);
       const scope = linuxGrantScope({ drive: mount?.url, write: !!mount?.writable, draft: !!mount?.draft });
       if (
+        !readsOnly &&
         !runsWithoutAsking({
           chatAllowed: linuxGrants.has(linuxChat),
           commandsAllowed: linuxGrants.covers(linuxChat, scope, prefixes),

@@ -293,7 +293,7 @@ async function onPermissionRequestHandler(
 
   // track the new cb
   req = { id: ++idCounter, webContents, tab, win, url, permission, cbs: [cb], at: new Date().toISOString() };
-  req.text = promptAlert({ url, desc: describe({ url, permission, opts }), ai: !!PERM?.promptTrusted });
+  req.text = promptAlert({ url, desc: describe({ url, permission, opts }), ai: !!PERM?.promptTrusted || !!opts?.doing });
   activeRequests.push(req);
   events.emit('changed');
 
@@ -353,7 +353,7 @@ async function openPromptAlert({
   if (!promptHook) return none;
   try {
     const desc = describe({ url, permission, opts });
-    return (await promptHook({ win, tab, url, desc, ai: !!PERM?.promptTrusted })) || none;
+    return (await promptHook({ win, tab, url, desc, ai: !!PERM?.promptTrusted || !!opts?.doing })) || none;
   } catch {
     return none;
   }
