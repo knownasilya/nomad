@@ -4,6 +4,7 @@ import BottomSheet from './BottomSheet'
 import Icon from './Icon'
 import IconButton from './IconButton'
 import SiteIcon from './SiteIcon'
+import SwipeToDelete from './SwipeToDelete'
 import { useTheme, radius, space, type Theme } from '../lib/theme'
 import type { SavedSite } from '../lib/usePersistence'
 import { useNameMatches, type Names } from '../lib/useNames'
@@ -24,6 +25,8 @@ interface Props {
   onOpen: (url: string) => void
   // Go (the button or the keyboard's key): open what was typed, an address, a name or a search.
   onGo: (text: string) => void
+  // A row swiped away: forget that site's visits (a drive stays in My Library).
+  onForget: (url: string) => void
 }
 
 type Item = SavedSite & { name?: string }
@@ -36,11 +39,13 @@ const FIRST_ROWS = 8
 // keyboard up. Typing filters the recent sites under it; Go (the button at the field's end, or the
 // keyboard's key) opens what was typed, and a tap on a row opens that site. The user's names that
 // match come first, as on desktop, then the sites and drives visited in this Space, newest first.
+// A recent site swiped sideways is forgotten; the user's names can't be swiped (they're kept in
+// Names).
 //
 // Kept light so it opens at once: it holds its own open state (RecentsSheetHandle), it is drawn
 // again only when its props change (the browser screen passes stable ones), it builds its list only
 // while open, and the list draws the rows on screen first (FlatList), each row only when it changes.
-const RecentsSheet = forwardRef<RecentsSheetHandle, Props>(function RecentsSheet ({ names, suggest, iconFor, onOpen, onGo }, ref) {
+const RecentsSheet = forwardRef<RecentsSheetHandle, Props>(function RecentsSheet ({ names, suggest, iconFor, onOpen, onGo, onForget }, ref) {
   const t = useTheme()
   const s = useMemo(() => makeStyles(t), [t])
   const { height: screenH } = useWindowDimensions()
@@ -84,6 +89,9 @@ const RecentsSheet = forwardRef<RecentsSheetHandle, Props>(function RecentsSheet
   onOpenRef.current = onOpen
   const onGoRef = useRef(onGo)
   onGoRef.current = onGo
+  const onForgetRef = useRef(onForget)
+  onForgetRef.current = onForget
+  const forget = useCallback((url: string) => onForgetRef.current(url), [])
   const open = useCallback((url: string) => { Keyboard.dismiss(); setVisible(false); onOpenRef.current(url) }, [])
   const queryRef = useRef(query)
   queryRef.current = query
@@ -97,8 +105,8 @@ const RecentsSheet = forwardRef<RecentsSheetHandle, Props>(function RecentsSheet
 
   const q = filter.trim()
   const renderItem: ListRenderItem<Item> = useCallback(({ item, index }) => (
-    <Row item={item} divider={index > 0} icon={iconFor(item.url)} onOpen={open} s={s} t={t} />
-  ), [iconFor, open, s, t])
+    <Row item={item} divider={index > 0} icon={iconFor(item.url)} onOpen={open} onForget={forget} s={s} t={t} />
+  ), [iconFor, open, forget, s, t])
 
   return (
     <BottomSheet visible={visible} onClose={close} onShow={focusField} style={[s.sheet, { maxHeight: screenH * 0.85 }]}>
@@ -166,19 +174,25 @@ interface RowProps {
   divider: boolean
   icon: string | undefined
   onOpen: (url: string) => void
+  onForget: (url: string) => void
   s: ReturnType<typeof makeStyles>
   t: Theme
 }
 
-// One site. Typing makes new items for the same sites, so a row compares what it shows.
-const Row = memo(function Row ({ item: it, divider, icon, onOpen, s, t }: RowProps) {
-  return (
+const FORGET_ACTION = [{ name: 'delete', label: 'Remove from recent sites' }]
+
+// One site. Typing makes new items for the same sites, so a row compares what it shows. A recent
+// site can be swiped away (TalkBack: the row's Remove action); a name can't.
+const Row = memo(function Row ({ item: it, divider, icon, onOpen, onForget, s, t }: RowProps) {
+  const row = (
     <Pressable
       style={({ pressed }) => [s.row, divider && s.divider, pressed && Platform.OS !== 'android' && s.pressed]}
       android_ripple={{ color: t.ripple }}
       onPress={() => onOpen(it.url)}
       accessibilityRole='button'
       accessibilityLabel={it.name ? `${it.title}, your name ${it.name}` : `${it.title}, ${it.url}`}
+      accessibilityActions={it.name ? undefined : FORGET_ACTION}
+      onAccessibilityAction={(e) => { if (e.nativeEvent.actionName === 'delete') onForget(it.url) }}
     >
       <SiteIcon url={it.url} title={it.title} uri={icon} size={28} />
       <View style={s.text}>
@@ -196,8 +210,9 @@ const Row = memo(function Row ({ item: it, divider, icon, onOpen, s, t }: RowPro
       </View>
     </Pressable>
   )
+  return it.name ? row : <SwipeToDelete onDelete={() => onForget(it.url)} background={t.surface}>{row}</SwipeToDelete>
 }, (a, b) => a.item.url === b.item.url && a.item.title === b.item.title && a.item.name === b.item.name &&
-  a.divider === b.divider && a.icon === b.icon && a.onOpen === b.onOpen && a.s === b.s && a.t === b.t)
+  a.divider === b.divider && a.icon === b.icon && a.onOpen === b.onOpen && a.onForget === b.onForget && a.s === b.s && a.t === b.t)
 
 function makeStyles (t: Theme) {
   return StyleSheet.create({

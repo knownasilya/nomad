@@ -27,6 +27,7 @@ import Chat, { type ChatAt } from '../components/Chat'
 import NewPersona from '../components/NewPersona'
 import ActionSheet from '../components/ActionSheet'
 import SiteIcon from '../components/SiteIcon'
+import SwipeToDelete from '../components/SwipeToDelete'
 import { ListSection, ListRow, ListEmpty } from '../components/List'
 import Devices from '../components/Devices'
 import SpaceSwitcher, { type InvitePreview } from '../components/SpaceSwitcher'
@@ -60,7 +61,7 @@ import HostingSettings from '../components/HostingSettings'
 import { usePersistence, type SavedSite, type SavedDrive } from '../lib/usePersistence'
 import { useSpaces, PERSONAL_ID, SPACE_COLORS } from '../lib/useSpaces'
 import { useFavicons } from '../lib/useFavicons'
-import { collapseRecents } from '../lib/recents'
+import { collapseRecents, recentRun } from '../lib/recents'
 import { useNames, useNamesForUrl, mayBeName } from '../lib/useNames'
 import NameSheet from '../components/NameSheet'
 import { resolveAddress, isHyperUrl, shortKey, hyperKeyOf, type DriveType } from '../lib/hyperUrl'
@@ -824,6 +825,8 @@ export default function Browser () {
   const navigateRef = useRef(navigate)
   navigateRef.current = navigate
   const openFromRecents = useCallback((input: string) => navigateRef.current(activeIdRef.current, input), [])
+  const forgetVisits = persist.forgetVisits
+  const forgetRecent = useCallback((url: string) => forgetVisits([url]), [forgetVisits])
 
   // A tab close or switch closes the recent-sites card, and the find bar goes: its matches were in
   // the page that was on screen.
@@ -1736,6 +1739,7 @@ export default function Browser () {
     onAddPin: (url, title) => persist.setPinned(url, title, true),
     onRemovePin: (url) => persist.setPinned(url, '', false),
     onRefresh: persist.refreshSynced,
+    onForget: persist.forgetVisits,
     dashboard: {
       apps: backend.apps,
       onVaultChange: backend.onVaultChange,
@@ -2076,6 +2080,7 @@ export default function Browser () {
         iconFor={favicons.iconFor}
         onOpen={openFromRecents}
         onGo={openFromRecents}
+        onForget={forgetRecent}
       />
 
       <NameSheet
@@ -2353,6 +2358,8 @@ interface HomeData {
   onAddPin: (url: string, title: string) => void
   onRemovePin: (url: string) => void
   onRefresh: () => void
+  // A Recent row swiped away: forget these visits.
+  onForget: (urls: string[]) => void
   // The dashboard under the shortcuts (components/HomeDashboard.tsx).
   dashboard: Omit<HomeDashboardProps, 'onGreeting'>
 }
@@ -2446,7 +2453,7 @@ function Home ({
 }) {
   const t = useTheme()
   const s = useMemo(() => makeStyles(t), [t])
-  const { pins, history, iconFor, suggest, onAddPin, onRemovePin, onRefresh, dashboard } = home
+  const { pins, history, iconFor, suggest, onAddPin, onRemovePin, onRefresh, onForget, dashboard } = home
   // Pages from one site back to back show as one row, the newest (lib/recents.ts).
   const recents = useMemo(() => collapseRecents(history).slice(0, 30), [history])
   // Once the dashboard has loaded (the phone is linked), a greeting stands in for the how-to line.
@@ -2485,16 +2492,23 @@ function Home ({
         {history.length === 0 ? (
           <ListEmpty text='Pages you visit appear here.' />
         ) : (
-          recents.map((h, i) => (
-            <ListRow
-              key={h.url + h.ts}
-              title={h.title}
-              subtitle={h.url}
-              divider={i > 0}
-              left={<SiteIcon url={h.url} title={h.title} uri={iconFor(h.url)} size={24} />}
-              onPress={() => onNavigate(h.url)}
-            />
-          ))
+          // A row swiped away forgets the pages it stands for (its run from one site, lib/recents.ts).
+          recents.map((h, i) => {
+            const forget = () => onForget(recentRun(history, h).map((r) => r.url))
+            return (
+              <SwipeToDelete key={h.url + h.ts} onDelete={forget}>
+                <ListRow
+                  title={h.title}
+                  subtitle={h.url}
+                  divider={i > 0}
+                  left={<SiteIcon url={h.url} title={h.title} uri={iconFor(h.url)} size={24} />}
+                  onPress={() => onNavigate(h.url)}
+                  accessibilityActions={[{ name: 'delete', label: 'Remove from recent' }]}
+                  onAccessibilityAction={(e) => { if (e.nativeEvent.actionName === 'delete') forget() }}
+                />
+              </SwipeToDelete>
+            )
+          })
         )}
       </ListSection>
     </ScrollView>
