@@ -24,6 +24,7 @@ import {
   resolveActiveDrive,
 } from '../../ai/active-tab.mjs';
 import aiAPI, { routeChat, createChatStream } from './ai';
+import { getActiveRuntime } from '../../ai/active-runtime.mjs';
 import * as chatStore from '../../ai/chat-store';
 import * as vaultApps from './vault-apps';
 import * as jobChat from '../../ai/job-chat';
@@ -336,8 +337,15 @@ export default {
     return aiAPI.listModels();
   },
 
+  // nomad.ai.modelInfo, plus `images`: whether the model can see pictures the user attaches
+  // (true, false, or null when this computer can't tell; the sidebar's Vision switch decides then).
+  // '' is the default model.
   async modelInfo(model) {
-    return aiAPI.modelInfo(model);
+    const info = await aiAPI.modelInfo(model);
+    const { runtime, model: fallback } = await getActiveRuntime();
+    if (runtime?.kind === 'claude' || runtime?.kind === 'cursor') return { ...info, images: true };
+    const probe = model ? info : fallback ? await aiAPI.modelInfo(fallback) : null;
+    return { ...info, images: probe?.probed ? probe.vision === true : null };
   },
 
   async listTools(opts: any = {}) {

@@ -64,6 +64,7 @@ import {
 import { readJobSource } from './job-source';
 import { completionStreamError } from '../../ai/stream-error.mjs';
 import { normalizeChatMessages } from '../../ai/chat-messages.mjs';
+import { hasImageParts, withoutImages } from '../../../lib/ai-images';
 import {
   assertCallAllowed,
   buildCatalog,
@@ -224,21 +225,7 @@ export default {
   async modelInfo(model) {
     if (!model) return { reasoning: true, vision: false, probed: false };
     const { runtime } = await getActiveRuntime();
-    if (!runtime || runtime.kind !== 'openai')
-      return { reasoning: true, vision: false, probed: false };
-    const token = runtime.accessToken;
-    const root = runtime.baseUrl.replace(/\/v1\/?$/, '').replace(/\/$/, '');
-    try {
-      const data: any = await postJson(root + '/api/show', { model }, token);
-      const caps = Array.isArray(data.capabilities) ? data.capabilities : [];
-      return {
-        reasoning: caps.includes('thinking'),
-        vision: caps.includes('vision'),
-        probed: true,
-      };
-    } catch {
-      return { reasoning: true, vision: false, probed: false };
-    }
+    return probeModel(runtime, model);
   },
 
   // What a turn can reach. `builtin` is the two tools the model is offered (search, execute).
@@ -311,6 +298,40 @@ export default {
 // `runTurn(emitter, signal)` does the actual work (routeChat, typically) — used by both this
 // module's own chat() and the shell AI sidebar's (ai-shell.ts), which layers its own host-app
 // hooks around the same emitter before calling routeChat.
+// What Ollama's `/api/show` says about `model` on an OpenAI-compatible runtime (see modelInfo).
+async function probeModel(runtime, model) {
+  if (!model || !runtime || runtime.kind !== 'openai')
+    return { reasoning: true, vision: false, probed: false };
+  const token = runtime.accessToken;
+  const root = runtime.baseUrl.replace(/\/v1\/?$/, '').replace(/\/$/, '');
+  try {
+    const data: any = await postJson(root + '/api/show', { model }, token);
+    const caps = Array.isArray(data.capabilities) ? data.capabilities : [];
+    return {
+      reasoning: caps.includes('thinking'),
+      vision: caps.includes('vision'),
+      probed: true,
+    };
+  } catch {
+    return { reasoning: true, vision: false, probed: false };
+  }
+}
+
+// Whether the model answering the user's own AI can see the pictures they attach. Claude and
+// Cursor read them (agent-cli.mjs). Otherwise: the turn said so (the sidebar's Vision switch), the
+// user switched Vision on for the model in the AI Sidebar (the phone's turns ask this computer's
+// model), or Ollama says it has vision. `isDefault`: the turn uses the default model, whose switch
+// the sidebar keeps under ''.
+export async function modelSeesImages(runtime, model, { allowVision = false, isDefault = false } = {}) {
+  if (!runtime) return false;
+  if (runtime.kind === 'claude' || runtime.kind === 'cursor') return true;
+  if (allowVision === true) return true;
+  const prefs: any = await settingsDb.get('ai_sidebar_prefs').catch(() => null);
+  const vision = prefs?.vision || {};
+  if (vision[model] === true || (isDefault && vision[''] === true)) return true;
+  return (await probeModel(runtime, model)).vision === true;
+}
+
 export function createChatStream(runTurn) {
   const emitter = new EventEmitter();
   emitter.on('error', () => {}); // prevent unhandled-error throw
@@ -951,7 +972,7 @@ function turnOrigin(opts: any, personal: boolean) {
 }
 
 async function runChat(messages, sender, emitter, opts: any = {}) {
-  const chatMessages = normalizeChatMessages(messages);
+  let chatMessages = normalizeChatMessages(messages);
   // The turn's stage decides what it may do (ADR-0021). The user's own assistant (the AI Sidebar,
   // the phone's AI panel) has no Drive of its own: each tool call looks up the user's current tab
   // instead. A page's turn keeps its own Drive.
@@ -1005,6 +1026,16 @@ async function runChat(messages, sender, emitter, opts: any = {}) {
     throw new Error(
       'No AI model configured. Set a default model on the AI page (nomad://ai/setup), or pick one in the AI sidebar.'
     );
+  }
+  // Pictures the user attached (the AI Sidebar, the phone's AI panel) go to a model that can see
+  // them. For one that can't, each becomes a line that says so: the model tells the user, rather
+  // than the server refusing the turn. A page's own nomad.ai.chat() sends what it sends.
+  if (
+    (opts.stage === 'sidebar' || opts.stage === 'phone') &&
+    hasImageParts(chatMessages) &&
+    !(await modelSeesImages(runtime, model, { allowVision: opts.allowVision, isDefault: !opts.model }))
+  ) {
+    chatMessages = withoutImages(chatMessages);
   }
 
   // The model is offered search and execute. Write, vision, and renderer gates are applied
