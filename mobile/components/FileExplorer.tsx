@@ -26,6 +26,7 @@ import type { DirEntry } from '../lib/types'
 import type { Backend } from '../lib/useBackend'
 import { pickMedia, pickFiles, type PickedFile } from '../lib/assetFiles'
 import { freeName } from '../lib/fileNames'
+import { useRefreshControl } from './PullRefresh'
 
 // The drive an explorer session targets. Always one you own (it carries `ns`),
 // so every op below opens it writable in the backend.
@@ -119,9 +120,10 @@ export default function FileExplorer ({ visible, drive, backend, onClose, onHist
   const ns = drive?.ns
 
   const load = useCallback(
-    async (path: string) => {
+    // quiet: a pull to refresh, which keeps the list up while it reads.
+    async (path: string, quiet = false) => {
       if (!drive) return
-      setLoading(true)
+      if (!quiet) setLoading(true)
       setError(null)
       const res = await backend.fsList(drive.type, drive.key, drive.ns, path)
       if (!res.ok) {
@@ -153,6 +155,7 @@ export default function FileExplorer ({ visible, drive, backend, onClose, onHist
   }, [visible, driveKey, cwd, load])
 
   const refresh = useCallback(() => load(cwd), [load, cwd])
+  const refreshControl = useRefreshControl(() => load(cwd, true))
 
   // Go to a folder (a row, "..", a breadcrumb); back returns to the one you were in.
   const goTo = useCallback((path: string) => {
@@ -450,6 +453,7 @@ export default function FileExplorer ({ visible, drive, backend, onClose, onHist
               <FlatList
                 data={entries}
                 keyExtractor={(e) => e.path}
+                refreshControl={refreshControl}
                 ListHeaderComponent={
                   cwd !== '/' ? (
                     <Pressable style={s.entry} onPress={() => goTo(parentOf(cwd))} android_ripple={{ color: t.ripple }} accessibilityLabel='Up one folder'>

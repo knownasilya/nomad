@@ -1337,6 +1337,13 @@ A web tab never hands a web page to another browser.
   listener that asks `RNCWebViewHooks.onLongClick`; `nomad-webview-windows` reads `hitTestResult` /
   `requestFocusNodeHref` and sends `onLinkMenu`. A drive page's loopback links show as hyper://
   (`menuLink`). Open in new tab adds a deferred tab next to this one.
+- **Pull down to reload.** A web or drive page reloads when pulled down at its top and let go past
+  the line. react-native-webview has no Android pull to refresh, so `PULL_REFRESH_JS`
+  (`mobile/lib/pullToRefresh.ts`, passive touch listeners) posts `pull` messages only when the page
+  wouldn't take the gesture (at its top, no box under the finger scrolled down, no
+  `overscroll-behavior`, `touch-action` or `preventDefault` of its own, not in a text field), and
+  `components/PullIndicator.tsx` draws the circle over the content area. List screens use
+  `useRefreshControl` (`components/PullRefresh.tsx`). Tests `tests/unit/mobile-pull-to-refresh.test.js`.
 - **Menu:** Share…, Find in page (`mobile/lib/findInPage.ts`, a script *string* because Hermes keeps no
   function source; matches drawn with the CSS Custom Highlight API), Desktop site (`desktopUserAgent`).
   A swipe along the address bar switches to the tab beside this one; the tab grid offers Undo after a

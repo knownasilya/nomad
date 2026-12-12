@@ -21,6 +21,7 @@ import LinkPhone from './LinkPhone'
 import Markdown from './Markdown'
 import ScreenHeader, { type HeaderAction } from './ScreenHeader'
 import AiOrigins from './AiOrigins'
+import { useRefreshControl } from './PullRefresh'
 
 interface Props {
   visible: boolean
@@ -171,6 +172,7 @@ export default function Assets ({ visible, onClose, openAssetId, openFolder, ope
   }, [call])
 
   useEffect(() => { if (visible) refresh() }, [visible, refresh])
+  const refreshControl = useRefreshControl(refresh)
   useEffect(() => { if (visible) return onVaultChange(refresh) }, [visible, onVaultChange, refresh])
   // A Space switch starts over.
   useEffect(() => { setThumbs({}); asked.current.clear(); setBig({}); askedBig.current.clear(); setOpen(null); setFilter('all'); setFolder(''); setTag(''); setSelected([]) }, [space])
@@ -480,6 +482,7 @@ export default function Assets ({ visible, onClose, openAssetId, openFolder, ope
           >
           <FlatList
             data={rows}
+            refreshControl={refreshControl}
             keyExtractor={(r) => r.key}
             contentContainerStyle={s.page}
             onViewableItemsChanged={onViewable}

@@ -13,6 +13,7 @@ import Canvas, { type CanvasHandle, type CanvasSnapshot } from './Canvas'
 import SearchField, { Marked } from './SearchField'
 import KeyboardInset from './KeyboardInset'
 import { queryWords, matchesWords } from '../lib/search'
+import { useRefreshControl } from './PullRefresh'
 
 const VIEW_KEY = 'nomad-reader-view' // 'list' or 'canvas', the last one used
 const PAGE = 25 // rows the list shows at first, and adds on each Load more
@@ -144,6 +145,8 @@ export default function Reader ({ visible, onClose, apps, onVaultChange, space, 
   }, [call, loadFeeds, space])
 
   useEffect(() => { if (visible) refresh() }, [visible, refresh])
+  // Pull down on the list to fetch every feed again.
+  const refreshControl = useRefreshControl(refresh)
 
   // Another Device subscribed, unsubscribed or read something (our own writes land here too). Only a
   // change to the subscriptions reloads the Feeds; new read marks just update the list.
@@ -453,7 +456,7 @@ export default function Reader ({ visible, onClose, apps, onVaultChange, space, 
                 ) : null}
               </View>
             ) : (
-            <ScrollView contentContainerStyle={[s.page, keyboard > insets.bottom && { paddingBottom: 16 + keyboard - insets.bottom }]} keyboardShouldPersistTaps='handled'>
+            <ScrollView contentContainerStyle={[s.page, keyboard > insets.bottom && { paddingBottom: 16 + keyboard - insets.bottom }]} keyboardShouldPersistTaps='handled' refreshControl={refreshControl}>
               {!state.writable && (
                 <Text style={s.hint}>This phone can’t save changes to your Vault yet. Keep your other device online until it syncs.</Text>
               )}

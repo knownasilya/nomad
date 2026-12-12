@@ -85,6 +85,9 @@ import { backendCall, createPageLoads, eventScript, parseConn, presentEvents, ta
 import { backendObjectCall, callId, changeScript, resultScript, tabsForDrive } from '../lib/objectsBridge'
 import { showLabel } from '../lib/tooltip'
 import { routeLink, FEED_JS } from '../lib/webLinks'
+import { PULL_REFRESH_JS, parsePullMessage } from '../lib/pullToRefresh'
+import PullIndicator, { type PullIndicatorHandle } from '../components/PullIndicator'
+import { useRefreshControl } from '../components/PullRefresh'
 import { isWidgetLink, parseWidgetLink, type WidgetLink } from '../lib/widgetLinks'
 import { useSearchWidget } from '../lib/useSearchWidget'
 import { useDriveTitles } from '../lib/useDriveTitles'
@@ -965,6 +968,11 @@ export default function Browser () {
   const backendRef = useRef(backend)
   backendRef.current = backend
 
+  // Pull down at the top of a page to reload it (lib/pullToRefresh.ts): the page says how far the
+  // finger pulled, the circle over the content area follows, and letting go past the line reloads.
+  const pullRef = useRef<PullIndicatorHandle>(null)
+  useEffect(() => { pullRef.current?.reset() }, [activeId])
+
   // Messages posted by a tab's page WebView (the one on screen or one kept loaded behind it): in-page
   // link navigation, captured console output, in-page nomad.* calls (the NOMAD_SHIM bridge), and
   // view-source. Each goes to the tab it came from.
@@ -972,7 +980,13 @@ export default function Browser () {
     (tabId: string, data: string) => {
       let msg: any
       try { msg = JSON.parse(data) } catch { return }
-      if (msg.type === 'navigate' && typeof msg.url === 'string') navigate(tabId, msg.url)
+      // A pull down at the page's top (PULL_REFRESH_JS), from the page on screen and not while it
+      // fills the screen.
+      if (msg.type === 'pull') {
+        const pull = parsePullMessage(msg)
+        if (pull && tabId === activeIdRef.current && !fullscreenTabs.current.has(tabId)) pullRef.current?.pull(pull.y, pull.end)
+      }
+      else if (msg.type === 'navigate' && typeof msg.url === 'string') navigate(tabId, msg.url)
       // A web tab showing an RSS or Atom feed as XML (FEED_JS).
       else if (msg.type === 'feed' && typeof msg.url === 'string' && /^https?:\/\//.test(msg.url)) {
         const tab = tabsRef.current.find((tb) => tb.id === tabId)
@@ -2023,6 +2037,7 @@ export default function Browser () {
                 registerWebView={(ref) => registerWebView(tb.id, ref)}
                 onLoadFailed={() => patch(tb.id, { failed: true, loading: false })}
                 onRetry={() => webviews.current[tb.id]?.reload()}
+                onReload={reload}
                 // Android ended the page's renderer (memory, most often while the tab was behind):
                 // the tab loads its page again, now if it's on screen, or when it's next shown.
                 onRendererGone={() => patch(tb.id, { deferred: true, loading: false })}
@@ -2030,6 +2045,8 @@ export default function Browser () {
             </View>
           )
         })}
+        {/* After the panes, so it draws over the page's WebView. */}
+        {active.kind !== 'home' && <PullIndicator ref={pullRef} loading={active.loading} onRefresh={reload} />}
       </View>
 
       <UpdateBanner />
@@ -2420,7 +2437,8 @@ function TabPane ({
   onHyperNav,
   onRendererGone,
   onLoadFailed,
-  onRetry
+  onRetry,
+  onReload
 }: {
   tab: Tab
   home: HomeData
@@ -2436,6 +2454,8 @@ function TabPane ({
   // The page didn't load: the tab shows PageError until the next load starts.
   onLoadFailed: () => void
   onRetry: () => void
+  // Load the tab again (a pull down on a drive's folder listing).
+  onReload: () => void
 }) {
   if (tab.kind === 'home') {
     return (
@@ -2451,7 +2471,7 @@ function TabPane ({
   if (tab.deferred) return <View style={{ flex: 1, backgroundColor: PAGE_CANVAS }} />
   if (tab.kind === 'hyper') {
     const render = tab.render ?? { type: 'loading', status: 'Connecting…', peers: 0 }
-    return <HyperView render={render} onNavigate={onNavigate} onMessage={onMessage} registerWebView={registerWebView} onHyperNav={onHyperNav} />
+    return <HyperView render={render} onNavigate={onNavigate} onMessage={onMessage} registerWebView={registerWebView} onHyperNav={onHyperNav} onReload={onReload} />
   }
   return (
     <WebView
@@ -2467,7 +2487,7 @@ function TabPane ({
       userAgent={tab.desktop ? DESKTOP_UA : BROWSER_UA}
       onMessage={(e) => onMessage(e.nativeEvent.data)}
       injectedJavaScriptBeforeContentLoaded={CONSOLE_SHIM + WEB_NOMAD_SHIM}
-      injectedJavaScript={FEED_JS + FAVICON_JS + THEME_COLOR_JS + PAGE_BG_JS + FULLSCREEN_JS}
+      injectedJavaScript={FEED_JS + FAVICON_JS + THEME_COLOR_JS + PAGE_BG_JS + FULLSCREEN_JS + PULL_REFRESH_JS}
       // A page's fullscreen (a video's button, element.requestFullscreen()) fills the screen.
       allowsFullscreenVideo
       onRenderProcessGone={onRendererGone}
@@ -2504,8 +2524,11 @@ function Home ({
   const today = new Date().toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' })
   // Pins can change on another device, so pick up the latest whenever home opens.
   useEffect(() => { onRefresh() }, [onRefresh])
+  // Pull down to pick them up now, with the dashboard.
+  const dashReload = useRef<(() => Promise<void>) | null>(null)
+  const refreshControl = useRefreshControl(async () => { onRefresh(); await dashReload.current?.() })
   return (
-    <ScrollView style={s.home} contentContainerStyle={s.homeContent}>
+    <ScrollView style={s.home} contentContainerStyle={s.homeContent} refreshControl={refreshControl}>
       <View style={s.brandRow}>
         <Image source={require('../assets/images/nomad-logo.png')} style={s.brandMark} />
         <View style={{ flex: 1 }}>
@@ -2529,7 +2552,7 @@ function Home ({
         onRemove={onRemovePin}
       />
 
-      <HomeDashboard {...dashboard} onGreeting={setGreeting} />
+      <HomeDashboard {...dashboard} onGreeting={setGreeting} reloadRef={dashReload} />
 
       <ListSection title='Recent' style={s.section} action={history.length ? { label: 'Clear', onPress: onClearHistory } : undefined}>
         {history.length === 0 ? (
