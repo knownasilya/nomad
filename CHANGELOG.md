@@ -2,6 +2,22 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+## [1.68.0](https://github.com/knownasilya/nomad/compare/v1.67.0...v1.68.0) (2026-12-12)
+
+
+### Features
+
+* **ai-sidebar:** draw tables, task lists and the rest of GitHub-flavored Markdown ([e82ab9b](https://github.com/knownasilya/nomad/commit/e82ab9b504c5ef9fe57b0337f35c2a8564f2ef2d))
+* **editor:** name the drive in the editor's tab title ([8b32949](https://github.com/knownasilya/nomad/commit/8b32949c51d4791e40a29ba1259e80f0879400d9))
+* family-only drives that sync only to your devices and your Space (ADR-0054) ([f875ecf](https://github.com/knownasilya/nomad/commit/f875ecfd3eaf5e5c24c59eac2939fd126e35ba23))
+* **mobile:** a two-part Spaces card, with the places in the Space you're in ([37e7a47](https://github.com/knownasilya/nomad/commit/37e7a47412f42e6f56c653198820e9ba6dbb0524))
+* **mobile:** swipe a recent site away to forget it ([47692a7](https://github.com/knownasilya/nomad/commit/47692a768d761e50a11eb63e96cbe7fcc63a80aa))
+
+
+### Bug Fixes
+
+* **mobile:** nomad.fs reads in drive pages answer as desktop's ([e5dfd55](https://github.com/knownasilya/nomad/commit/e5dfd55e28de4ff6dd7e24565c9a336c291f7a7b))
+
 ## [1.67.0](https://github.com/knownasilya/nomad/compare/v1.66.0...v1.67.0) (2026-12-11)
 
 
