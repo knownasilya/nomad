@@ -246,7 +246,8 @@ export default class DriveManager {
   // key so it reopens to the same core key (blob pointers stay resolvable across restarts).
   _blobsForBase (base) {
     if (!base._nomadBlobs) {
-      base._nomadBlobs = new Hyperblobs(this.store.namespace(b4a.toString(base.local.key, 'hex')).get({ name: BLOBS_CORE_NAME }))
+      const store = familyGate ? familyGate.trackStore(b4a.toString(base.key, 'hex'), this.store) : this.store
+      base._nomadBlobs = new Hyperblobs(store.namespace(b4a.toString(base.local.key, 'hex')).get({ name: BLOBS_CORE_NAME }))
     }
     return base._nomadBlobs
   }
@@ -1040,11 +1041,20 @@ async function listFromKeys (keys, folder) {
 // next open starts a fresh one.
 // The last error is kept per drive key, so the Devices screen's Sync details can show it.
 export function openAutobaseDrive (store, key) {
-  const base = new Autobase(store, key, {
+  // Family-only drives (ADR-0054): every core the base opens is recorded as this drive's, and the
+  // blobs cores its ops name too, so the gate can keep them from strangers.
+  let base = null
+  const keyOf = () => (base && base.key ? b4a.toString(base.key, 'hex') : key ? b4a.toString(key, 'hex') : null)
+  if (familyGate) store = familyGate.trackStore(keyOf, store)
+  base = new Autobase(store, key, {
     ...AUTOBASE_OPTS,
     open: _fsOpen,
-    apply: _fsApply
+    apply: (nodes, view, host) => {
+      if (familyGate) noteBlobs(keyOf(), nodes)
+      return _fsApply(nodes, view, host)
+    }
   })
+  if (familyGate && !key) base.ready().then(() => store.flushFamilyCores?.(), () => {})
   base.on('error', (err) => {
     const keyHex = base.key ? b4a.toString(base.key, 'hex') : key ? b4a.toString(key, 'hex') : null
     const message = (err && (err.message || String(err))) || 'Unknown error'
@@ -1052,6 +1062,23 @@ export function openAutobaseDrive (store, key) {
     console.error('[autobase] closed after an error', keyHex ? keyHex.slice(0, 8) : 'new', (err && (err.stack || err.message)) || err)
   })
   return base
+}
+
+// The family gate (lib/family.mjs), set once by the backend or the Peer before any drive opens.
+let familyGate = null
+export function useFamilyGate (gate) {
+  familyGate = gate
+}
+
+function noteBlobs (driveKey, nodes) {
+  if (!driveKey || !nodes) return
+  for (const n of nodes) {
+    const core = n && n.value && n.value.blob && n.value.blob.core
+    if (typeof core !== 'string' || !/^[0-9a-f]{64}$/.test(core)) continue
+    try {
+      familyGate.addCore(driveKey, b4a.toString(crypto.discoveryKey(b4a.from(core, 'hex')), 'hex'))
+    } catch {}
+  }
 }
 
 // keyHex -> { message, at } for the last Autobase error this session (see openAutobaseDrive).

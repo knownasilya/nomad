@@ -15,7 +15,7 @@ import FindBar from '../components/FindBar'
 import HyperView from '../components/HyperView'
 import PageError from '../components/PageError'
 import RecentsSheet from '../components/RecentsSheet'
-import Library, { type DrivePeer } from '../components/Library'
+import Library, { type DrivePeer, type FamilyState } from '../components/Library'
 import Reader from '../components/Reader'
 import Notes from '../components/Notes'
 import Calendar from '../components/Calendar'
@@ -1135,6 +1135,29 @@ export default function Browser () {
     return res.value.map((p) => ({ ...p, space: sp.name }))
   }, [backend.apps, spacesApi.activeSpace, registryDrives])
 
+  // Family only (ADR-0054, backend lib/family.mjs). Like a Peer, the switch needs the drive in a
+  // Space's Drive Registry: that Space's family is who may sync it.
+  const familySpace = useCallback((drive: SavedDrive) => {
+    const key = hyperKeyOf(drive.url)
+    const sp = spacesApi.activeSpace
+    const inRegistry = !!key && registryDrives.some((d) => d.key === key)
+    return { key, space: inRegistry && sp.rootDriveKey ? { rootDriveKey: sp.rootDriveKey, name: sp.name } : null }
+  }, [spacesApi.activeSpace, registryDrives])
+
+  const familyDrive = useCallback(async (drive: SavedDrive): Promise<FamilyState | null> => {
+    const { key, space } = familySpace(drive)
+    if (!key) return null
+    const res = await backend.apps<FamilyState>('family', 'status', { driveKey: key, space, autobase: drive.type === 'autobase' })
+    return res.ok && res.value ? res.value : null
+  }, [backend.apps, familySpace])
+
+  const setFamilyDrive = useCallback(async (drive: SavedDrive, on: boolean): Promise<FamilyState> => {
+    const { key, space } = familySpace(drive)
+    const res = await backend.apps<FamilyState>('family', 'set', { driveKey: key, space, on, autobase: drive.type === 'autobase' })
+    if (!res.ok || !res.value) throw new Error(res.message || 'Couldn’t change that')
+    return res.value
+  }, [backend.apps, familySpace])
+
   const setPeerDrive = useCallback(async (peerKey: string, drive: SavedDrive, on: boolean) => {
     const res = await backend.apps('peers', 'setDrive', { key: peerKey, driveKey: hyperKeyOf(drive.url), on })
     if (!res.ok) throw new Error(res.message || 'Couldn’t change the Peer')
@@ -2134,6 +2157,8 @@ export default function Browser () {
         onClearHistory={persist.clearHistory}
         drivePeers={drivePeers}
         setPeerDrive={setPeerDrive}
+        familyDrive={familyDrive}
+        setFamilyDrive={setFamilyDrive}
         onDriveHistory={(d) => openVersions(d)}
         searchDrives={searchDrives}
       />

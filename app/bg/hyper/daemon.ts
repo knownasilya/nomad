@@ -6,6 +6,7 @@ import b4a from 'b4a';
 import EventEmitter from 'events';
 import * as logLib from '../logger';
 import { openHyperdrive } from './open-hyperdrive';
+import * as familyGate from './family-gate';
 
 const baseLogger = logLib.get();
 const logger = baseLogger.child({ category: 'hyper', subcategory: 'daemon' });
@@ -89,6 +90,9 @@ export async function setup() {
 
   store = new Corestore(storagePath);
   await store.ready();
+  // Before any core opens or any connection comes: Family-only drives (ADR-0054) replicate only to
+  // connections that prove they're family.
+  familyGate.install(store, app.getPath('userData'));
 
   swarm = new Hyperswarm();
   swarm.on('connection', (conn) => {

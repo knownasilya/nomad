@@ -24,6 +24,7 @@ import * as vault from './vault';
 import * as pairing from './device-pairing';
 import * as settingsDb from '../dbs/settings';
 import * as sl from '../../../shared/space-library.mjs';
+import * as fam from '../../../shared/family-drives.mjs';
 import * as cal from '../../../shared/calendar.mjs';
 import * as hc from '../../../shared/household-contacts.mjs';
 import * as inv from '../../../shared/invites.mjs';
@@ -131,6 +132,7 @@ const LIB_PREFIX = {
   contacts: hc.LIB_CONTACTS,
   home: hl.LIB_HOME,
   homeCards: hl.LIB_CARDS,
+  family: fam.LIB_FAMILY_PREFIX,
 };
 const VAULT_PREFIX = {
   notes: apps.notesPrefix,
@@ -142,6 +144,8 @@ const VAULT_PREFIX = {
   contacts: (space) => hc.contactsPrefix(space),
   home: (space) => hl.homePrefix(space),
   homeCards: (space) => hl.cardsPrefix(space),
+  // Family-only drives (ADR-0054): one prefix for every unshared Space; each record names its Space.
+  family: (_space) => fam.VAULT_FAMILY_PREFIX,
 };
 
 export async function records(space, kind) {
@@ -235,6 +239,10 @@ export async function share({ space, root, meta, name }) {
     memberId: owner.memberId,
   });
 
+  // Its Family-only drives (ADR-0054 §2): the members' Devices must see them to gate them too.
+  const family = fam.recordsToMove(await vault.listAppRecords(fam.VAULT_FAMILY_PREFIX), space);
+  for (const rec of family) await autobases.putInline(lib, fam.libFamilyPath(rec.drive), JSON.stringify(rec));
+
   // The moved records leave the Root Drive and the Vault.
   await autobases.putInline(root, sl.LIB_DRIVES, JSON.stringify({ drives: [] }));
   for (const b of items.bookmarks) await autobases.deletePath(root, sl.LIB_BOOKMARKS + b.name);
@@ -250,6 +258,7 @@ export async function share({ space, root, meta, name }) {
   ]) {
     for (const r of await vault.listAppRecordPaths(prefix)) await vault.delAppRecord(r);
   }
+  for (const rec of family) await vault.delAppRecord(fam.vaultFamilyPath(rec.drive));
   for (const p of assetsMoved) await sess.base.append({ op: 'del', path: p });
   if (assetsMoved.length) await sess.base.update();
   _watched.add(lib.keyStr);

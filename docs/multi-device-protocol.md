@@ -157,6 +157,36 @@ role rules are in `shared/space-library.mjs`; desktop reads and writes it in
   Space Library, as JSON `{ type: 'access-request', grant }`; a Device that writes the Space Library keeps it as
   a `request` record.
 
+### 1.6 Family-only drives (ADR-0054)
+
+A drive marked **Family only** sends its cores only over connections that proved they are one of
+the user's Devices (or Peers) or a current member's Device in the drive's shared Space. The mark is
+an inline JSON record, kept where the Space's other records are:
+
+| Path | Payload |
+|------|--------------|
+| `/.vault/family-drives/<driveKey>.json` (Vault, unshared Space) | `{ type: 'nomad/family-drive', drive, space, by, at }` |
+| `/.space/family-drives/<driveKey>.json` (Space Library) | the same |
+
+Sharing a Space moves its Vault records into the Space Library. Rules: `shared/family-drives.mjs`.
+
+**The proof** is the Protomux channel `nomad/family` (`shared/family-link.mjs`), opened on every
+swarm connection. Frames are JSON objects with `t` naming the frame:
+
+- `HELLO { nonce, tags }` both ways. A tag is `BLAKE2b-256('nomad/family' ‖ scopeKey ‖
+  handshakeHash)` for each scope the Device is in: its Vault key, and each shared Space's Library key.
+- `PROOF { tag, key, publicKey, sig }` only for a tag both sides sent. `key` is the Device's local
+  writer core in that scope, `publicKey` its signer (the core's default manifest gives `key`, or the
+  legacy `key === publicKey`), `sig` signs `proofMessage(nonce, handshakeHash, tag)`.
+- The Vault scope passes when `key` is in `/.vault/devices/` or `/.vault/peers/`; a Space scope when
+  `key` is on the `writers` of a member the Library lists now. Proven connections are checked again
+  when the Vault or a Library changes.
+
+**The gate** (`shared/family-gate.mjs`) wraps `replicator.attachTo` on every core of the root
+Corestore: a Family-only drive's core attaches only to a muxer proven for one of the drive's scopes
+and is held on any other. The cores of each such drive are remembered (`family-cores.json`) so a
+stranger's ask by discovery key is held before the drive opens.
+
 ## 2. Pairing (blind-pairing)
 
 Uses Holepunch [`blind-pairing`](https://github.com/holepunchto/blind-pairing-core) over the existing

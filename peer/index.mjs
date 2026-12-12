@@ -14,7 +14,10 @@ import fs from 'fs'
 import os from 'os'
 import path from 'path'
 import { Corestore, Hyperswarm, Protomux, c, b4a } from './deps.mjs'
-import DriveManager from '../mobile/backend/lib/drive-manager.mjs'
+import DriveManager, { useFamilyGate } from '../mobile/backend/lib/drive-manager.mjs'
+import { createFamilyGateFor, createPhoneFamily } from '../mobile/backend/lib/family.mjs'
+import * as spaceLib from '../mobile/backend/lib/space-library.mjs'
+import { DRIVE_AUTOBASE } from '../mobile/rpc-commands.mjs'
 import { pairDevice, openVault } from '../mobile/backend/lib/vault.mjs'
 import { createDevicePresence } from '../shared/device-presence.mjs'
 import { describePeer, bytesText, PEER_PLATFORM } from '../shared/peers.mjs'
@@ -109,6 +112,9 @@ async function run () {
   const vaultKey = readVaultKey()
   if (!vaultKey) fail('This Peer has not joined a Vault yet. Run "nomad-peer join <invite-code>" first.')
   const store = new Corestore(storeDir)
+  // Family-only drives (ADR-0054): gated before anything opens or connects, like the phone's.
+  const familyGate = createFamilyGateFor({ store, fs, join: path.join, dir: storeDir })
+  useFamilyGate(familyGate)
   const manager = new DriveManager(store)
   const base = await openVault(store, manager.swarm, vaultKey)
   const peerKey = b4a.toString(base.local.key, 'hex')
@@ -163,6 +169,21 @@ async function run () {
   })
 
   presence.install()
+  // The nomad/family link: this Peer proves itself to the user's Devices (its key is on its Vault
+  // record), and sends a Family-only drive only to the family.
+  const family = createPhoneFamily({
+    gate: familyGate,
+    swarm: manager.swarm,
+    getVault: () => base,
+    libraryOf: (space) => spaceLib.libraryFor({ vault: base, manager }, space),
+    driveOf: (key) => manager.drives.get(manager.cacheKey(DRIVE_AUTOBASE, key))?.drive || null
+  })
+  family.install()
+  let familyTimer = null
+  base.on('update', () => {
+    clearTimeout(familyTimer)
+    familyTimer = setTimeout(() => family.changed(), 1000)
+  })
   say(`nomad-peer ${VERSION}: key ${peerKey.slice(0, 8)}…, Vault ${vaultKey.slice(0, 8)}…, data in ${dir}`)
   await peer.start()
   if (!peer.seen) say('Waiting for this Peer\'s record to arrive from your Devices…')

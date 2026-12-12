@@ -2,6 +2,7 @@ import { parseDriveUrl } from '../../../lib/urls';
 import b4a from 'b4a';
 import { promises as nodefs } from 'fs';
 import * as autobases from '../../hyper/autobases';
+import * as familyGate from '../../hyper/family-gate';
 import * as discovery from '../../hyper/discovery';
 import * as driveTemplates from '../../hyper/drive-templates';
 import { inviteUrl, parseInviteUrl } from '../../../../shared/drive-invites.mjs';
@@ -382,6 +383,9 @@ const autobaseAPI = {
       // Discovery vocabulary (ADR-0016): normalize before persisting — slugify topics, cap at 5,
       // dedupe/cap keywords at 12, coerce indexable to boolean. Only present keys are touched.
       Object.assign(updates, sanitizeListingFields(settings));
+      // A Family-only drive is never Listed (ADR-0054 §2).
+      if ((updates as any).indexable && familyGate.gate.isFamily(sess.keyStr))
+        throw new Error('This drive is family only, so it can’t be listed');
       const updated = Object.assign({}, existing, updates);
       // index.json is a small control record — inline (readable without a blob core).
       await autobases.putInline(sess, '/index.json', JSON.stringify(updated, null, 2));

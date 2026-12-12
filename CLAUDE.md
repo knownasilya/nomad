@@ -1178,6 +1178,25 @@ with no approval step (`autobases.js` `_redeemInvite`), and the owner can cancel
 removes people; opening an invite link shows an "Invited to edit" pill in the location bar
 (pane state `driveInvite`). The phone doesn't accept or make invites yet.
 
+## Family-only drives (ADR-0054)
+
+A drive in one of the user's Spaces can be **Family only**: its cores go only to the user's own
+Devices and Peers and, in a shared Space, to current members' Devices. The mark is a record
+(`/.vault/family-drives/<key>.json`, or `/.space/family-drives/` in a Space Library; go through
+`spaceLibrary.records(space, 'family')`), rules in `shared/family-drives.mjs`. The gate
+(`shared/family-gate.mjs`) wraps `replicator.attachTo` on every core of the root Corestore and holds
+a family drive's core on any connection that hasn't proved itself over `nomad/family`
+(`shared/family-link.mjs`, a signed challenge with the Vault or Library writer key, checked against
+`/.vault/devices/`, `/.vault/peers/` and the member records' `writers`). It knows a drive's cores
+because the store each drive opens on is wrapped (`trackStore`) and blob pointers are read in apply
+(`noteBlobs`); **a new place that opens a drive's cores must pass a tracked store**, or those cores
+replicate to anyone. Desktop: `app/bg/hyper/family-gate.ts` (installed in `daemon.ts`) and
+`family.ts` (the link and the records), the switch in site info's Online tab (internal
+`nomad.vault.familyDrive`/`setFamilyDrive`). Phone and Peer: `mobile/backend/lib/family.mjs`
+(`RPC_APPS` `family`), the switch in My Library's drive sheet. A family drive can't be Listed and
+refuses `createInvite`. Tests: `tests/unit/family-gate.test.js` (real Corestores and Autobase drives),
+`family-link.test.js`, `family-drives.test.js`. Encrypting them is ADR-0054 §5, still Proposed.
+
 ## Version history and search in your own drives
 
 **Version history** (`nomad://versions/?drive=<url>&path=<file>`, `app/userland/versions/`): every
