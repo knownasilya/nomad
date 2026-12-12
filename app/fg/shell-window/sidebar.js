@@ -389,7 +389,9 @@ class ShellWindowSidebar extends LitElement {
           @mousedown=${this._onMousedownClose}
           @click=${(e) => this._onClickClose(e, index)}
         >
-          <span class="fas fa-times"></span>
+          <svg viewBox="0 0 10 10" width="10" height="10" aria-hidden="true">
+            <path d="M1.5 1.5l7 7M8.5 1.5l-7 7" />
+          </svg>
         </button>
       </div>
     `;
@@ -1127,9 +1129,22 @@ ShellWindowSidebar.styles = css`
     background: var(--bg-color--tab--hover);
   }
 
+  /* The current tab: a lifted card with a short, straight marker at its left edge (it stays in
+     the straight part of the edge, so it never bends round the corners). */
   .sidebar-tab.current {
     background: var(--bg-color--tab--current);
-    box-shadow: inset 2px 0 0 var(--highlight-color--tab--current, #5b5ef4);
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1);
+  }
+
+  .sidebar-tab.current::before {
+    content: '';
+    position: absolute;
+    left: 0;
+    top: 10px;
+    bottom: 10px;
+    width: 3px;
+    border-radius: 0 2px 2px 0;
+    background: var(--highlight-color--tab--current, #5b5ef4);
   }
 
   /* Draft Mode (ADR-0012): highlight a tab previewing a Drive's unpublished Draft. After .current so
@@ -1238,13 +1253,21 @@ ShellWindowSidebar.styles = css`
     display: flex;
     align-items: center;
     justify-content: center;
-    font-size: 11px;
-    line-height: 1;
+    line-height: 0;
     color: var(--text-color--tab--close);
     cursor: default;
     transition:
       opacity 0.1s,
       background 0.1s;
+  }
+
+  /* a thin x drawn on the button's center (a font glyph sits off center) */
+  .tab-close svg {
+    display: block;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.2;
+    stroke-linecap: round;
   }
 
   .tab-close::after {
