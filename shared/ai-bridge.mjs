@@ -22,7 +22,7 @@
 //   Provider → CHUNK { id, text } | TOOL { id, event } | REASONING { id, text }
 //                                             (an older Client drops REASONING, like any frame it
 //                                             doesn't know; an older Provider never sends it)
-//   Provider → PROMPT { id, permission, request?, similar?, wider? } ↔ Client → PROMPT_RESULT { id, allow }
+//   Provider → PROMPT { id, permission, request?, similar?, wider?, doing? } ↔ Client → PROMPT_RESULT { id, allow }
 //                                             (reverse consent; `request` is the URL, method and
 //                                             body an aiSendData prompt names, egress.mjs
 //                                             requestPreview, or the Linux command an aiLinuxRun
@@ -35,7 +35,8 @@
 //                                             beside it (all Linux commands, where `similar` is the
 //                                             commands like this one): a yes with it is
 //                                             allow: 'wider'. An older Client shows only `similar`.
-//                                             See promptAnswer.)
+//                                             `doing` is the assistant's few words on what it
+//                                             is doing (ADR-0055), shown first. See promptAnswer.)
 //   Provider → DONE { id } | ERROR { id, message }   (terminal for that id)
 //   Client → CANCEL { id }                      (abort an in-flight turn)
 //   Client → STEER { id, steerId, text }        (a message the user sent while the turn runs; the

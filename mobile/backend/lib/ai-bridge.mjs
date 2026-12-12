@@ -167,6 +167,8 @@ export function createAiBridge ({ swarm, getVault }) {
           // An earlier turn of this chat read the user's private data, so requests to sites the
           // user didn't name ask first from the start (ADR-0037).
           privateData: opts.privateData === true,
+          // Auto mode, the AI panel's switch (ADR-0055): never a page's.
+          auto: opts.personal === true && opts.auto === true,
           // The panel's saved chat (in `space`'s Root Drive), so what the AI makes links back to it
           // (ADR-0047).
           chat: typeof opts.chat === 'string' ? opts.chat : null,
@@ -256,7 +258,9 @@ export function createAiBridge ({ swarm, getVault }) {
         // it (shared/ai-bridge.mjs).
         const similar = typeof f.similar === 'string' && f.similar ? f.similar.slice(0, 300) : null
         const wider = similar && typeof f.wider === 'string' && f.wider ? f.wider.slice(0, 300) : null
-        return Promise.resolve(req.onPrompt ? req.onPrompt(f.permission, f.request || null, similar, wider) : false)
+        // `doing`: the assistant's few words on what it is doing (ADR-0055).
+        const doing = typeof f.doing === 'string' && f.doing ? f.doing.slice(0, 200) : null
+        return Promise.resolve(req.onPrompt ? req.onPrompt(f.permission, f.request || null, similar, wider, doing) : false)
           .then((allow) => sendFrame(peer, { t: FRAME.PROMPT_RESULT, id: f.id, allow: promptAnswer(allow, !!similar, !!wider) }))
           .catch(() => sendFrame(peer, { t: FRAME.PROMPT_RESULT, id: f.id, allow: false }))
       }
