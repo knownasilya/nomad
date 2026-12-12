@@ -14,7 +14,7 @@ import AddressBar from '../components/AddressBar'
 import FindBar from '../components/FindBar'
 import HyperView from '../components/HyperView'
 import PageError from '../components/PageError'
-import RecentsSheet from '../components/RecentsSheet'
+import RecentsSheet, { type RecentsSheetHandle } from '../components/RecentsSheet'
 import Library, { type DrivePeer } from '../components/Library'
 import Reader from '../components/Reader'
 import Notes from '../components/Notes'
@@ -394,16 +394,16 @@ export default function Browser () {
   const [logs, setLogs] = useState<LogEntry[]>([])
   const [source, setSource] = useState('')
   // The recent-sites card (components/RecentsSheet.tsx) is where an address is typed: a tap on the
-  // address bar opens it with its field focused. recentsQuery is the tab's address when it opened.
-  const [recentsOpen, setRecentsOpen] = useState(false)
-  const [recentsQuery, setRecentsQuery] = useState('')
+  // address bar opens it with its field focused, starting from the tab's address. The card keeps its
+  // own open state (RecentsSheetHandle): opening it from here would draw this whole screen again,
+  // every tab and kept WebView with it, before the card could show.
+  const recentsRef = useRef<RecentsSheetHandle>(null)
   const openRecents = useCallback(() => {
     const tab = tabsRef.current.find((tb) => tb.id === activeIdRef.current)
-    setRecentsQuery(tab && tab.kind !== 'home' ? tab.url : '')
-    setRecentsOpen(true)
+    recentsRef.current?.open(tab && tab.kind !== 'home' ? tab.url : '')
   }, [])
   // Leave typing an address: the card closes (a tab switch, the tab grid, the widget's other links).
-  const leaveAddress = useCallback(() => setRecentsOpen(false), [])
+  const leaveAddress = useCallback(() => recentsRef.current?.close(), [])
   // Open the card after `ms` (a new tab, ready to type in). Only while the app is in front: a field
   // focused in the background comes back with no keyboard. Going to the background cancels one
   // still waiting.
@@ -819,6 +819,11 @@ export default function Browser () {
     },
     [navTo, persist, names.resolve, openScreen, openInvite]
   )
+  // The recent-sites card's row and Go open in the tab on screen. One function for good (through a
+  // ref), so the card isn't drawn again when navigate changes.
+  const navigateRef = useRef(navigate)
+  navigateRef.current = navigate
+  const openFromRecents = useCallback((input: string) => navigateRef.current(activeIdRef.current, input), [])
 
   // A tab close or switch closes the recent-sites card, and the find bar goes: its matches were in
   // the page that was on screen.
@@ -1391,7 +1396,7 @@ export default function Browser () {
   const openIncoming = useCallback((address: string) => {
     setScreens([])
     setMenuOpen(false)
-    setRecentsOpen(false)
+    recentsRef.current?.close()
     setNameSheetOpen(false)
     setSpacesOpen(false)
     setAiOpen(false)
@@ -1588,7 +1593,7 @@ export default function Browser () {
     setWidgetLink(null)
     setScreens([])
     setMenuOpen(false)
-    setRecentsOpen(false)
+    recentsRef.current?.close()
     setNameSheetOpen(false)
     if (link.action === 'spaces') {
       leaveAddress()
@@ -2065,14 +2070,12 @@ export default function Browser () {
       />
 
       <RecentsSheet
-        visible={recentsOpen}
-        onClose={() => setRecentsOpen(false)}
-        initialQuery={recentsQuery}
+        ref={recentsRef}
         names={names}
         suggest={persist.suggest}
         iconFor={favicons.iconFor}
-        onOpen={(url) => navigate(activeIdRef.current, url)}
-        onGo={(text) => navigate(activeIdRef.current, text)}
+        onOpen={openFromRecents}
+        onGo={openFromRecents}
       />
 
       <NameSheet

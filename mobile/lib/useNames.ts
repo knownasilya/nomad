@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { AppState } from 'react-native'
 import type { Backend, NameRecord, NamesForUrl } from './useBackend'
 
@@ -69,7 +69,9 @@ export function useNames (apps: Backend['apps'], space?: string) {
   const match = useCallback((query: string) =>
     appsRef.current<NameRecord[]>('names', 'match', { query, limit: 5 }), [])
 
-  return { version, changed, resolve, forUrl, set, remove, match }
+  // One object per change of version, so a memoized screen that takes `names` (the recent-sites
+  // card) isn't drawn again by every render of the browser screen.
+  return useMemo(() => ({ version, changed, resolve, forUrl, set, remove, match }), [version, changed, resolve, forUrl, set, remove, match])
 }
 
 export type Names = ReturnType<typeof useNames>
