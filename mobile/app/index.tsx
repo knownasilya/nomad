@@ -315,9 +315,9 @@ export default function Browser () {
     done?.resolve(answer)
     setAiPrompt(aiPromptQueue.current[0]?.prompt ?? null)
   }, [])
-  const confirmAiPermission = useCallback((permission: string, request?: AiPromptRequest | null, similar?: string | null, wider?: string | null): Promise<AiPromptAnswer> => {
+  const confirmAiPermission = useCallback((permission: string, request?: AiPromptRequest | null, similar?: string | null, wider?: string | null, doing?: string | null): Promise<AiPromptAnswer> => {
     const drive = permission.startsWith('modifyDrive:') ? describeDrive(permission) : null
-    const prompt: AiPrompt = { ...aiPromptText(permission, drive, request), similar: similar || null, wider: (similar && wider) || null }
+    const prompt: AiPrompt = { ...aiPromptText(permission, drive, request), similar: similar || null, wider: (similar && wider) || null, doing: doing || null }
     return new Promise((resolve) => {
       aiPromptQueue.current.push({ prompt, resolve })
       if (aiPromptQueue.current.length === 1) setAiPrompt(prompt)

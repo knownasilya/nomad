@@ -72,7 +72,27 @@ export function isVaultTool(name) {
 // Space), permit (permission, sender) -> Promise<boolean>, scratch (the chat's scratch store, where a
 // long Note's or post's whole text is saved; scratch.mjs).
 // `origin` is the chat the turn is in (shared/ai-origin.mjs): a Note it writes keeps it (ADR-0047).
-export async function runVaultTool(name, args, { ctx, space = null, permit, scratch = null, origin = null }) {
+// `checkSend(url)` is the turn's egress check (egress.mjs): following a feed makes this Device, and
+// the user's others, fetch it, so after a private read a host the user didn't name asks first.
+export async function runVaultTool(
+  name,
+  args,
+  {
+    ctx,
+    space = null,
+    permit,
+    scratch = null,
+    origin = null,
+    checkSend = null,
+  }: {
+    ctx: any;
+    space?: string | null;
+    permit: any;
+    scratch?: any;
+    origin?: any;
+    checkSend?: ((url: string) => Promise<void> | void) | null;
+  }
+) {
   const permission = VAULT_TOOL_PERMS[name];
   if (name === 'highlightText') assertCanHighlight(ctx.sender, args);
   const readerSpace = async () => (apps.isSpaceKey(space) ? space : vaultApps.spaceKey(ctx));
@@ -203,6 +223,7 @@ export async function runVaultTool(name, args, { ctx, space = null, permit, scra
     case 'followFeed': {
       const root = apps.feedUrl(args.url);
       if (!root) throw new Error("Pass the feed's hyper:// URL, or an RSS or Atom feed's URL");
+      await checkSend?.(root);
       await vaultApps.followIn(await readerSpace(), root);
       return `Following ${root} in Reader (${READER_LINK})`;
     }

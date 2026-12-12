@@ -328,6 +328,20 @@ per model. The phone's AI panel saves its chats in the same files, in the active
 renames and deletes them in `mobile/components/AiChats.tsx`). The format and the list's rules are
 `shared/ai-chats.mjs`, used by desktop's `chat-store.js` too, so keep a saved chat's shape there.
 
+### Auto mode and what a prompt says (ADR-0055)
+
+The AI Sidebar's and the phone panel's **Auto** chip (`ai_sidebar_prefs.auto`, the phone's
+`hb:ai-auto`) sends `auto` with each turn; `autoModeFor` honors it on the `sidebar` and `phone`
+stages only. `runChat` wraps the turn's permission function with `autoPermit`
+(`app/bg/ai/auto-mode.ts`): a permission in `AUTO_ALLOWS` (the user's own things on their own
+Devices) is answered `'auto'` with no prompt and nothing kept; everything else still asks. A new
+permission asks until it is put there on purpose; one that can carry data off the Devices
+(a host, a secret, a site's code, a standing grant) never goes there. Every prompt the turn raises
+gets `opts.doing`, the model's few words from `execute`'s `doing` (`withDoing`, `whileDoing`),
+drawn first by `app/fg/perm-prompt` and the phone's `AiPromptSheet` (the PROMPT frame's `doing`).
+A Linux line that only reads (`readOnlyLine` in `app/lib/command-prefix.ts`) never asks, in
+`runLinux` and the drive terminal. Tests: `tests/unit/auto-mode.test.js`.
+
 ### Steering a running turn
 
 The AI Sidebar and the phone's AI panel keep their input open while the assistant works. A message

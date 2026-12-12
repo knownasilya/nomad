@@ -69,7 +69,8 @@ export function toolSummary(name, args) {
     case 'search':
       return searchSummary(a);
     case 'execute':
-      return executeSummary(a.code);
+      // The model's own few words for this step, when it gave them (auto-mode.ts cleanDoing).
+      return doingOf(a.doing) || executeSummary(a.code);
     case 'readDriveFile':
       return `Reading ${inDrive(a.path || 'a file', a.drive)}`;
     case 'listDriveFiles':
@@ -174,6 +175,22 @@ export function toolSummary(name, args) {
     default:
       return tool ? `Using ${tool}` : 'Working…';
   }
+}
+
+// What `doing` may be: a few plain words, on one line.
+export const DOING_MAX = 120;
+
+// An execute call's `doing` (the model's few words for the step, ADR-0055), made safe to show: one
+// line, no control or bidi characters, spaces collapsed, cut at DOING_MAX with an ellipsis. ''
+// when there is nothing to show.
+export function doingOf(value) {
+  if (typeof value !== 'string') return '';
+  const line = value
+    .replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2066-\u2069]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (line.length <= DOING_MAX) return line;
+  return line.slice(0, DOING_MAX - 1).replace(/\s+\S*$/, '') + '…';
 }
 
 function searchSummary(a) {

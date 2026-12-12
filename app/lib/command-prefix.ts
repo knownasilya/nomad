@@ -369,3 +369,112 @@ export function prefixList(prefixes: string[], max = 4): string {
   if (shown.length < 2) return shown.join('');
   return `${shown.slice(0, -1).join(', ')} or ${shown[shown.length - 1]}`;
 }
+
+// Programs that only read: they print what is on the disk or in their input, and never write a
+// file, run another program or reach the network, with the options READS_UNLESS leaves them.
+const READS = new Set([
+  'basename',
+  'cat',
+  'cd',
+  'cksum',
+  'cmp',
+  'column',
+  'comm',
+  'cut',
+  'date',
+  'df',
+  'diff',
+  'dirname',
+  'du',
+  'echo',
+  'egrep',
+  'false',
+  'fgrep',
+  'file',
+  'find',
+  'free',
+  'grep',
+  'head',
+  'hexdump',
+  'id',
+  'jq',
+  'ls',
+  'md5sum',
+  'nl',
+  'nproc',
+  'od',
+  'printf',
+  'pwd',
+  'readlink',
+  'realpath',
+  'rg',
+  'sha1sum',
+  'sha256sum',
+  'sha512sum',
+  'sort',
+  'stat',
+  'tail',
+  'tr',
+  'tree',
+  'true',
+  'uname',
+  'uniq',
+  'uptime',
+  'wc',
+  'which',
+  'whoami',
+]);
+
+// Options that make a reading program write, run something, or set something: `sort -o`, `tree
+// -o`, `rg --pre`, `date -s`, `file -C`, `find -fprint`. Matched as a word or its start (--output=x).
+const READS_UNLESS: Record<string, string[]> = {
+  sort: ['-o', '--output', '--compress-program'],
+  tree: ['-o'],
+  rg: ['--pre', '--search-zip', '-z'],
+  date: ['-s', '--set'],
+  file: ['-C', '--compile'],
+  find: ['-exec', '-execdir', '-ok', '-okdir', '-delete', '-fprint', '-fprint0', '-fprintf', '-fls'],
+};
+
+// git subcommands that only read the repository on disk, and their options that would write or run.
+const GIT_READS = new Set(['status', 'log', 'diff', 'show', 'ls-files', 'rev-parse', 'blame', 'shortlog']);
+const GIT_UNLESS = ['--output', '--ext-diff', '--textconv', '-o'];
+
+function hasOption(words: Word[], options: string[]): boolean {
+  return words.some((w) => options.some((o) => w.text === o || (o.startsWith('--') && w.text.startsWith(o + '='))));
+}
+
+/** Whether one command only reads (READS, or a git subcommand in GIT_READS). */
+function commandReads(words: Word[]): boolean {
+  const program = words[0];
+  if (!program.plain || !PROGRAM.test(program.text) || /^[A-Za-z_]\w*=/.test(program.text)) return false;
+  const name = program.text;
+  const rest = words.slice(1);
+  if (name === 'git') {
+    const sub = rest[0];
+    return !!sub && sub.plain && GIT_READS.has(sub.text) && !hasOption(rest, GIT_UNLESS);
+  }
+  if (!READS.has(name)) return false;
+  if (READS_UNLESS[name] && hasOption(rest, READS_UNLESS[name])) return false;
+  // `uniq in out` writes `out`.
+  if (name === 'uniq' && rest.filter((w) => !w.text.startsWith('-')).length > 1) return false;
+  // `date MMDDhhmm` sets the clock; `date +%F` only prints.
+  if (name === 'date' && rest.some((w) => !w.text.startsWith('-') && !w.text.startsWith('+'))) return false;
+  return true;
+}
+
+/**
+ * Whether a shell line only reads: every command in it is a reading program (`ls`, `cat`, `grep`,
+ * `git status`, …) with no option that writes or runs something, and the line writes no file with a
+ * redirect and runs nothing from inside (`$(…)`, backticks). Such a line can't change a drive, run
+ * another program or reach the network, so the AI runs it without asking (ADR-0055 §5).
+ */
+export function readOnlyLine(line: string): boolean {
+  try {
+    const commands = splitLine(String(line ?? ''));
+    return commands.length > 0 && commands.every(commandReads);
+  } catch (err) {
+    if (err instanceof Unmatchable) return false;
+    throw err;
+  }
+}

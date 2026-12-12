@@ -43,8 +43,10 @@ export function wasmLine(input, known = () => false) {
 const OPENS = { versions: /(^|\s)(-o|--open)(\s|=|$)/ };
 
 // { kind: 'look' | 'change' | 'refuse', reason? }. `expand` turns an alias into its command
-// (ll → ls -l); `known` says whether a name is one of the terminal's commands.
-export function classifyAiLine(input, { expand = (s) => s, known = () => true } = {}) {
+// (ll → ls -l); `known` says whether a name is one of the terminal's commands. `readOnlyShell`
+// says whether a `linux` line only reads (app/lib/command-prefix.ts readOnlyLine, passed in as this
+// page loads it as a bundle): `linux ls -la` or `linux git status` then runs at once (ADR-0055 §5).
+export function classifyAiLine(input, { expand = (s) => s, known = () => true, readOnlyShell = () => false } = {}) {
   const text = String(input || '').trim();
   if (!text) return { kind: 'refuse', reason: 'There is no command to run' };
   if (/[\r\n]/.test(text)) return { kind: 'refuse', reason: 'Run one line at a time' };
@@ -69,7 +71,9 @@ export function classifyAiLine(input, { expand = (s) => s, known = () => true } 
     if (name.startsWith('@')) return { kind: 'refuse', reason: `The page's own commands (${name}) are for the user to run` };
     if (name.startsWith('!')) return { kind: 'refuse', reason: 'History expansion (!) is for the user' };
     if (!known(name)) return { kind: 'refuse', reason: `Command not found: ${name}` };
-    if (CHANGE.has(name)) change = true;
+    if (name === 'linux' && readOnlyShell(expanded.slice(name.length).trim())) {
+      // Only reads: it looks.
+    } else if (CHANGE.has(name)) change = true;
     else if (LOOK.has(name)) {
       if (OPENS[name] && OPENS[name].test(expanded)) {
         return { kind: 'refuse', reason: `${name} --open is for the user; link nomad://versions in your answer instead` };

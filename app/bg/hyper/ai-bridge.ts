@@ -86,9 +86,10 @@ export async function isSharingEnabled() {
 //   onChunk(text)            — streamed assistant text
 //   onTool(event)            — tool activity (start / end / write Checkpoint payloads)
 //   onReasoning(text)        — streamed reasoning text (not sent by an older Provider)
-//   onPrompt(permission, request) — reverse consent: return Promise<boolean> (this Device is where the
+//   onPrompt(permission, request, doing) — reverse consent: return Promise<boolean> (this Device is where the
 //                              human is, so the modifyDrive prompt is shown HERE, not on the Provider).
 //                              `request` is the request an aiSendData prompt names, or null.
+//                              `doing` is the assistant's few words on what it is doing, or null.
 /** The turn options a remote chat carries to the Provider (see the REQUEST frame below). */
 export interface RemoteChatOpts {
   driveUrl?: string | null;
@@ -103,6 +104,8 @@ export interface RemoteChatOpts {
   space?: string | null;
   tab?: { url?: string; title?: string } | null;
   privateData?: boolean;
+  /** Auto mode (ADR-0055): the Provider allows what stays on the user's Devices without asking. */
+  auto?: boolean;
 }
 
 export async function requestRemoteChat({
@@ -153,6 +156,8 @@ export async function requestRemoteChat({
         tab: opts.tab || null,
         // An earlier turn of this chat read the user's private data (ADR-0037).
         privateData: opts.privateData === true,
+        // Auto mode (ADR-0055). The Provider honors it only on a personal (phone-stage) turn.
+        auto: opts.auto === true,
       },
     });
     // The user steers this turn from here: each message goes to the Provider, after the REQUEST.
@@ -424,11 +429,14 @@ async function onRequest(peer, f) {
       entry.promptSimilar = typeof opts?.similar === 'string' && !!opts.similar;
       entry.promptWider = entry.promptSimilar && typeof opts?.wider === 'string' && !!opts.wider;
       const request = opts?.request && typeof opts.request === 'object' ? opts.request : null;
+      // What the assistant is doing, in its own few words (ADR-0055), for the prompt's first line.
+      const doing = typeof opts?.doing === 'string' && opts.doing ? opts.doing.slice(0, 200) : null;
       sendFrame(peer, {
         t: FRAME.PROMPT,
         id,
         permission,
         ...(request ? { request } : {}),
+        ...(doing ? { doing } : {}),
         ...(entry.promptSimilar ? { similar: opts.similar } : {}),
         ...(entry.promptWider ? { wider: opts.wider } : {}),
       });
@@ -529,7 +537,11 @@ function onClientStream(peer, f) {
       });
     case FRAME.PROMPT:
       // Show the consent prompt locally and relay the answer back.
-      return Promise.resolve(req.onPrompt ? req.onPrompt(f.permission, f.request || null) : false)
+      return Promise.resolve(
+        req.onPrompt
+          ? req.onPrompt(f.permission, f.request || null, typeof f.doing === 'string' ? f.doing.slice(0, 200) : null)
+          : false
+      )
         .then((allow) => sendFrame(peer, { t: FRAME.PROMPT_RESULT, id: f.id, allow: !!allow }))
         .catch(() => sendFrame(peer, { t: FRAME.PROMPT_RESULT, id: f.id, allow: false }));
     case FRAME.DONE:
