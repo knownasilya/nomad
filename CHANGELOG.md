@@ -2,6 +2,20 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+## [1.69.0](https://github.com/knownasilya/nomad/compare/v1.68.0...v1.69.0) (2026-12-12)
+
+
+### Features
+
+* **ai:** add pictures to messages in the AI Sidebar ([f275109](https://github.com/knownasilya/nomad/commit/f275109fcf5ee5ef1019bbc915482a799c38da30))
+* **ai:** auto mode, a "what it's doing" line on prompts, read-only Linux lines never ask ([ba6ac36](https://github.com/knownasilya/nomad/commit/ba6ac3675acba54edaecd170dae57cd4922dfd9d))
+* **mobile:** pull down to reload pages and refresh list screens ([a5ca3ff](https://github.com/knownasilya/nomad/commit/a5ca3ffd5d04df1216725224925ea6323413145b))
+
+
+### Bug Fixes
+
+* **sidebar:** make tabs easier to close ([d590626](https://github.com/knownasilya/nomad/commit/d59062605f8af860c50fbef100de3006095c56ad))
+
 ## [1.68.0](https://github.com/knownasilya/nomad/compare/v1.67.0...v1.68.0) (2026-12-12)
 
 
