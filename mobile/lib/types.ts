@@ -454,6 +454,43 @@ export const NOMAD_SHIM = `(function(){
     return b + '/' + p;
   }
   var noopStream = function(){ return { addEventListener: function(){}, removeEventListener: function(){}, close: function(){} }; };
+  // A path ('/data/x.json') is this page's drive, as desktop's massageUrl reads it.
+  function abs(url){
+    if (url && typeof url === 'object') url = url.url || url.href;
+    url = String(url || '/');
+    if (url.indexOf('://') !== -1) return url;
+    return page && page.origin ? join(page.origin, url) : url;
+  }
+  // get/readFile with 'binary' come over the bridge as base64; the page gets a Uint8Array.
+  function wantsBinary(o){ return o === 'binary' || !!(o && typeof o === 'object' && o.encoding === 'binary'); }
+  function fromBase64(b){
+    var s = atob(b || ''), u8 = new Uint8Array(s.length);
+    for (var i = 0; i < s.length; i++) u8[i] = s.charCodeAt(i);
+    return u8;
+  }
+  function read(method, url, o){
+    return rpc(method, url, [o || {}]).then(function(v){ return wantsBinary(o) && typeof v === 'string' ? fromBase64(v) : v; });
+  }
+  // desktop's createStat (app/bg/web-apis/fg/stat.ts), for readdir's includeStats.
+  function check(mode, mask){ return function(){ return (mask & mode) === mask; }; }
+  function createStat(d){
+    if (!d) return null;
+    var mode = d.mode || 0;
+    return {
+      mode: mode, size: d.size || 0, offset: 0, blocks: 0, downloaded: 0,
+      atime: new Date(d.mtime || 0), mtime: new Date(d.mtime || 0), ctime: new Date(d.ctime || 0),
+      linkname: null, metadata: d.metadata || {},
+      isSocket: check(mode, 49152), isSymbolicLink: check(mode, 40960), isFile: check(mode, 32768),
+      isBlockDevice: check(mode, 24576), isDirectory: check(mode, 16384),
+      isCharacterDevice: check(mode, 8192), isFIFO: check(mode, 4096)
+    };
+  }
+  function readdir(url, o){
+    return rpc('readdir', url, [o || {}]).then(function(list){
+      if (o && o.includeStats && Array.isArray(list)) list.forEach(function(n){ if (n) n.stat = createStat(n.stat); });
+      return list;
+    });
+  }
   // Scoped drive handle — paths are relative to the drive (mirrors desktop fg/fs.js).
   function driveApi(url){
     return {
@@ -461,10 +498,10 @@ export const NOMAD_SHIM = `(function(){
       getInfo: function(o){ return rpc('getInfo', url, [o || {}]); },
       entry: function(p, o){ return rpc('entry', join(url, p), [o || {}]); },
       stat: function(p, o){ return rpc('stat', join(url, p), [o || {}]); },
-      get: function(p, o){ return rpc('get', join(url, p), [o || {}]); },
-      readFile: function(p, o){ return rpc('readFile', join(url, p), [o || {}]); },
+      get: function(p, o){ return read('get', join(url, p), o); },
+      readFile: function(p, o){ return read('readFile', join(url, p), o); },
       list: function(p, o){ return rpc('list', join(url, p || '/'), [o || {}]); },
-      readdir: function(p, o){ return rpc('readdir', join(url, p || '/'), [o || {}]); },
+      readdir: function(p, o){ return readdir(join(url, p || '/'), o); },
       query: function(p, o){ return rpc('query', join(url, p || '/'), [o || {}]); },
       put: function(p, data, o){ return rpc('put', join(url, p), [data, o || {}]); },
       writeFile: function(p, data, o){ return rpc('writeFile', join(url, p), [data, o || {}]); },
@@ -546,30 +583,30 @@ export const NOMAD_SHIM = `(function(){
     return it;
   }
 
-  var fs = function(url){ return driveApi(url); };
-  fs.drive = function(url){ return driveApi(url); };
-  fs.getInfo = function(url, o){ return rpc('getInfo', url, [o || {}]); };
-  fs.entry = function(url, o){ return rpc('entry', url, [o || {}]); };
-  fs.stat = function(url, o){ return rpc('stat', url, [o || {}]); };
-  fs.get = function(url, o){ return rpc('get', url, [o || {}]); };
-  fs.readFile = function(url, o){ return rpc('readFile', url, [o || {}]); };
-  fs.list = function(url, o){ return rpc('list', url, [o || {}]); };
-  fs.readdir = function(url, o){ return rpc('readdir', url, [o || {}]); };
-  fs.query = function(url, o){ return rpc('query', url, [o || {}]); };
-  fs.put = function(url, data, o){ return rpc('put', url, [data, o || {}]); };
-  fs.writeFile = function(url, data, o){ return rpc('writeFile', url, [data, o || {}]); };
-  fs.del = function(url, o){ return rpc('del', url, [o || {}]); };
-  fs.isCollaborativeDrive = function(url){ return rpc('isCollaborativeDrive', url, []); };
-  fs.listWriters = function(url){ return rpc('listWriters', url, []); };
-  fs.mkdir = function(url, o){ return rpc('mkdir', url, [o || {}]); };
+  var fs = function(url){ return driveApi(abs(url)); };
+  fs.drive = function(url){ return driveApi(abs(url)); };
+  fs.getInfo = function(url, o){ return rpc('getInfo', abs(url), [o || {}]); };
+  fs.entry = function(url, o){ return rpc('entry', abs(url), [o || {}]); };
+  fs.stat = function(url, o){ return rpc('stat', abs(url), [o || {}]); };
+  fs.get = function(url, o){ return read('get', abs(url), o); };
+  fs.readFile = function(url, o){ return read('readFile', abs(url), o); };
+  fs.list = function(url, o){ return rpc('list', abs(url), [o || {}]); };
+  fs.readdir = function(url, o){ return readdir(abs(url), o); };
+  fs.query = function(url, o){ return rpc('query', abs(url), [o || {}]); };
+  fs.put = function(url, data, o){ return rpc('put', abs(url), [data, o || {}]); };
+  fs.writeFile = function(url, data, o){ return rpc('writeFile', abs(url), [data, o || {}]); };
+  fs.del = function(url, o){ return rpc('del', abs(url), [o || {}]); };
+  fs.isCollaborativeDrive = function(url){ return rpc('isCollaborativeDrive', abs(url), []); };
+  fs.listWriters = function(url){ return rpc('listWriters', abs(url), []); };
+  fs.mkdir = function(url, o){ return rpc('mkdir', abs(url), [o || {}]); };
   fs.createDrive = function(o){ return rpc('createDrive', null, [o || {}]).then(function(u){ return driveApi(u); }); };
   fs.createCollaborativeDrive = function(o){ return rpc('createCollaborativeDrive', null, [o || {}]).then(function(u){ return driveApi(u); }); };
-  fs.beginDraft = function(url){ return rpc('beginDraft', url, []); };
-  fs.endDraft = function(url){ return rpc('endDraft', url, []); };
-  fs.draftStatus = function(url){ return rpc('draftStatus', url, []); };
-  fs.publishDraft = function(url, o){ return rpc('publishDraft', url, [o || {}]); };
-  fs.discardDraft = function(url, o){ return rpc('discardDraft', url, [o || {}]); };
-  fs.setDraftPreview = function(url, on){ return rpc('setDraftPreview', url, [on]); };
+  fs.beginDraft = function(url){ return rpc('beginDraft', abs(url), []); };
+  fs.endDraft = function(url){ return rpc('endDraft', abs(url), []); };
+  fs.draftStatus = function(url){ return rpc('draftStatus', abs(url), []); };
+  fs.publishDraft = function(url, o){ return rpc('publishDraft', abs(url), [o || {}]); };
+  fs.discardDraft = function(url, o){ return rpc('discardDraft', abs(url), [o || {}]); };
+  fs.setDraftPreview = function(url, on){ return rpc('setDraftPreview', abs(url), [on]); };
   fs.watch = noopStream;
   fs.watchDraft = noopStream;
   // nomad.parseUrl — pure hyper:// URL parser (no RPC). Keep in sync with desktop's copy in

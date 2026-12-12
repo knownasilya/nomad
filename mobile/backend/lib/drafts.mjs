@@ -100,12 +100,18 @@ export async function stagedContent (vault, baseKey, path) {
 // Content string for the merged view, or null (missing/tombstoned). Matches bridgeRead's utf8 return.
 // `baseKey` is hex; the manager's bridge wants a Buffer key, so convert for the fall-through read.
 export async function readMerged (vault, manager, baseKey, path) {
+  const buf = await readMergedBytes(vault, manager, baseKey, path)
+  return buf ? b4a.toString(buf) : null
+}
+
+// The merged view's bytes, or null, for a page's get(path, { encoding }).
+export async function readMergedBytes (vault, manager, baseKey, path) {
   const entry = await readEntry(vault, baseKey, path)
   if (entry) {
     if (entry.op === 'del') return null
-    return b4a.toString(b4a.from(entry.contentB64, 'base64'))
+    return b4a.from(entry.contentB64, 'base64')
   }
-  return manager.bridgeRead(DRIVE_AUTOBASE, b4a.from(baseKey, 'hex'), path)
+  return manager.bridgeReadBytes(DRIVE_AUTOBASE, b4a.from(baseKey, 'hex'), path)
 }
 
 // [{ path, op, conflict:false }] — mobile can't compute conflicts (no baseline); desktop does at Publish.
