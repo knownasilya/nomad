@@ -1,5 +1,5 @@
 import { useMemo, type ReactNode } from 'react'
-import { Platform, Pressable, StyleSheet, Switch, Text, View, type StyleProp, type ViewStyle } from 'react-native'
+import { Platform, Pressable, StyleSheet, Switch, Text, View, type StyleProp, type ViewStyle, type AccessibilityActionInfo, type AccessibilityActionEvent } from 'react-native'
 import { useTheme, radius, space, touch, type Theme } from '../lib/theme'
 import Icon, { type IconName } from './Icon'
 
@@ -51,11 +51,14 @@ interface RowProps {
   titleLines?: number
   subtitleLines?: number
   accessibilityLabel?: string
+  // Extra actions for screen readers, e.g. the Remove that a swipe does (SwipeToDelete).
+  accessibilityActions?: AccessibilityActionInfo[]
+  onAccessibilityAction?: (e: AccessibilityActionEvent) => void
 }
 
 export function ListRow ({
   title, subtitle, icon, iconColor, left, right, chevron, onPress, onLongPress, divider, destructive, accent, disabled,
-  titleLines = 1, subtitleLines = 1, accessibilityLabel
+  titleLines = 1, subtitleLines = 1, accessibilityLabel, accessibilityActions, onAccessibilityAction
 }: RowProps) {
   const t = useTheme()
   const s = useMemo(() => makeStyles(t), [t])
@@ -80,6 +83,8 @@ export function ListRow ({
       accessibilityRole='button'
       accessibilityLabel={accessibilityLabel}
       accessibilityState={{ disabled: !!disabled }}
+      accessibilityActions={accessibilityActions}
+      onAccessibilityAction={onAccessibilityAction}
       android_ripple={{ color: t.ripple }}
       style={({ pressed }) => [s.row, divider && s.divider, pressed && Platform.OS !== 'android' && s.pressed]}
     >

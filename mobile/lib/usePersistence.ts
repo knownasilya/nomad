@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { cleanFolder } from './bookmarkFolders'
 import AsyncStorage from '@react-native-async-storage/async-storage'
 import { normalizeUrl, type DriveType } from './hyperUrl'
+import { withoutUrls } from './recents'
 import type { Backend } from './useBackend'
 
 export interface SavedSite {
@@ -17,6 +18,9 @@ export interface SavedDrive {
   type: DriveType
   ns?: string // set for drives we created (writable)
   ts: number
+  // Swiped out of the recent-sites card. It stays in My Library; opening it again brings it back
+  // (rememberDrive writes a new record without this).
+  hiddenFromRecents?: boolean
 }
 
 const BOOKMARKS_KEY = 'hb:bookmarks'
@@ -197,6 +201,25 @@ export function usePersistence (
     AsyncStorage.setItem(keysRef.current.history, JSON.stringify([]))
   }, [])
 
+  // Swipe to delete in the recent lists: forget these addresses' visits, and keep a known drive whose
+  // address this is out of the recent-sites card (it stays in My Library).
+  const forgetVisits = useCallback((urls: string[]) => {
+    if (!urls.length) return
+    setHistory((prev) => {
+      const next = withoutUrls(prev, urls)
+      if (next.length === prev.length) return prev
+      AsyncStorage.setItem(keysRef.current.history, JSON.stringify(next))
+      return next
+    })
+    const roots = new Set(urls.map((u) => u.toLowerCase()))
+    setDrives((prev) => {
+      if (!prev.some((d) => roots.has(d.url.toLowerCase()) && !d.hiddenFromRecents)) return prev
+      const next = prev.map((d) => (roots.has(d.url.toLowerCase()) ? { ...d, hiddenFromRecents: true } : d))
+      AsyncStorage.setItem(keysRef.current.drives, JSON.stringify(next))
+      return next
+    })
+  }, [])
+
   // Remember a drive (and its type). Called when a drive opens, and from the
   // library's "Add drive" form. Keyed by drive key so re-opens just refresh.
   const rememberDrive = useCallback((url: string, name: string, type: DriveType, ns?: string) => {
@@ -248,7 +271,7 @@ export function usePersistence (
         if (!prev || ts > prev.ts) byUrl.set(k, { url, title: title || url, ts })
       }
       history.forEach((h) => add(h.url, h.title, h.ts))
-      drives.forEach((d) => add(d.url, d.name, d.ts || 0))
+      drives.forEach((d) => { if (!d.hiddenFromRecents) add(d.url, d.name, d.ts || 0) })
       let list = [...byUrl.values()]
       // Unless asked, don't suggest the exact thing already typed; filter the rest by substring match.
       if (q) list = list.filter((it) => (opts.keepExact || it.url.toLowerCase() !== q) && (it.url.toLowerCase().includes(q) || it.title.toLowerCase().includes(q)))
@@ -270,6 +293,7 @@ export function usePersistence (
     toggleBookmark,
     isBookmarked,
     clearHistory,
+    forgetVisits,
     rememberDrive,
     removeDrive,
     driveTypeFor,
