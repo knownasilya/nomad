@@ -1,4 +1,5 @@
-import { NativeModules, PermissionsAndroid, Platform } from 'react-native'
+import { PermissionsAndroid, Platform } from 'react-native'
+import HostingService from '../modules/nomad-hosting-service'
 
 // Android foreground service that keeps the app PROCESS alive while the app is backgrounded —
 // Android otherwise freezes or kills it within minutes, which stops seeding and drops an in-flight
@@ -18,13 +19,16 @@ import { NativeModules, PermissionsAndroid, Platform } from 'react-native'
 // Keeping both here (rather than one caller each racing start/stop) is what stops a finished AI
 // turn from tearing down the notification a hosting session still needs.
 
-const native: { start(text: string): void; stop(): void } | undefined =
-  Platform.OS === 'android' ? NativeModules.HostingService : undefined
+// The service is modules/nomad-hosting-service. Until it was there, NativeModules.HostingService
+// was looked up but no such module was ever built, so none of this ran and Android froze the app
+// soon after it left the screen, dropping the AI's connection to the computer (#313).
+const native = Platform.OS === 'android' ? HostingService : null
 
 let askedForNotifications = false
 let hostedDrives = 0
 let aiTurns = 0
 let background = 0
+let backgroundMs = 0
 
 export async function syncHostingService (count: number): Promise<void> {
   hostedDrives = count
@@ -46,9 +50,11 @@ export function holdForAiTurn (): () => void {
 }
 
 // Hold the service up for the few minutes after the app leaves the screen. Same contract as
-// holdForAiTurn.
-export function holdForBackground (): () => void {
+// holdForAiTurn. `maxMs`: when only this holds it, the service stops itself after that long and
+// calls the onServiceDeadline listeners (JavaScript timers don't run off screen on Android).
+export function holdForBackground (maxMs = 0): () => void {
   background++
+  backgroundMs = maxMs
   void apply()
   let released = false
   return () => {
@@ -74,7 +80,17 @@ async function apply (): Promise<void> {
     askedForNotifications = true
     try { await PermissionsAndroid.request(PermissionsAndroid.PERMISSIONS.POST_NOTIFICATIONS) } catch {}
   }
-  native.start(label())
+  // Only the grace after leaving the screen holds it: it ends by itself (holdForBackground).
+  const maxMs = hostedDrives <= 0 && aiTurns <= 0 ? backgroundMs : 0
+  native.start(label(), maxMs)
+}
+
+// The service stopped itself at the grace's end, while the app was off screen. Returns the
+// unsubscribe.
+export function onServiceDeadline (listener: () => void): () => void {
+  if (!native) return () => {}
+  const sub = native.addListener('onDeadline', listener)
+  return () => sub.remove()
 }
 
 function label (): string {

@@ -6,7 +6,7 @@ import RPC from 'bare-rpc'
 import b4a from 'b4a'
 
 import bundle from '../app/app.bundle.mjs'
-import { holdForAiTurn, holdForBackground } from './hostingService'
+import { holdForAiTurn, holdForBackground, onServiceDeadline } from './hostingService'
 import { currentVersion } from './updater'
 import {
   RPC_OPEN,
@@ -516,6 +516,7 @@ export function useBackend (handlers: BackendHandlers): Backend {
         try { worklet.resume() } catch {}
       }
     })
+    const deadlineSub = onServiceDeadline(expireGrace)
     // Pass the document directory so the backend has somewhere to store cores.
     // The app's documents (the backend's storage) and its cache: Assets' files move through both.
     worklet.start('/app.bundle', bundle, [Paths.document.uri, Paths.cache.uri])
@@ -560,6 +561,7 @@ export function useBackend (handlers: BackendHandlers): Backend {
 
     return () => {
       appStateSub.remove()
+      deadlineSub()
       if (typeof worklet.terminate === 'function') worklet.terminate()
     }
   }, [])
@@ -622,15 +624,22 @@ export function useBackend (handlers: BackendHandlers): Backend {
   // the LAST hold while the app is already in the background suspends the worklet there and then —
   // without that, work started in the foreground would leave the backend running until the user
   // came back, since nothing else re-checks AppState in between.
+  // The timer only fires once the app is back (Android pauses JavaScript timers off screen), so
+  // the foreground service carries the same deadline and says when it is up (expireGrace).
   function startGrace (): void {
     if (grace.current || graceSpent.current) return
-    const release = acquireAwake(holdForBackground)
-    const timer = setTimeout(() => {
-      grace.current = null
-      graceSpent.current = true
-      release()
-    }, BACKGROUND_GRACE_MS)
+    const release = acquireAwake(() => holdForBackground(BACKGROUND_GRACE_MS))
+    const timer = setTimeout(expireGrace, BACKGROUND_GRACE_MS)
     grace.current = { release, timer }
+  }
+
+  function expireGrace (): void {
+    const g = grace.current
+    if (!g) return
+    grace.current = null
+    graceSpent.current = true
+    clearTimeout(g.timer)
+    g.release()
   }
 
   function endGrace (): void {
