@@ -305,6 +305,20 @@ export function requestPreview(request = {}) {
 export const SEND_GRANT_DAYS = 90
 const DAY_MS = 24 * 60 * 60 * 1000
 
+/**
+ * Where a grant's host is, for the AI page to show and open (#296): a drive's key (hyper://, 64 hex
+ * or 52 z-base-32 characters) is a drive, anything else a website (https://, or http:// for a bare
+ * IP or localhost name, which sites rarely serve over https).
+ * @param {string} host
+ * @returns {{ kind: 'drive' | 'site', url: string }}
+ */
+export function grantPlace(host) {
+  const h = normalizeHost(host)
+  if (/^[0-9a-f]{64}$/.test(h) || /^[ybndrfg8ejkmcpqxot1uwisza345h769]{52}$/.test(h)) return { kind: 'drive', url: `hyper://${h}/` }
+  const plain = /^\d{1,3}(\.\d{1,3}){3}$/.test(h) || h.includes(':') || !h.includes('.')
+  return { kind: 'site', url: `${plain ? 'http' : 'https'}://${h.includes(':') ? `[${h}]` : h}/` }
+}
+
 /** When a grant made (or extended) at `now` ends. */
 export function sendGrantUntil(now = Date.now()) {
   return now + SEND_GRANT_DAYS * DAY_MS
