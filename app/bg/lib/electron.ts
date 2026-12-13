@@ -1,5 +1,5 @@
 import path from 'path';
-import { BrowserWindow, type WebContents } from 'electron';
+import { BrowserWindow, type BrowserView, type WebContents } from 'electron';
 
 export function findWebContentsParentWindow(wc: WebContents): BrowserWindow | null {
   for (let win of BrowserWindow.getAllWindows()) {
@@ -17,6 +17,16 @@ export function findWebContentsParentWindow(wc: WebContents): BrowserWindow | nu
   // in that case, just go with the focused window
   if (!win) win = BrowserWindow.getFocusedWindow();
   return win;
+}
+
+/**
+ * Put `view` in `win` above every other view. `addBrowserView` alone does nothing for a view that is
+ * already in the window, so a prompt shown again after a pane was raised (a page going fullscreen)
+ * stayed under it (#308).
+ */
+export function raiseBrowserView(win: BrowserWindow, view: BrowserView): void {
+  if (win.getBrowserViews().includes(view)) win.setTopBrowserView(view);
+  else win.addBrowserView(view);
 }
 
 export async function spawnAndExecuteJs(url: string, js: string): Promise<any> {

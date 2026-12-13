@@ -22,6 +22,7 @@ import Markdown from './Markdown'
 import ScreenHeader, { type HeaderAction } from './ScreenHeader'
 import AiOrigins from './AiOrigins'
 import { useRefreshControl } from './PullRefresh'
+import { useSelectAllOnFocus } from '../lib/selectAllOnFocus'
 
 interface Props {
   visible: boolean
@@ -758,7 +759,9 @@ function TextSheet ({ prompt, onClose }: { prompt: { title: string; label: strin
   const t = useTheme()
   const s = useMemo(() => makeStyles(t), [t])
   const [value, setValue] = useState('')
-  useEffect(() => { if (prompt) setValue(prompt.value) }, [prompt])
+  const selectAll = useSelectAllOnFocus()
+  const armSelectAll = selectAll.arm
+  useEffect(() => { if (prompt) { setValue(prompt.value); armSelectAll() } }, [prompt, armSelectAll])
   const submit = () => { if (!prompt) return; onClose(); prompt.onSubmit(value) }
   return (
     <BottomSheet visible={!!prompt} onClose={onClose} style={s.sheet}>
@@ -769,7 +772,8 @@ function TextSheet ({ prompt, onClose }: { prompt: { title: string; label: strin
         value={value}
         onChangeText={setValue}
         autoFocus
-        selectTextOnFocus
+        selectTextOnFocus={selectAll.selectTextOnFocus}
+        onFocus={selectAll.onFocus}
         maxLength={as.MAX_NAME}
         onSubmitEditing={submit}
         returnKeyType='done'

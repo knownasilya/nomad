@@ -8,6 +8,7 @@ import SwipeToDelete from './SwipeToDelete'
 import { useTheme, radius, space, type Theme } from '../lib/theme'
 import type { SavedSite } from '../lib/usePersistence'
 import { useNameMatches, type Names } from '../lib/useNames'
+import { useSelectAllOnFocus } from '../lib/selectAllOnFocus'
 
 // The browser screen opens and closes the card through this handle, so opening it draws only the
 // card, never the whole browser screen behind it (its tabs, kept WebViews and address bar).
@@ -53,10 +54,12 @@ const RecentsSheet = forwardRef<RecentsSheetHandle, Props>(function RecentsSheet
   const [query, setQuery] = useState('')
   // The field still holds the tab's address as it came: the list shows every recent site.
   const [edited, setEdited] = useState(false)
+  const selectAll = useSelectAllOnFocus()
+  const armSelectAll = selectAll.arm
   useImperativeHandle(ref, () => ({
-    open: (q: string) => { setQuery(q); setEdited(false); setVisible(true) },
+    open: (q: string) => { setQuery(q); setEdited(false); armSelectAll(); setVisible(true) },
     close: () => setVisible(false)
-  }), [])
+  }), [armSelectAll])
   const close = useCallback(() => setVisible(false), [])
   const change = useCallback((text: string) => { setQuery(text); setEdited(true) }, [])
   const filter = edited ? query : ''
@@ -132,7 +135,8 @@ const RecentsSheet = forwardRef<RecentsSheetHandle, Props>(function RecentsSheet
           autoCorrect={false}
           keyboardType='url'
           returnKeyType='go'
-          selectTextOnFocus
+          selectTextOnFocus={selectAll.selectTextOnFocus}
+          onFocus={selectAll.onFocus}
           accessibilityLabel='Search or enter address'
         />
         {query ? (
