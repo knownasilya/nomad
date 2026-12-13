@@ -102,3 +102,82 @@ describe('a model that can’t see pictures', () => {
     expect(withoutImages(msgs)).toEqual(msgs)
   })
 })
+
+// A message with pictures sent while the assistant works waits for the turn to end (steering
+// takes text only). The sidebar (app/lib/ai-images.ts) and the phone panel (mobile/lib/aiSteer.ts)
+// keep the same rules.
+import { afterTurn, waitsForTurn } from '../../app/lib/ai-images'
+import { afterTurn as afterTurnPhone, waitsForTurn as waitsForTurnPhone } from '../../mobile/lib/aiSteer.ts'
+
+const asDesktop = (send) => send
+const asPhone = (send) =>
+  send.map((m) => (m.images ? { content: m.content, images: m.images } : m.content))
+
+for (const [name, after, waits, shape] of [
+  ['sidebar', afterTurn, waitsForTurn, asDesktop],
+  ['phone', afterTurnPhone, waitsForTurnPhone, asPhone],
+]) {
+  const run = (left, opts) => {
+    const plan = after(left, opts)
+    return plan && 'send' in plan ? { send: shape(plan.send) } : plan
+  }
+  describe(`afterTurn (${name})`, () => {
+    const pic = (n) => jpeg(10 + n)
+    it('only a message with pictures waits for the turn', () => {
+      expect(waits({ id: 'a', text: 'hi' })).toBe(false)
+      expect(waits({ id: 'a', text: 'hi', images: [] })).toBe(false)
+      expect(waits({ id: 'a', text: '', images: [pic(1)] })).toBe(true)
+      expect(waits(null)).toBe(false)
+    })
+    it('nothing left, nothing to do', () => {
+      expect(run([], { answered: true, room: 4 })).toBe(null)
+      expect(run([{ id: 'a', text: '  ' }], { answered: false, room: 4 })).toBe(null)
+    })
+    it('after an answer, everything left goes as the next turn, pictures with their message', () => {
+      expect(
+        run(
+          [
+            { id: 'a', text: 'and this' },
+            { id: 'b', text: 'look', images: [pic(1), pic(2)] },
+            { id: 'c', text: '', images: [pic(3)] },
+          ],
+          { answered: true, room: 4 }
+        )
+      ).toEqual({
+        send: ['and this', { content: 'look', images: [pic(1), pic(2)] }, { content: '', images: [pic(3)] }],
+      })
+    })
+    it('after a Stop or an error, text and pictures go back in the input', () => {
+      expect(
+        run(
+          [
+            { id: 'a', text: 'first' },
+            { id: 'b', text: 'second', images: [pic(1)] },
+          ],
+          { answered: false, room: 4 }
+        )
+      ).toEqual({ back: { text: 'first\n\nsecond', images: [pic(1)], dropped: 0 } })
+    })
+    it('pictures past the room left in the input are dropped and counted', () => {
+      expect(
+        run([{ id: 'b', text: '', images: [pic(1), pic(2), pic(3)] }], { answered: false, room: 1 })
+      ).toEqual({ back: { text: '', images: [pic(1)], dropped: 2 } })
+    })
+    it('a Send now on pictures stopped the answer to send them: everything goes', () => {
+      expect(
+        run(
+          [
+            { id: 'a', text: 'steer me', now: false },
+            { id: 'b', text: 'see', images: [pic(1)], now: true },
+          ],
+          { answered: false, room: 4 }
+        )
+      ).toEqual({ send: ['steer me', { content: 'see', images: [pic(1)] }] })
+    })
+    it('a Send now on text alone is not a reason to send after a Stop', () => {
+      expect(run([{ id: 'a', text: 'hey', now: true }], { answered: false, room: 4 })).toEqual({
+        back: { text: 'hey', images: [], dropped: 0 },
+      })
+    })
+  })
+}

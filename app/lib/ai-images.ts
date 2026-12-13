@@ -101,6 +101,52 @@ export function withoutImages<M extends Msg>(messages: M[]): M[] {
   });
 }
 
+// — Pictures sent while the assistant works —
+//
+// A message the user sends while a turn runs is steered into it (bg/ai/steering.mjs), text only.
+// One with pictures can be written and sent then too, but it waits in the queue and goes as the
+// next turn once this one ends; its Send now stops the answer and sends it at once. The phone's
+// AI panel keeps a copy of these rules in mobile/lib/aiSteer.ts (tests/unit/ai-images.test.js
+// runs both).
+
+// A message waiting in the sidebar while a turn runs. `now`: the user pressed Send now.
+export type QueuedMessage = { id: string; text: string; images?: string[]; now?: boolean };
+
+// What the sidebar sends for one: the text, or { content, images } with pictures.
+export type TurnInput = string | { content: string; images: string[] };
+
+// Whether a waiting message has pictures, and so waits for the turn to end instead of steering.
+export function waitsForTurn(q: { images?: string[] } | null | undefined): boolean {
+  return Array.isArray(q?.images) && q.images.length > 0;
+}
+
+export function turnInput(q: QueuedMessage): TurnInput {
+  return waitsForTurn(q) ? { content: q.text, images: q.images as string[] } : q.text;
+}
+
+// What happens to the messages a turn never read, once it ends. After an answer they go as the
+// next turn (`send`). After a Stop or an error they go back in the input (`back`: their text and
+// pictures, at most `room` pictures, `dropped` the rest), unless the user stopped it to send a
+// message with pictures now: then they all go.
+export function afterTurn(
+  left: QueuedMessage[],
+  { answered, room = MAX_IMAGES }: { answered: boolean; room?: number }
+):
+  | { send: TurnInput[] }
+  | { back: { text: string; images: string[]; dropped: number } }
+  | null {
+  const items = (left || []).filter((q) => q && (q.text?.trim() || waitsForTurn(q)));
+  if (!items.length) return null;
+  if (answered || items.some((q) => q.now && waitsForTurn(q))) return { send: items.map(turnInput) };
+  const text = items
+    .map((q) => q.text.trim())
+    .filter(Boolean)
+    .join('\n\n');
+  const all = items.flatMap((q) => (waitsForTurn(q) ? (q.images as string[]) : []));
+  const keep = Math.max(0, room);
+  return { back: { text, images: all.slice(0, keep), dropped: Math.max(0, all.length - keep) } };
+}
+
 // — In a page (the AI Sidebar) —
 
 // A picture file as a data:image/jpeg URL, at most MAX_SIDE on its long side. Transparent parts

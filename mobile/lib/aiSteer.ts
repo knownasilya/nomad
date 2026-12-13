@@ -6,7 +6,39 @@
 // 'error' is a failed turn shown in a saved chat; the panel leaves it out of what it sends.
 export interface SteerMsg { role: 'user' | 'assistant' | 'error'; content: string; images?: string[]; reasoning?: string; steps?: unknown[] }
 // now: the person pressed Send now, and the Provider is stopping the AI's current step for it.
-export interface Queued { id: string; text: string; now?: boolean }
+// images: photos on it, so it waits for the turn to end instead of steering (waitsForTurn).
+export interface Queued { id: string; text: string; images?: string[]; now?: boolean }
+
+// What a waiting message is sent as, in the next turn.
+export interface NextMsg { role: 'user'; content: string; images?: string[] }
+
+// Steering carries text only. A message with photos can be sent while the AI works too, but it
+// waits in the queue and goes as the next turn once this one ends; its Send now stops the answer
+// and sends it. The desktop sidebar's rules are the same (app/lib/ai-images.ts afterTurn, tests
+// in tests/unit/ai-images.test.js run both).
+export function waitsForTurn (q: { images?: string[] } | null | undefined): boolean {
+  return Array.isArray(q?.images) && q!.images!.length > 0
+}
+
+const nextMsg = (q: Queued): NextMsg =>
+  waitsForTurn(q) ? { role: 'user', content: q.text, images: q.images } : { role: 'user', content: q.text }
+
+// What happens to the messages a turn never read, once it ends. After an answer they go as the
+// next turn (`send`). After a Stop or an error they go back in the input (`back`: their text and
+// photos, at most `room` photos, `dropped` the rest), unless the person stopped it to send a
+// message with photos now: then they all go.
+export function afterTurn (
+  left: Queued[],
+  { answered, room }: { answered: boolean; room: number }
+): { send: NextMsg[] } | { back: { text: string; images: string[]; dropped: number } } | null {
+  const items = (left || []).filter((q) => q && (q.text?.trim() || waitsForTurn(q)))
+  if (!items.length) return null
+  if (answered || items.some((q) => q.now && waitsForTurn(q))) return { send: items.map(nextMsg) }
+  const text = items.map((q) => q.text.trim()).filter(Boolean).join('\n\n')
+  const all = items.flatMap((q) => (waitsForTurn(q) ? q.images! : []))
+  const keep = Math.max(0, room)
+  return { back: { text, images: all.slice(0, keep), dropped: Math.max(0, all.length - keep) } }
+}
 
 export function newSteerId (): string {
   return `s_${Date.now().toString(36)}_${Math.floor(Math.random() * 1e9).toString(36)}`
