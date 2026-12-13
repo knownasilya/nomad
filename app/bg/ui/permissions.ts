@@ -326,11 +326,22 @@ async function onPermissionRequestHandler(
   activeRequests.splice(activeRequests.indexOf(req), 1);
   events.emit('changed');
 
+  // A lock or fullscreen the page asked for applies to the view that has focus. The prompt took
+  // focus while it was up, so give it back to the page before the yes, or the lock can land while
+  // another view is focused (macOS then keeps moving the real cursor, #306).
+  if (decision && FOCUS_PAGE_FIRST.has(permission) && !webContents.isDestroyed()) {
+    try {
+      webContents.focus();
+    } catch {}
+  }
+
   // hand down the decision
   for (let cb of req.cbs) {
     cb(decision);
   }
 }
+
+const FOCUS_PAGE_FIRST = new Set(['pointerLock', 'fullscreen', 'keyboardLock']);
 
 // A notification for a prompt nobody sees (Nomad isn't in front, or its tab isn't showing), with
 // what the prompt asks as plain text.
