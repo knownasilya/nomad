@@ -46,7 +46,7 @@
 //                                             older Provider drops it and reads it next step)
 //   Client → RUNTIMES { id }                    (which runtimes and models can you answer with?)
 //   Provider → RUNTIMES_RESULT { id, device, active, model, runtimes: [{ id, name, kind, available,
-//                                models, labels }] }  (runtimes null: can't say. An older Provider
+//                                models, labels, model }] }  (runtimes null: can't say. An older Provider
 //                                drops RUNTIMES, so the Client gives up after a few seconds. A REQUEST's
 //                                opts.runtimeId then picks one of them for a personal turn, #312.)
 //   Provider → STEERED { id, ids, texts }       (the loop read these; sent before that turn's DONE)

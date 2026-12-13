@@ -86,7 +86,8 @@ class AiSetupView extends LitElement {
         <div class="section">
           <label>Active runtime</label>
           <p class="description">
-            Chat, including the AI sidebar, uses the selected runtime and the model below.
+            Chat, including the AI sidebar, uses the selected runtime and its model below. Each
+            runtime keeps its own model, so switching back picks it up again.
           </p>
           ${runtimes.length
             ? runtimes.map((runtime) => this.renderRuntime(runtime, active, servers))
@@ -124,7 +125,7 @@ class AiSetupView extends LitElement {
           </div>
         </div>
         <div class="section">
-          <label for="ai-default-model">Model</label>
+          <label for="ai-default-model">Model${active ? ` for ${active.name}` : ''}</label>
           <p class="description">
             Used for AI chat unless a site picks a different one in the AI sidebar.
           </p>
@@ -267,6 +268,9 @@ class AiSetupView extends LitElement {
           <span>
             ${runtime.name}
             <span class="runtime-kind">${runtime.detected ? 'Detected' : 'OpenAI server'}</span>
+            ${runtime.model && !on
+              ? html`<span class="runtime-kind" title="The model this runtime uses when you pick it">· ${runtime.model}</span>`
+              : ''}
           </span>
         </label>
         ${on && saved
@@ -378,7 +382,22 @@ class AiSetupView extends LitElement {
     }
   }
 
+  // The Model field is kept per runtime (ai_runtime_models, #298): the one being left keeps the
+  // model it had, and the one picked gets back the model it last used.
+  runtimeModels() {
+    const m = this.settings.ai_runtime_models;
+    return m && typeof m === 'object' && !Array.isArray(m) ? { ...m } : {};
+  }
+
   async onPickRuntime(runtime) {
+    const models = this.runtimeModels();
+    const leaving = this.catalog?.active || this.settings.ai_active;
+    if (leaving && this.settings.ai_default_model) models[leaving] = this.settings.ai_default_model;
+    const model = models[runtime.id] || '';
+    this.settings.ai_runtime_models = models;
+    this.settings.ai_default_model = model;
+    await nomad.browser.setSetting('ai_runtime_models', models);
+    await nomad.browser.setSetting('ai_default_model', model);
     this.settings.ai_active = runtime.id;
     await nomad.browser.setSetting('ai_active', runtime.id);
     await this.syncLegacy(runtime.id);
@@ -448,6 +467,14 @@ class AiSetupView extends LitElement {
   onAiDefaultModelChange(e) {
     this.settings.ai_default_model = e.currentTarget.value;
     nomad.browser.setSetting('ai_default_model', this.settings.ai_default_model);
+    const active = this.catalog?.active || this.settings.ai_active;
+    if (active) {
+      const models = this.runtimeModels();
+      if (this.settings.ai_default_model) models[active] = this.settings.ai_default_model;
+      else delete models[active];
+      this.settings.ai_runtime_models = models;
+      nomad.browser.setSetting('ai_runtime_models', models);
+    }
     toast.create('Setting updated');
   }
 

@@ -435,7 +435,7 @@ export async function runtimeChoices() {
           labels = got.labels || {};
         } catch {}
       }
-      return { id: r.id, name: r.name, kind: r.kind, available: r.available && models.length > 0, models, labels };
+      return { id: r.id, name: r.name, kind: r.kind, available: r.available && models.length > 0, models, labels, model: r.model || '' };
     })
   );
   return { active: catalog.active, model: catalog.model || '', runtimes };

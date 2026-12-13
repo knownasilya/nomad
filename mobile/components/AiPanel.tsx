@@ -158,7 +158,8 @@ const AUTO_KEY = 'hb:ai-auto'
 // on (`provider`); another one answering uses its own choice.
 const RUNTIME_KEY = 'hb:ai-runtime'
 interface RuntimePick { provider: string; device: string | null; runtime: string; runtimeName: string; model: string }
-interface RuntimeInfo { id: string; name: string; kind: string; available: boolean; models: string[]; labels?: Record<string, string> }
+// `model`: the one the computer uses with this runtime (its AI page keeps one per runtime).
+interface RuntimeInfo { id: string; name: string; kind: string; available: boolean; models: string[]; labels?: Record<string, string>; model?: string }
 interface ComputerRuntimes { provider: string; device: string | null; older?: boolean; active: string; model: string; runtimes: RuntimeInfo[] }
 // A runtime with many models (Ollama, an OpenAI-compatible server) shows this many in the sheet.
 const MODELS_SHOWN = 12
@@ -1174,11 +1175,12 @@ function runtimeGroups (computers: ComputerRuntimes[] | null | 'error', pick: Ru
         rows.push({ label: `${r.name}: not set up${where}`, icon: 'microchip', disabled: true, onPress: () => {} })
         continue
       }
-      // The model the computer uses now first, then the rest.
-      const models = [...r.models].sort((a, b) => (a === c.model && r.id === c.active ? -1 : b === c.model && r.id === c.active ? 1 : 0)).slice(0, MODELS_SHOWN)
+      // The model the computer uses with this runtime first, then the rest.
+      const its = r.model || (r.id === c.active ? c.model : '')
+      const models = [...r.models].sort((a, b) => (a === its ? -1 : b === its ? 1 : 0)).slice(0, MODELS_SHOWN)
       for (const m of models) {
         const isPick = !!pick && pick.provider === c.provider && pick.runtime === r.id && pick.model === m
-        const isTheirs = r.id === c.active && m === c.model
+        const isTheirs = m === its && r.id === c.active
         rows.push({
           label: `${r.name} · ${r.labels?.[m] || m}${isTheirs ? ' (its choice)' : ''}${where}`,
           icon: 'microchip',

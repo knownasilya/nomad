@@ -396,6 +396,6 @@ function cleanRuntimes (list) {
     if (r.labels && typeof r.labels === 'object') {
       for (const m of models) if (typeof r.labels[m] === 'string') labels[m] = r.labels[m].slice(0, 200)
     }
-    return { id: str(r.id, 200), name: str(r.name, 100) || str(r.id, 100), kind: str(r.kind, 20), available: r.available !== false && models.length > 0, models, labels }
+    return { id: str(r.id, 200), name: str(r.name, 100) || str(r.id, 100), kind: str(r.kind, 20), available: r.available !== false && models.length > 0, models, labels, model: str(r.model, 200) }
   })
 }
