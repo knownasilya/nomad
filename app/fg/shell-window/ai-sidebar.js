@@ -1855,6 +1855,14 @@ class ShellWindowAiSidebar extends LitElement {
           </button>
           <button
             class="icon-btn"
+            title="AI settings: runtime, model, memory and skills"
+            aria-label="AI settings"
+            @click=${() => bg.views.createTab('nomad://ai/setup', { setActive: true })}
+          >
+            <span class="fas fa-fw fa-sliders-h"></span>
+          </button>
+          <button
+            class="icon-btn"
             title="Close"
             aria-label="Close the AI sidebar"
             @click=${() => bg.views.toggleAiSidebarOpen('active')}
