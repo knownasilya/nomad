@@ -15,7 +15,7 @@ import ScreenHeader from './ScreenHeader'
 import IconButton from './IconButton'
 import Icon from './Icon'
 import Shimmer from './Shimmer'
-import ActionSheet from './ActionSheet'
+import ActionSheet, { type SheetAction } from './ActionSheet'
 import AiChats from './AiChats'
 import { newChatId, chatSuggestions, retryHistory, type AiChatData } from '../lib/aiChats'
 
@@ -139,7 +139,8 @@ interface Props {
   // Where the active Space's Root Drive opens writable on this phone, when this phone made the Space.
   spaceNs?: string | null
   // backend.apps: the AI's saved chats, in the Space's Root Drive (mobile/backend/lib/ai-chats.mjs).
-  apps: <T = unknown>(app: 'aiChats', action: string, args?: Record<string, unknown>) => Promise<AppsResult<T>>
+  // backend.apps 'ai' 'runtimes': the runtimes and models each of the user's computers offers (#312).
+  apps: <T = unknown>(app: 'aiChats' | 'ai', action: string, args?: Record<string, unknown>) => Promise<AppsResult<T>>
   // The past-chats list is showing. The screen keeps it, so Android's back closes it before the
   // panel (lib/navStack.ts backAction).
   chatsOpen: boolean
@@ -151,6 +152,27 @@ interface Props {
 // Auto mode (ADR-0055), kept on this phone: the AI works without asking, and asks only before it
 // could send the user's data off their Devices. The computer that runs the turn decides what that is.
 const AUTO_KEY = 'hb:ai-auto'
+
+// The runtime and model the user picked from one of their computers (#312), kept on this phone.
+// null: each computer's own choice (its AI page). The pick goes only to the computer it was made
+// on (`provider`); another one answering uses its own choice.
+const RUNTIME_KEY = 'hb:ai-runtime'
+interface RuntimePick { provider: string; device: string | null; runtime: string; runtimeName: string; model: string }
+interface RuntimeInfo { id: string; name: string; kind: string; available: boolean; models: string[]; labels?: Record<string, string> }
+interface ComputerRuntimes { provider: string; device: string | null; older?: boolean; active: string; model: string; runtimes: RuntimeInfo[] }
+// A runtime with many models (Ollama, an OpenAI-compatible server) shows this many in the sheet.
+const MODELS_SHOWN = 12
+
+function pickLabel (p: RuntimePick) {
+  return `${p.runtimeName} · ${p.model}`
+}
+
+function readPick (raw: string | null): RuntimePick | null {
+  try {
+    const v = raw ? JSON.parse(raw) : null
+    return v && typeof v.provider === 'string' && typeof v.runtime === 'string' && typeof v.model === 'string' ? v : null
+  } catch { return null }
+}
 
 // The user's own AI, over whatever tab is open. The turn runs on the user's desktop (the AI
 // Provider) — this phone has no local runtime. The Client owns the transcript (ADR-0013 §5): each
@@ -185,6 +207,29 @@ export default function AiPanel ({ visible, onClose, url, title, space, spaceNs 
     setAutoState(next)
     AsyncStorage.setItem(AUTO_KEY, next ? '1' : '0').catch(() => {})
     showLabel(next ? 'Auto mode on: asks only before sending your data out' : 'Auto mode off: asks before each new kind of action')
+  }
+  // The runtime picker (#312): the ref is what a turn sends; `computers` is what the sheet lists
+  // (null while it asks, 'error' when the backend couldn't).
+  const [runtimePick, setRuntimePickState] = useState<RuntimePick | null>(null)
+  const runtimeRef = useRef<RuntimePick | null>(null)
+  const [runtimeOpen, setRuntimeOpen] = useState(false)
+  const [computers, setComputers] = useState<ComputerRuntimes[] | null | 'error'>(null)
+  useEffect(() => {
+    AsyncStorage.getItem(RUNTIME_KEY).then((v) => { const p = readPick(v); runtimeRef.current = p; setRuntimePickState(p) }).catch(() => {})
+  }, [])
+  const setRuntimePick = (p: RuntimePick | null) => {
+    runtimeRef.current = p
+    setRuntimePickState(p)
+    if (p) AsyncStorage.setItem(RUNTIME_KEY, JSON.stringify(p)).catch(() => {})
+    else AsyncStorage.removeItem(RUNTIME_KEY).catch(() => {})
+    showLabel(p ? `The AI uses ${pickLabel(p)}${p.device ? ` on ${p.device}` : ''}` : "The AI uses each computer's own choice")
+  }
+  const openRuntimes = () => {
+    setComputers(null)
+    setRuntimeOpen(true)
+    apps<ComputerRuntimes[]>('ai', 'runtimes')
+      .then((res) => setComputers(res.ok && Array.isArray(res.value) ? res.value : 'error'))
+      .catch(() => setComputers('error'))
   }
   // One conversation, whatever tab is open (ADR-0021). In memory for the session.
   const [messages, setMessages] = useState<ChatMsg[]>([])
@@ -424,7 +469,7 @@ export default function AiPanel ({ visible, onClose, url, title, space, spaceNs 
     // An earlier answer read the user's private data: requests to sites they didn't name ask first
     // from the start of this turn (ADR-0037).
     const privateData = history.some((m) => m.privateData === true)
-    handleRef.current = aiChat(fitImages(mergeUserTurns(history.filter((m) => m.role !== 'error'))), { context: describeContext(url, title), personal: true, space, tab, privateData, chat: chatId, auto: autoRef.current }, {
+    handleRef.current = aiChat(fitImages(mergeUserTurns(history.filter((m) => m.role !== 'error'))), { context: describeContext(url, title), personal: true, space, tab, privateData, chat: chatId, auto: autoRef.current, ...(runtimeRef.current ? { provider: runtimeRef.current.provider, runtime: runtimeRef.current.runtime, model: runtimeRef.current.model } : {}) }, {
       onChunk: (chunk) => { stopThinking(); finishSteps(); appendToLast(chunk) },
       onReasoning: appendReasoning,
       onTool: (event: any) => {
@@ -698,6 +743,7 @@ export default function AiPanel ({ visible, onClose, url, title, space, spaceNs 
           onBack={onClose}
           backLabel='Close the AI'
           actions={[
+            { icon: 'microchip', label: runtimePick ? `AI model: ${pickLabel(runtimePick)}` : 'AI model', onPress: openRuntimes },
             { icon: 'history', label: 'Past chats', onPress: () => onChatsOpenChange(true) },
             ...(messages.length > 0 ? [{ icon: 'plus' as const, label: 'New chat', onPress: newChat }] : [])
           ]}
@@ -1087,6 +1133,19 @@ export default function AiPanel ({ visible, onClose, url, title, space, spaceNs 
       )}
 
       <ActionSheet
+        visible={runtimeOpen}
+        onClose={() => setRuntimeOpen(false)}
+        title='AI model'
+        subtitle={computers === null ? 'Asking your computers…' : runtimePick ? `Now: ${pickLabel(runtimePick)}${runtimePick.device ? ` on ${runtimePick.device}` : ''}` : "Now: your computer's own choice"}
+        header={computers === 'error' || (Array.isArray(computers) && !computers.length) ? (
+          <Text style={s.runtimeNote}>
+            {computers === 'error' ? "Couldn't ask your computers. Try again in a moment." : 'None of your computers is online with its AI turned on.'}
+          </Text>
+        ) : null}
+        groups={runtimeGroups(computers, runtimePick, setRuntimePick)}
+      />
+
+      <ActionSheet
         visible={copyOpen}
         onClose={() => setCopyOpen(false)}
         title={copyTarget?.role === 'user' ? 'Your message' : 'AI answer'}
@@ -1097,6 +1156,42 @@ export default function AiPanel ({ visible, onClose, url, title, space, spaceNs 
   )
 }
 
+// The picker's rows: the computer's own choice, then each computer's runtimes and their models.
+// Rows are keyed by label, so every label names its runtime (and its computer when there are two).
+function runtimeGroups (computers: ComputerRuntimes[] | null | 'error', pick: RuntimePick | null, onPick: (p: RuntimePick | null) => void): SheetAction[][] {
+  const groups: SheetAction[][] = [[{ label: "Your computer's own choice", icon: 'desktop', active: !pick, onPress: () => onPick(null) }]]
+  if (!Array.isArray(computers)) return groups
+  const many = computers.length > 1
+  for (const c of computers) {
+    const where = many && c.device ? ` (${c.device})` : ''
+    if (c.older) {
+      groups.push([{ label: `Update Nomad on ${c.device || 'your computer'} to pick its AI`, icon: 'info-circle', disabled: true, onPress: () => {} }])
+      continue
+    }
+    const rows: SheetAction[] = []
+    for (const r of c.runtimes) {
+      if (!r.available) {
+        rows.push({ label: `${r.name}: not set up${where}`, icon: 'microchip', disabled: true, onPress: () => {} })
+        continue
+      }
+      // The model the computer uses now first, then the rest.
+      const models = [...r.models].sort((a, b) => (a === c.model && r.id === c.active ? -1 : b === c.model && r.id === c.active ? 1 : 0)).slice(0, MODELS_SHOWN)
+      for (const m of models) {
+        const isPick = !!pick && pick.provider === c.provider && pick.runtime === r.id && pick.model === m
+        const isTheirs = r.id === c.active && m === c.model
+        rows.push({
+          label: `${r.name} · ${r.labels?.[m] || m}${isTheirs ? ' (its choice)' : ''}${where}`,
+          icon: 'microchip',
+          active: isPick,
+          onPress: () => onPick({ provider: c.provider, device: c.device, runtime: r.id, runtimeName: r.name, model: m })
+        })
+      }
+    }
+    if (rows.length) groups.push(rows)
+  }
+  return groups
+}
+
 type Styles = ReturnType<typeof makeStyles>
 
 function makeStyles (t: Theme) {
@@ -1105,6 +1200,7 @@ function makeStyles (t: Theme) {
     // out from its parent's padding box), so the panel never sits under the status or nav bar.
     overlay: { ...StyleSheet.absoluteFillObject, backgroundColor: t.bg, zIndex: 50, elevation: 50 },
     flex: { flex: 1 },
+    runtimeNote: { color: t.textMuted, fontSize: 14, lineHeight: 20, paddingHorizontal: 20, paddingVertical: 12 },
     body: { flex: 1 },
     bodyPad: { padding: 14, gap: 10 },
     emptyWrap: { alignItems: 'center', gap: 12, paddingTop: 32, paddingHorizontal: 4 },

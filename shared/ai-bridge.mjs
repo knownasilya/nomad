@@ -44,6 +44,11 @@
 //   Client → UNSTEER { id, steerId }            (take it back, if the loop hasn't read it yet)
 //   Client → STEER_NOW { id, steerId }          (send it now: stop the model call in flight; an
 //                                             older Provider drops it and reads it next step)
+//   Client → RUNTIMES { id }                    (which runtimes and models can you answer with?)
+//   Provider → RUNTIMES_RESULT { id, device, active, model, runtimes: [{ id, name, kind, available,
+//                                models, labels }] }  (runtimes null: can't say. An older Provider
+//                                drops RUNTIMES, so the Client gives up after a few seconds. A REQUEST's
+//                                opts.runtimeId then picks one of them for a personal turn, #312.)
 //   Provider → STEERED { id, ids, texts }       (the loop read these; sent before that turn's DONE)
 //                                             An older Provider drops STEER, so the Client sends
 //                                             a message that got no STEERED as the next turn.
@@ -74,6 +79,8 @@ export const FRAME = Object.freeze({
   UNSTEER: 'unsteer', // Client → Provider: take back a steer the loop hasn't read
   STEER_NOW: 'steerNow', // Client → Provider: deliver a steer now, stopping the model call in flight
   STEERED: 'steered', // Provider → Client: the loop read these steers
+  RUNTIMES: 'runtimes', // Client → Provider: list the runtimes and models it can answer with
+  RUNTIMES_RESULT: 'runtimesResult', // Provider → Client: the list (or runtimes: null)
 });
 
 // The frame a Client sends for request `id` when the user steers it: m is { type: 'steer', id,

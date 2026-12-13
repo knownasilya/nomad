@@ -21,6 +21,7 @@ import b4a from 'b4a';
 import crypto from 'hypercore-crypto';
 import http from 'http';
 import https from 'https';
+import os from 'os';
 import * as logLib from '../logger';
 import * as daemon from './daemon';
 import * as vault from './vault';
@@ -51,6 +52,7 @@ const peers = new Map<string, Peer>();
 let installed = false;
 let serveChat = null; // registered by bg/ai.ts: ({ messages, opts, signal, requestPermission, sendChunk, sendTool, sendReasoning }) => Promise<void>
 let awake = null; // registered by bg/ai.ts: the shared keep-awake controller (bg/ai/awake.js)
+let runtimeChoices: (() => Promise<any>) | null = null; // registered by bg/ai.ts (RUNTIMES frame)
 
 let _reqSeq = 0;
 function nextReqId() {
@@ -71,6 +73,11 @@ export function setServeChat(handler) {
 // serveChat is: this module stays free of the AI/Electron layers above it.
 export function setAwake(controller) {
   awake = controller;
+}
+
+// bg/ai.ts registers what answers a Client's RUNTIMES frame: this computer's runtimes and models.
+export function setRuntimeChoices(handler) {
+  runtimeChoices = handler;
 }
 
 // Serving as a Provider (§7 opt-in). Serving also requires a reachable local AI Runtime, checked
@@ -313,6 +320,8 @@ function onFrame(peer, data) {
       return onAuth(peer, f);
     case FRAME.REQUEST:
       return onRequest(peer, f);
+    case FRAME.RUNTIMES:
+      return onRuntimes(peer, f);
     case FRAME.CANCEL:
       return onCancel(peer, f);
     case FRAME.PROMPT_RESULT:
@@ -402,6 +411,19 @@ async function getWriterSignerKey(deviceKeyHex) {
   } catch (err) {
     logger.warn('ai-bridge getWriterSignerKey failed', { error: err?.toString() });
     return null;
+  }
+}
+
+// A Client asks which runtimes and models this computer can answer with (the phone's AI panel
+// picks one, #312). Only an authenticated Vault Device; the reply carries no keys or URLs.
+async function onRuntimes(peer, f) {
+  if (!peer.authedClient || !runtimeChoices) return sendFrame(peer, { t: FRAME.RUNTIMES_RESULT, id: f.id, runtimes: null });
+  try {
+    const choices = await runtimeChoices();
+    sendFrame(peer, { t: FRAME.RUNTIMES_RESULT, id: f.id, device: os.hostname(), ...choices });
+  } catch (err) {
+    logger.warn('ai-bridge runtimes failed', { error: err?.toString() });
+    sendFrame(peer, { t: FRAME.RUNTIMES_RESULT, id: f.id, runtimes: null });
   }
 }
 

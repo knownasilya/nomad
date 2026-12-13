@@ -1023,6 +1023,11 @@ async function handleApps ({ reqId, app, action, ...args }) {
       send(RPC_APPS_RESULT, { reqId, ok: true, value: await aiChats.handle(action, args) })
       return
     }
+    // The runtimes and models the user's computers can answer the AI panel with (#312).
+    if (app === 'ai' && action === 'runtimes') {
+      send(RPC_APPS_RESULT, { reqId, ok: true, value: await aiBridge.listRuntimes() })
+      return
+    }
     // Version history and search in the user's drives (shared/drive-history.mjs, drive-search.mjs).
     // They read the drives themselves, so they need no Vault. `drive` is { key, type, ns }.
     if (app === 'drives') {

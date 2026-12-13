@@ -155,6 +155,7 @@ import {
   getActiveRuntime,
   listRuntimeCatalog,
   modelsForRuntime,
+  getRuntimeById,
   testCliRuntime,
 } from '../../ai/active-runtime.mjs';
 
@@ -194,26 +195,12 @@ export default {
     const { runtime, model } = await getActiveRuntime();
     const current = model || null;
     if (!runtime || runtime.available === false) return { models: [], current };
-    if (runtime.kind !== 'openai') {
-      try {
-        const { models, labels } = await modelsForRuntime(runtime);
-        return { models, current, labels };
-      } catch (err) {
-        return { models: [], current, error: err.message || 'Could not list models' };
-      }
-    }
     try {
-      const data: any = await fetchJson(
-        runtime.baseUrl.replace(/\/$/, '') + '/models',
-        runtime.accessToken
-      );
-      const models = (data.data || [])
-        .map((m) => m.id)
-        .filter((id) => typeof id === 'string')
-        .sort();
-      return { models, current };
+      const { models, labels } = await modelsOf(runtime);
+      return labels ? { models, current, labels } : { models, current };
     } catch (err) {
-      return { models: [], current, error: err.message || 'Could not reach the AI server' };
+      const fallback = runtime.kind === 'openai' ? 'Could not reach the AI server' : 'Could not list models';
+      return { models: [], current, error: err.message || fallback };
     }
   },
 
@@ -412,6 +399,48 @@ async function routeChat(messages, sender, emitter, opts) {
   });
   emitter.emit('done', {});
 }
+
+// The models a runtime offers: a CLI's own list, or an OpenAI-compatible server's /models.
+async function modelsOf(runtime): Promise<{ models: string[]; labels?: Record<string, string> }> {
+  if (runtime.kind !== 'openai') {
+    const { models, labels } = await modelsForRuntime(runtime);
+    return { models, labels };
+  }
+  const data: any = await fetchJson(runtime.baseUrl.replace(/\/$/, '') + '/models', runtime.accessToken);
+  const models = (data.data || [])
+    .map((m) => m.id)
+    .filter((id) => typeof id === 'string')
+    .sort();
+  return { models };
+}
+
+// Every runtime this computer can answer with, and its models, for the phone's AI panel to pick
+// from (the Bridge's RUNTIMES frame, #312). A runtime that doesn't answer in a few seconds is left
+// with no models; the phone shows it as not reachable.
+export async function runtimeChoices() {
+  const catalog = await listRuntimeCatalog();
+  const { detected, servers } = await getActiveRuntime();
+  const byId = new Map([...detected, ...servers].map((r: any) => [r.id, r]));
+  const within = (p, ms) =>
+    Promise.race([p, new Promise((_, reject) => setTimeout(() => reject(new Error('timed out')), ms))]);
+  const runtimes = await Promise.all(
+    catalog.runtimes.map(async (r) => {
+      const runtime: any = byId.get(r.id);
+      let models: string[] = [];
+      let labels: Record<string, string> = {};
+      if (runtime && r.available) {
+        try {
+          const got: any = await within(modelsOf(runtime), 5000);
+          models = got.models.slice(0, 100);
+          labels = got.labels || {};
+        } catch {}
+      }
+      return { id: r.id, name: r.name, kind: r.kind, available: r.available && models.length > 0, models, labels };
+    })
+  );
+  return { active: catalog.active, model: catalog.model || '', runtimes };
+}
+aiBridge.setRuntimeChoices(runtimeChoices);
 
 // Serve side of the Bridge: run a full turn on behalf of a remote Client. Registered once, at
 // module load. The loop + tools are the SAME runChat used locally; only the plumbing differs —
@@ -1010,10 +1039,25 @@ async function runChat(messages, sender, emitter, opts: any = {}) {
     linuxTurnHere || linuxGrowHere ? linuxState() : null,
   ]);
   const systemPrompt = resolved.systemPrompt;
-  const runtime = active.runtime;
+  let runtime = active.runtime;
   // Model is a user preference, never a Drive's to set — the chat UI's picker (opts.model, e.g.
   // the AI sidebar's per-site choice) wins over the global default setting.
-  const model = opts.model || active.model;
+  let model = opts.model || active.model;
+  // The phone's AI panel can pick another of this computer's runtimes than the AI page's (#312).
+  // Only that stage: a page's own opts never choose a runtime.
+  if (opts.stage === 'phone' && typeof opts.runtimeId === 'string' && opts.runtimeId) {
+    const chosen = await getRuntimeById(opts.runtimeId);
+    const picked: any = chosen.runtime;
+    if (!picked || picked.available === false) {
+      throw new Error(
+        `${picked?.name || 'That AI runtime'} isn't available on this computer now. Pick another runtime in the AI panel's menu.`
+      );
+    }
+    if (picked.id !== runtime?.id) {
+      runtime = picked;
+      model = opts.model || chosen.model || (await modelsOf(runtime).catch(() => ({ models: [] }))).models[0] || '';
+    }
+  }
 
   if (!runtime || runtime.available === false) {
     throw new Error(

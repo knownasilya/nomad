@@ -38,6 +38,17 @@ export async function getActiveRuntime() {
   return { runtime, model, servers, detected };
 }
 
+// A runtime by id, any the AI page lists (not just the active one), for a turn that picked its own
+// (the phone's AI panel, #312). `model` is the default model when it is the active runtime, else ''.
+// runtime is null when this computer has no runtime with that id.
+export async function getRuntimeById(id) {
+  const { servers, activeId, model } = await readConfig();
+  const detected = await detectRuntimes();
+  const runtime = [...detected, ...servers].find((r) => r.id === id) || null;
+  const active = pickActive(servers, detected, activeId);
+  return { runtime, model: runtime && active && runtime.id === active.id ? model : '' };
+}
+
 export async function listRuntimeCatalog() {
   const { servers, activeId, model } = await readConfig();
   const detected = await detectRuntimes();

@@ -106,13 +106,16 @@ export function createAiBridge ({ swarm, getVault }) {
       clientState: 'idle', // idle | authenticating | ready | denied | unavailable
       providerModel: null,
       readyWaiters: [],
-      clientReqs: new Map() // id -> { onChunk, onTool, onPrompt, resolve, reject }
+      clientReqs: new Map(), // id -> { onChunk, onTool, onPrompt, resolve, reject }
+      runtimeReqs: new Map() // id -> resolve, for RUNTIMES (listRuntimes)
     }
   }
 
   function cleanupPeer (peer) {
     for (const req of peer.clientReqs.values()) req.reject(new Error('AI Provider disconnected'))
     peer.clientReqs.clear()
+    for (const resolve of peer.runtimeReqs.values()) resolve(null)
+    peer.runtimeReqs.clear()
     for (const w of peer.readyWaiters) w(false)
     peer.readyWaiters = []
   }
@@ -132,7 +135,9 @@ export function createAiBridge ({ swarm, getVault }) {
   // onSteered({ ids, texts }) says the Provider's loop read them.
   async function requestRemoteChat ({ messages, opts = {}, signal = null, onChunk, onTool, onReasoning, onPrompt, onHeartbeat, steer = null, onSteered }) {
     install()
-    const peer = await pickProvider(signal)
+    // `provider`: the computer whose runtime the user picked (listRuntimes), tried first.
+    const peer = await pickProvider(signal, opts.provider || null)
+    const pickedHere = !opts.provider || peer.peerId === opts.provider
     const id = nextReqId()
     return new Promise((resolve, reject) => {
       peer.clientReqs.set(id, { onChunk, onTool, onReasoning, onPrompt, onHeartbeat, onSteered, resolve, reject })
@@ -151,7 +156,13 @@ export function createAiBridge ({ swarm, getVault }) {
           driveUrl: opts.driveUrl || null,
           allowWrite: opts.allowWrite,
           context: opts.context || null,
-          model: opts.model || null,
+          // A model and runtime picked on one computer mean nothing to another, so they go only to
+          // the computer they were picked on (`provider`), and the turn falls back to the computer's
+          // own choice when another one answers.
+          model: (pickedHere ? opts.model : null) || null,
+          // One of the Provider's runtimes the user picked in the AI panel (listRuntimes, #312); the
+          // Provider honors it on a personal turn only. null: the computer's own choice.
+          runtimeId: pickedHere && opts.personal === true && typeof opts.runtime === 'string' && opts.runtime ? opts.runtime : null,
           think: opts.think,
           effort: opts.effort || null,
           tools: opts.tools,
@@ -211,7 +222,42 @@ export function createAiBridge ({ swarm, getVault }) {
       case FRAME.ERROR:
       case FRAME.HEARTBEAT:
         return onClientStream(peer, f)
+      case FRAME.RUNTIMES_RESULT: {
+        const resolve = peer.runtimeReqs.get(f.id)
+        if (!resolve) return
+        peer.runtimeReqs.delete(f.id)
+        return resolve(f)
+      }
     }
+  }
+
+  // The runtimes and models each of the user's computers can answer with, for the AI panel's
+  // picker (#312). One entry per computer that is ready to serve: { provider, device, active,
+  // model, runtimes }, or { provider, device: null, older: true } for a Nomad too old to say.
+  async function listRuntimes ({ timeoutMs = 8000 } = {}) {
+    install()
+    const out = []
+    await Promise.all([...peers.values()].map(async (peer) => {
+      if (!(await ensureClientReady(peer))) return
+      const id = nextReqId()
+      const reply = await new Promise((resolve) => {
+        const timer = setTimeout(() => { peer.runtimeReqs.delete(id); resolve(null) }, timeoutMs)
+        peer.runtimeReqs.set(id, (f) => { clearTimeout(timer); resolve(f) })
+        sendFrame(peer, { t: FRAME.RUNTIMES, id })
+      })
+      if (!reply || !Array.isArray(reply.runtimes)) {
+        out.push({ provider: peer.peerId, device: null, older: true, active: '', model: peer.providerModel || '', runtimes: [] })
+        return
+      }
+      out.push({
+        provider: peer.peerId,
+        device: typeof reply.device === 'string' ? reply.device.slice(0, 100) : null,
+        active: typeof reply.active === 'string' ? reply.active : '',
+        model: typeof reply.model === 'string' ? reply.model : '',
+        runtimes: cleanRuntimes(reply.runtimes)
+      })
+    }))
+    return out
   }
 
   function onChallenge (peer, f) {
@@ -273,9 +319,11 @@ export function createAiBridge ({ swarm, getVault }) {
     }
   }
 
-  async function pickProvider (signal) {
+  async function pickProvider (signal, preferId = null) {
     install()
     const candidates = [...peers.values()]
+    const preferred = preferId && peers.get(preferId)
+    if (preferred && await ensureClientReady(preferred)) return preferred
     console.log('[ai-bridge] pickProvider: candidates', candidates.length, 'swarm conns', swarm?.connections ? [...swarm.connections].length : 0)
     if (!candidates.length) throw noProviderError()
     const attempts = candidates.map((peer) => ensureClientReady(peer).then((ok) => (ok ? peer : null)))
@@ -336,5 +384,18 @@ export function createAiBridge ({ swarm, getVault }) {
     return err
   }
 
-  return { install, requestRemoteChat }
+  return { install, requestRemoteChat, listRuntimes }
+}
+
+// A Provider's runtimes as the AI panel shows them: plain strings, bounded.
+function cleanRuntimes (list) {
+  const str = (v, n) => (typeof v === 'string' ? v.slice(0, n) : '')
+  return list.slice(0, 30).filter((r) => r && typeof r.id === 'string' && r.id).map((r) => {
+    const models = Array.isArray(r.models) ? r.models.filter((m) => typeof m === 'string' && m).slice(0, 100).map((m) => m.slice(0, 200)) : []
+    const labels = {}
+    if (r.labels && typeof r.labels === 'object') {
+      for (const m of models) if (typeof r.labels[m] === 'string') labels[m] = r.labels[m].slice(0, 200)
+    }
+    return { id: str(r.id, 200), name: str(r.name, 100) || str(r.id, 100), kind: str(r.kind, 20), available: r.available !== false && models.length > 0, models, labels }
+  })
 }
