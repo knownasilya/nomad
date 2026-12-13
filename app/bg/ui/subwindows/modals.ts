@@ -23,7 +23,7 @@ import { ModalActiveError } from 'beaker-error-constants';
 import * as tabManager from '../tabs/manager';
 import type { Tab } from '../tabs/manager';
 import modalsRPCManifest from '../../rpc-manifests/modals';
-import { findWebContentsParentWindow } from '../../lib/electron';
+import { findWebContentsParentWindow, raiseBrowserView } from '../../lib/electron';
 import * as filesystem from '../../filesystem/index';
 
 // globals
@@ -153,7 +153,7 @@ export function get(tab: Tab) {
 export function show(tab: Tab) {
   if (tab.id in views) {
     if (tab.browserWindow) {
-      tab.browserWindow.addBrowserView(views[tab.id]);
+      raiseBrowserView(tab.browserWindow, views[tab.id]);
     }
   }
 }

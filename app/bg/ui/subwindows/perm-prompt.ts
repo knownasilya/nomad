@@ -13,7 +13,7 @@ import * as rpc from 'pauls-electron-rpc';
 import * as tabManager from '../tabs/manager';
 import type { Tab } from '../tabs/manager';
 import permPromptRPCManifest from '../../rpc-manifests/perm-prompt';
-import { findWebContentsParentWindow } from '../../lib/electron';
+import { findWebContentsParentWindow, raiseBrowserView } from '../../lib/electron';
 
 // globals
 // =
@@ -108,7 +108,7 @@ export function get(tab: Tab) {
 export function show(tab: Tab) {
   if (tab.id in views) {
     if (tab.browserWindow) {
-      tab.browserWindow.addBrowserView(views[tab.id]);
+      raiseBrowserView(tab.browserWindow, views[tab.id]);
     }
   }
 }
