@@ -699,6 +699,8 @@ function onFocusLocation() {
 function onAppCommand(win, e, cmd) {
   // handles App Command events (Windows)
   // see https://electronjs.org/docs/all#event-app-command-windows
+  // A page in fullscreen (a game) keeps the mouse's back and forward buttons (app/lib/mouse-nav.ts).
+  if (tabManager.getActive(win)?.pageFullscreenPane) return;
   switch (cmd) {
     case 'browser-backward':
       tabManager.getActive(win).webContents.navigationHistory.goBack();
