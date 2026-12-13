@@ -63,6 +63,22 @@ function formatTime(ts) {
   });
 }
 
+// A tab's address, short: the host of a web page, the app of a nomad:// page, a drive's key cut
+// to its first characters.
+function tabPlace(url) {
+  try {
+    const u = new URL(url);
+    if (u.protocol === 'nomad:') return `nomad://${u.hostname}`;
+    if (u.protocol === 'hyper:') {
+      const h = u.hostname;
+      return `hyper://${/^[0-9a-f]{64}$/i.test(h) ? `${h.slice(0, 6)}…` : h}${u.pathname === '/' ? '' : u.pathname}`;
+    }
+    return u.hostname.replace(/^www\./, '') || url;
+  } catch {
+    return url;
+  }
+}
+
 const MIN_WIDTH = 280;
 const MAX_WIDTH = 640;
 
@@ -427,6 +443,32 @@ class ShellWindowAiSidebar extends LitElement {
 
     /* — a Job's run (bg/ai/job-chat.js) — */
 
+    .in-view {
+      display: flex;
+      align-items: baseline;
+      gap: 6px;
+      min-width: 0;
+      padding: 6px 14px;
+      border-bottom: 1px solid var(--ai-border);
+      color: var(--ai-text-muted);
+      font-size: 12px;
+      white-space: nowrap;
+    }
+    .in-view .fa-eye {
+      flex: none;
+      font-size: 11px;
+    }
+    .in-view-title {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      color: var(--ai-text);
+    }
+    .in-view-place {
+      flex: 1;
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
     .job-banner {
       display: flex;
       align-items: center;
@@ -1991,7 +2033,7 @@ class ShellWindowAiSidebar extends LitElement {
   _renderChat() {
     const canThink = this._think && this._reasoningModel !== false;
     return html`
-      ${this._sessionJob ? this._renderJobBanner() : ''}
+      ${this._sessionJob ? this._renderJobBanner() : this._renderInView()}
       ${this.messages.length === 0
         ? this._renderEmpty()
         : html`<div class="messages-wrap">
@@ -2166,6 +2208,23 @@ class ShellWindowAiSidebar extends LitElement {
   }
 
   // The open chat is a Job's run: it ran by itself, and maybe still is (bg/ai/job-chat.js).
+  // The tab the assistant works on (ADR-0021): the one in front, whichever it is (#301).
+  _renderInView() {
+    const url = this.activeTab?.url || '';
+    if (!url) return '';
+    const place = tabPlace(url);
+    const title = String(this.activeTab?.title || '').trim();
+    return html`<div
+      class="in-view"
+      title=${`The assistant works with the tab in front: ${url}`}
+      aria-label=${`The assistant sees ${title || place}`}
+    >
+      <span class="far fa-fw fa-eye"></span>
+      <span class="in-view-title">${title && title !== url ? title : place}</span>
+      ${title && title !== url ? html`<span class="in-view-place">${place}</span>` : ''}
+    </div>`;
+  }
+
   _renderJobBanner() {
     const job = this._sessionJob;
     return html`<div class="job-banner">
