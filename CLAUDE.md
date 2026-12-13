@@ -339,7 +339,7 @@ string and a saved chat carries them. Each turn leaves the oldest out past `IMAG
 own numbers in `AiPanel.tsx` and `pickImages.ts`. A sidebar or phone turn whose model can't see them
 (`modelSeesImages` in `ai.ts`: Claude and Cursor can, else the sidebar's Vision switch for the model,
 else Ollama's `/api/show`) gets a line in their place (`withoutImages`), never an error; the sidebar
-says so before sending (`aiShell.modelInfo`'s `images`). Pictures never go into a steered message.
+says so before sending (`aiShell.modelInfo`'s `images`). Pictures never go into a steered message: they can be added while the assistant works, and a message with them sent then waits in the queue and goes as the next turn when the answer ends (its Send now stops the answer). The rule is `afterTurn` in `app/lib/ai-images.ts`, with the phone's copy in `mobile/lib/aiSteer.ts`.
 
 ### Auto mode and what a prompt says (ADR-0055)
 

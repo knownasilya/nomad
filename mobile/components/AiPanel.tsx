@@ -8,7 +8,7 @@ import type { AiChatHandlers, AiChatHandle, AiPromptHandler, AppsResult } from '
 import { pickImages } from '../lib/pickImages'
 import { showLabel } from '../lib/tooltip'
 import { applyToolEvent, finishSteps as finishedSteps, savedSteps, stepsLabel, thoughtLabel, thinkClock, type Step, type SavedStep, type ThinkClock } from '../lib/aiSteps'
-import { applySteer, mergeUserTurns, newSteerId, type Queued } from '../lib/aiSteer'
+import { afterTurn, applySteer, mergeUserTurns, newSteerId, waitsForTurn, type NextMsg, type Queued } from '../lib/aiSteer'
 import Markdown from './Markdown'
 import { parseItemLink, type ItemLink } from '../lib/itemLinks'
 import ScreenHeader from './ScreenHeader'
@@ -198,8 +198,9 @@ export default function AiPanel ({ visible, onClose, url, title, space, spaceNs 
   const [queued, setQueuedState] = useState<Queued[]>([])
   const queuedRef = useRef<Queued[]>([])
   const setQueued = (next: Queued[]) => { queuedRef.current = next; setQueuedState(next) }
-  // Messages the Provider never read, sent as the next turn once this one has ended.
-  const [followUp, setFollowUp] = useState<string[] | null>(null)
+  // Messages the Provider never read (and ones with photos, which wait), sent as the next turn once
+  // this one has ended.
+  const [followUp, setFollowUp] = useState<NextMsg[] | null>(null)
   // What the agent did and is doing in this turn, so a long tool phase (drive I/O + model
   // round-trips, no streamed text) doesn't look frozen. A step runs until its tool ends or the
   // next text arrives (mobile/lib/aiSteps.ts).
@@ -323,23 +324,33 @@ export default function AiPanel ({ visible, onClose, url, title, space, spaceNs 
       return content === last.content ? prev : [...prev.slice(0, -1), { ...last, content }]
     })
 
-  // While the AI works, a message steers it (text only; photos wait for the next turn).
-  const canSend = !attaching && (busy
-    ? !!input.trim() && attachments.length === 0
-    : !!input.trim() || attachments.length > 0)
+  // While the AI works, a message steers it; one with photos waits for the next turn (afterTurn).
+  const canSend = !attaching && (!!input.trim() || attachments.length > 0)
 
   const finishSteps = () => putSteps(finishedSteps(stepsRef.current))
   const endTurn = () => { settleAnswer(); settleLast(); setBusy(false); putSteps([]); handleRef.current = null }
-  // Stopped or failed: what the AI never read goes back in the input, for the person to send or not.
+  // Stopped or failed: what the AI never read goes back in the input, photos too, for the person to
+  // send or not. A Send now on a message with photos stopped the answer to send it: it all goes.
   const returnQueued = () => {
-    const left = queuedRef.current.map((q) => q.text)
+    const plan = afterTurn(queuedRef.current, { answered: false, room: MAX_IMAGES - attachments.length })
     setQueued([])
-    if (left.length) setInput((prev) => [...left, prev.trim()].filter(Boolean).join('\n\n'))
+    if (!plan) return
+    if ('send' in plan) { setFollowUp(plan.send); return }
+    const { text, images } = plan.back
+    if (text) setInput((prev) => [text, prev.trim()].filter(Boolean).join('\n\n'))
+    if (images.length) setAttachments((prev) => [...prev, ...images].slice(0, MAX_IMAGES))
   }
 
   const send = () => {
     const text = input.trim()
     if (!canSend) return
+    if (busy && attachments.length) {
+      // Steering takes text only: a message with photos waits for this answer to end.
+      setQueued([...queuedRef.current, { id: newSteerId(), text, images: attachments }])
+      setInput('')
+      setAttachments([])
+      return
+    }
     if (busy) {
       // The AI reads it at its next step: after the tool it's running, or before it would stop.
       const id = newSteerId()
@@ -366,22 +377,26 @@ export default function AiPanel ({ visible, onClose, url, title, space, spaceNs 
     if (history && !busy) startTurn(history)
   }
 
-  // Send now: the Provider stops the AI's current step, and it reads this message at once.
+  // Send now: the Provider stops the AI's current step, and it reads this message at once. One
+  // with photos can't go into this turn: the answer stops, and it goes as the next one.
   const sendNow = (id: string) => {
+    const item = queuedRef.current.find((q) => q.id === id)
     setQueued(queuedRef.current.map((q) => (q.id === id ? { ...q, now: true } : q)))
+    if (waitsForTurn(item)) { stop(); return }
     handleRef.current?.steerNow(id)
   }
 
   const unqueue = (id: string) => {
+    const item = queuedRef.current.find((q) => q.id === id)
     setQueued(queuedRef.current.filter((q) => q.id !== id))
-    handleRef.current?.unsteer(id)
+    if (!waitsForTurn(item)) handleRef.current?.unsteer(id)
   }
 
   // Messages the last turn never read: they go now, as one turn.
   useEffect(() => {
     if (!followUp || busy) return
     setFollowUp(null)
-    startTurn([...messages, ...followUp.map((content): ChatMsg => ({ role: 'user', content }))])
+    startTurn([...messages, ...followUp])
   }, [followUp, busy])
 
   const startTurn = (history: ChatMsg[]) => {
@@ -438,9 +453,9 @@ export default function AiPanel ({ visible, onClose, url, title, space, spaceNs 
       },
       onDone: () => {
         endTurn()
-        const left = queuedRef.current.map((q) => q.text)
+        const plan = afterTurn(queuedRef.current, { answered: true, room: MAX_IMAGES })
         setQueued([])
-        if (left.length) setFollowUp(left)
+        if (plan && 'send' in plan) setFollowUp(plan.send)
       },
       onError: (message) => { endTurn(); returnQueued(); setError(message) },
       onPrompt: onPrompt
@@ -550,7 +565,7 @@ export default function AiPanel ({ visible, onClose, url, title, space, spaceNs 
   }
 
   const chooseAttach = () => {
-    if (busy || attaching || attachments.length >= MAX_IMAGES) return
+    if (attaching || attachments.length >= MAX_IMAGES) return
     Alert.alert('Add a photo', undefined, [
       { text: 'Cancel', style: 'cancel' },
       { text: 'Take photo', onPress: () => attach('camera') },
@@ -873,9 +888,16 @@ export default function AiPanel ({ visible, onClose, url, title, space, spaceNs 
           {busy && renderSteps()}
           {queued.map((q) => (
             <View key={q.id} style={s.userMsg}>
-              <View style={[s.bubble, s.userBubble, s.queuedBubble]}>
-                <Text style={s.userText}>{q.text}</Text>
-              </View>
+              {waitsForTurn(q) && (
+                <View style={[s.userImages, s.queuedImages]}>
+                  {q.images!.map((uri, j) => <Image key={j} source={{ uri }} style={s.userImage} />)}
+                </View>
+              )}
+              {!!q.text && (
+                <View style={[s.bubble, s.userBubble, s.queuedBubble]}>
+                  <Text style={s.userText}>{q.text}</Text>
+                </View>
+              )}
               <View style={s.queuedRow}>
                 {q.now ? (
                   <>
@@ -885,13 +907,15 @@ export default function AiPanel ({ visible, onClose, url, title, space, spaceNs 
                 ) : (
                   <>
                     <Icon name='clock' regular size={11} color={t.textMuted} />
-                    <Text style={s.queuedLabel}>Queued for the next step</Text>
+                    <Text style={s.queuedLabel}>{waitsForTurn(q) ? 'Sent when the AI is done' : 'Queued for the next step'}</Text>
                     <Pressable
                       style={({ pressed }) => [s.sendNowBtn, pressed && s.sendNowPressed]}
                       onPress={() => sendNow(q.id)}
                       hitSlop={8}
                       accessibilityRole='button'
-                      accessibilityLabel='Send now. Stops what the AI is doing so it reads this at once.'
+                      accessibilityLabel={waitsForTurn(q)
+                        ? 'Send now. Stops the AI’s answer and sends this with its photos.'
+                        : 'Send now. Stops what the AI is doing so it reads this at once.'}
                     >
                       <Icon name='paper-plane' size={11} color={t.accent} />
                       <Text style={s.sendNowText}>Send now</Text>
@@ -997,7 +1021,7 @@ export default function AiPanel ({ visible, onClose, url, title, space, spaceNs 
                 icon='image'
                 label='Add a photo'
                 onPress={chooseAttach}
-                disabled={busy || attaching || attachments.length >= MAX_IMAGES}
+                disabled={attaching || attachments.length >= MAX_IMAGES}
                 color={t.textDim}
                 size={18}
                 style={s.toolBtn}
@@ -1048,10 +1072,10 @@ export default function AiPanel ({ visible, onClose, url, title, space, spaceNs 
                 <TouchableOpacity
                   style={[s.sendBtn, !canSend && s.sendDisabled]}
                   onPress={send}
-                  onLongPress={() => showLabel(busy ? 'Send now' : 'Send')}
+                  onLongPress={() => showLabel(!busy ? 'Send' : attachments.length ? 'Send when the AI is done' : 'Send now')}
                   disabled={!canSend}
                   accessibilityRole='button'
-                  accessibilityLabel={busy ? 'Send now; the AI reads it at its next step' : 'Send'}
+                  accessibilityLabel={!busy ? 'Send' : attachments.length ? 'Send when the AI is done, with its photos' : 'Send now; the AI reads it at its next step'}
                 >
                   <Icon name='arrow-up' size={15} color={t.onAccent} />
                 </TouchableOpacity>
@@ -1160,6 +1184,7 @@ function makeStyles (t: Theme) {
     stopBtn: { backgroundColor: t.danger },
     retrySendBtn: { backgroundColor: 'transparent', borderWidth: 1, borderColor: t.danger },
     // A message waiting for the AI's next step: the user's bubble, dimmed, with a dashed edge.
+    queuedImages: { opacity: 0.7 },
     queuedBubble: { opacity: 0.7, borderWidth: 1, borderStyle: 'dashed', borderColor: t.trustText },
     queuedRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
     queuedLabel: { color: t.textMuted, fontSize: 12 },

@@ -7,7 +7,16 @@ import { splitGenUi } from '../../lib/genui/segments.mjs';
 import { mergeUserTurns } from '../../bg/ai/steering.mjs';
 import { parseItemLink } from '../../../shared/item-links.mjs';
 import { mdToHtml } from '../../lib/ai-markdown';
-import { MAX_IMAGES, fitImages, isImageFile, readImageFiles, roomFor, skippedText } from '../../lib/ai-images';
+import {
+  MAX_IMAGES,
+  afterTurn,
+  fitImages,
+  isImageFile,
+  readImageFiles,
+  roomFor,
+  skippedText,
+  waitsForTurn,
+} from '../../lib/ai-images';
 import {
   applyToolEvent,
   finishSteps,
@@ -1062,6 +1071,12 @@ class ShellWindowAiSidebar extends LitElement {
       color: var(--ai-text);
       border: 1px dashed var(--ai-accent);
     }
+    .screenshots.user.queued .screenshot {
+      border-style: dashed;
+      border-color: var(--ai-accent);
+      opacity: 0.85;
+      cursor: default;
+    }
     .queued-note {
       align-self: flex-end;
       display: flex;
@@ -1425,13 +1440,15 @@ class ShellWindowAiSidebar extends LitElement {
     this._sessions = [];
     this._sessionsOpen = false;
     // Messages sent while a turn runs, waiting for the assistant's next step: { id, text }
-    // (bg/ai/steering.mjs). _turnId names the running turn to bg.
+    // (bg/ai/steering.mjs), or for the turn to end when they have pictures: { id, text, images }
+    // (lib/ai-images.ts afterTurn). _turnId names the running turn to bg.
     this._queued = [];
     // Drawings pinned to the home page from this sidebar: program -> { busy } | { id } | { error }.
     this._pins = new Map();
     this._turnId = null;
     // Pictures for the next message, as data:image/jpeg URLs (lib/ai-images.ts): from the picture
-    // button, a paste, or a drop anywhere on the sidebar. _attachNote says why some weren't added.
+    // button, a paste, or a drop anywhere on the sidebar, also while the assistant works.
+    // _attachNote says why some weren't added.
     this._attachments = [];
     this._attaching = false;
     this._attachNote = '';
@@ -2010,7 +2027,7 @@ class ShellWindowAiSidebar extends LitElement {
                 : 'Add pictures (you can also paste or drop them here)'}
               aria-label="Add pictures"
               @click=${this._pickImages}
-              ?disabled=${this.streaming || this._attaching || this._attachments.length >= MAX_IMAGES}
+              ?disabled=${this._attaching || this._attachments.length >= MAX_IMAGES}
             >
               <span class="far fa-fw fa-image"></span>
             </button>
@@ -2120,13 +2137,15 @@ class ShellWindowAiSidebar extends LitElement {
               >
                 <span class="fas fa-redo"></span>
               </button>`
-            : !this.streaming || this.draft.trim()
+            : !this.streaming || this._hasDraft()
               ? html`<button
                   class="send-btn"
-                  title=${this.streaming
-                    ? 'Send now (Enter). The assistant reads it at its next step.'
-                    : 'Send (Enter)'}
-                  aria-label=${this.streaming ? 'Send now' : 'Send'}
+                  title=${!this.streaming
+                    ? 'Send (Enter)'
+                    : this._attachments.length
+                      ? 'Send (Enter). It goes when the assistant is done, with its pictures.'
+                      : 'Send now (Enter). The assistant reads it at its next step.'}
+                  aria-label=${!this.streaming ? 'Send' : this._attachments.length ? 'Send when the assistant is done' : 'Send now'}
                   @click=${this._send}
                   ?disabled=${!this._hasDraft() || this._attaching}
                 >
@@ -2507,18 +2526,29 @@ class ShellWindowAiSidebar extends LitElement {
 
   // A message sent while the assistant works, until its next step reads it.
   // Send now stops what the assistant is doing at this moment, so it reads the message at once.
+  // A message waiting while the assistant works. Text goes at its next step; one with pictures
+  // when this answer ends, or at once with Send now, which stops the answer.
   _renderQueued(q) {
+    const pictures = waitsForTurn(q);
     return html`
-      <div class="msg user queued">${q.text}</div>
+      ${pictures
+        ? html`<div class="screenshots user queued">
+            ${q.images.map((src, j) => html`<img class="screenshot" src=${src} alt="Your picture ${j + 1}" />`)}
+          </div>`
+        : ''}
+      ${q.text ? html`<div class="msg user queued">${q.text}</div>` : ''}
       <div class="queued-note">
         ${q.now
           ? html`<span class="fas fa-fw fa-spinner fa-spin"></span> Sending now…`
           : this._followingJob
             ? html`<span class="far fa-fw fa-clock"></span> Sent when the Job is done`
-            : html`<span class="far fa-fw fa-clock"></span> Queued for the assistant's next step
+            : html`<span class="far fa-fw fa-clock"></span>
+              ${pictures ? 'Sent when the assistant is done' : 'Queued for the assistant\'s next step'}
               <button
                 class="msg-action send-now"
-                title="Stop what the assistant is doing and send this now"
+                title=${pictures
+                  ? 'Stop the assistant’s answer and send this now'
+                  : 'Stop what the assistant is doing and send this now'}
                 @click=${() => this._sendNow(q.id)}
               >
                 <span class="fas fa-fw fa-paper-plane"></span> Send now
@@ -2616,7 +2646,7 @@ class ShellWindowAiSidebar extends LitElement {
     if (!this._isFileDrag(e)) return;
     e.preventDefault();
     e.stopPropagation();
-    e.dataTransfer.dropEffect = this.streaming || !this.activeTab ? 'none' : 'copy';
+    e.dataTransfer.dropEffect = !this.activeTab ? 'none' : 'copy';
   }
 
   _onDragLeave(e) {
@@ -2631,12 +2661,12 @@ class ShellWindowAiSidebar extends LitElement {
     e.stopPropagation();
     this._dragDepth = 0;
     this._dropping = false;
-    if (this.streaming || !this.activeTab || this._sessionsOpen) return;
+    if (!this.activeTab || this._sessionsOpen) return;
     await this._addImageFiles(Array.from(e.dataTransfer.files || []));
   }
 
   async _addImageFiles(files) {
-    if (!files.length || this.streaming || this._attaching) return;
+    if (!files.length || this._attaching) return;
     this._attaching = true;
     this._attachNote = '';
     try {
@@ -2693,8 +2723,8 @@ class ShellWindowAiSidebar extends LitElement {
     const text = this.draft.trim();
     const images = this._attachments;
     if ((!text && !images.length) || !this.activeTab || this._attaching) return;
-    // Pictures go with a new turn, not into one that runs (the button is off while it runs).
-    if (this.streaming) return text ? this._steer(text) : undefined;
+    // While a turn runs, text steers it; a message with pictures waits for it to end.
+    if (this.streaming) return images.length ? this._queueForNextTurn(text, images) : this._steer(text);
     this.draft = '';
     this._attachments = [];
     this._attachNote = '';
@@ -2720,8 +2750,27 @@ class ShellWindowAiSidebar extends LitElement {
     }
   }
 
+  // A message with pictures, sent while the assistant works. Steering takes text only, so it
+  // waits in the queue and goes as the next turn when this one ends (lib/ai-images.ts afterTurn).
+  async _queueForNextTurn(text, images) {
+    const item = { id: `s_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`, text, images };
+    this._queued = [...this._queued, item];
+    this.draft = '';
+    this._attachments = [];
+    this._attachNote = '';
+    await this.updateComplete;
+    this._autosize();
+    this._scrollToBottom();
+  }
+
   async _sendNow(id) {
+    const item = this._queued.find((q) => q.id === id);
     this._queued = this._queued.map((q) => (q.id === id ? { ...q, now: true } : q));
+    // One with pictures can't go into this turn: the answer stops, and it goes as the next one.
+    if (waitsForTurn(item)) {
+      this._stopChat?.();
+      return;
+    }
     try {
       await bg.aiShell.steerNow(this._turnId, id);
     } catch (e) {
@@ -2730,8 +2779,9 @@ class ShellWindowAiSidebar extends LitElement {
   }
 
   async _unqueue(id) {
+    const item = this._queued.find((q) => q.id === id);
     this._queued = this._queued.filter((q) => q.id !== id);
-    if (this._followingJob) return;
+    if (this._followingJob || waitsForTurn(item)) return;
     try {
       await bg.aiShell.unsteer(this._turnId, id);
     } catch {
@@ -2991,8 +3041,9 @@ class ShellWindowAiSidebar extends LitElement {
       iterator?.return?.();
       this._stopChat = null;
       // Messages the turn never read. After an answer they go as the next turn; after a Stop or an
-      // error they go back in the input, for the user to send or not.
-      const left = this._turnId === turnId ? this._queued.map((q) => q.text) : [];
+      // error they go back in the input, pictures too, for the user to send or not
+      // (lib/ai-images.ts afterTurn).
+      const left = this._turnId === turnId ? this._queued : [];
       if (this._turnId === turnId) {
         this._queued = [];
         this._turnId = null;
@@ -3017,14 +3068,20 @@ class ShellWindowAiSidebar extends LitElement {
       }
       sync();
       if (!job) await this._saveSession(turnSessionId, turnMessages, turnJob);
-      if (left.length) {
-        if (stopped || failed || !isCurrent()) {
-          this.draft = [...left, this.draft.trim()].filter(Boolean).join('\n\n');
-          await this.updateComplete;
-          this._autosize();
-        } else {
-          this._runTurn(left);
-        }
+      // A Send now for pictures stopped this turn to send them, but not into another chat.
+      const plan = afterTurn(isCurrent() ? left : left.map(({ now, ...q }) => q), {
+        answered: !stopped && !failed && isCurrent(),
+        room: roomFor(this._attachments.length),
+      });
+      if (plan && 'send' in plan) {
+        this._runTurn(plan.send);
+      } else if (plan) {
+        const { text, images, dropped } = plan.back;
+        this.draft = [text, this.draft.trim()].filter(Boolean).join('\n\n');
+        if (images.length) this._attachments = [...this._attachments, ...images];
+        if (dropped) this._attachNote = skippedText({ tooMany: dropped });
+        await this.updateComplete;
+        this._autosize();
       }
     }
   }
