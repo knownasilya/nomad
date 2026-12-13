@@ -407,7 +407,8 @@ export default function Browser () {
   const recentsRef = useRef<RecentsSheetHandle>(null)
   const openRecents = useCallback(() => {
     const tab = tabsRef.current.find((tb) => tb.id === activeIdRef.current)
-    recentsRef.current?.open(tab && tab.kind !== 'home' ? tab.url : '')
+    const page = tab && tab.kind !== 'home' && tab.url ? { url: tab.url, title: tab.title } : null
+    recentsRef.current?.open(page ? page.url : '', page)
   }, [])
   // Leave typing an address: the card closes (a tab switch, the tab grid, the widget's other links).
   const leaveAddress = useCallback(() => recentsRef.current?.close(), [])

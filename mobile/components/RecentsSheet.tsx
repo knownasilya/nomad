@@ -1,5 +1,6 @@
 import { forwardRef, memo, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react'
-import { View, Text, TextInput, Pressable, FlatList, Keyboard, Platform, StyleSheet, useWindowDimensions, type ListRenderItem } from 'react-native'
+import { View, Text, TextInput, Pressable, FlatList, Keyboard, Platform, Share, StyleSheet, useWindowDimensions, type ListRenderItem } from 'react-native'
+import * as Clipboard from 'expo-clipboard'
 import BottomSheet from './BottomSheet'
 import Icon from './Icon'
 import IconButton from './IconButton'
@@ -9,14 +10,21 @@ import { useTheme, radius, space, type Theme } from '../lib/theme'
 import type { SavedSite } from '../lib/usePersistence'
 import { useNameMatches, type Names } from '../lib/useNames'
 import { useSelectAllOnFocus } from '../lib/selectAllOnFocus'
+import { showLabel } from '../lib/tooltip'
 
 // The browser screen opens and closes the card through this handle, so opening it draws only the
 // card, never the whole browser screen behind it (its tabs, kept WebViews and address bar).
 export interface RecentsSheetHandle {
   // Open the card. `query` is the tab's address: the field starts with it, all selected, so typing
-  // replaces it; until it is changed the list isn't filtered by it.
-  open: (query: string) => void
+  // replaces it; until it is changed the list isn't filtered by it. `page` is the page the tab
+  // shows (none on a new tab): the card's top row is that page, with Copy link, Share and Edit.
+  open: (query: string, page?: CurrentPage | null) => void
   close: () => void
+}
+
+export interface CurrentPage {
+  url: string
+  title: string
 }
 
 interface Props {
@@ -54,10 +62,11 @@ const RecentsSheet = forwardRef<RecentsSheetHandle, Props>(function RecentsSheet
   const [query, setQuery] = useState('')
   // The field still holds the tab's address as it came: the list shows every recent site.
   const [edited, setEdited] = useState(false)
+  const [page, setPage] = useState<CurrentPage | null>(null)
   const selectAll = useSelectAllOnFocus()
   const armSelectAll = selectAll.arm
   useImperativeHandle(ref, () => ({
-    open: (q: string) => { setQuery(q); setEdited(false); armSelectAll(); setVisible(true) },
+    open: (q: string, p?: CurrentPage | null) => { setQuery(q); setEdited(false); setPage(p?.url ? p : null); armSelectAll(); setVisible(true) },
     close: () => setVisible(false)
   }), [armSelectAll])
   const close = useCallback(() => setVisible(false), [])
@@ -80,9 +89,11 @@ const RecentsSheet = forwardRef<RecentsSheetHandle, Props>(function RecentsSheet
     if (!visible) return null
     const named = nameMatches.map((r) => ({ url: `hyper://${r.name}/`, title: r.title || r.url, ts: 0, name: r.name }))
     const seen = new Set(named.map((n) => n.url.toLowerCase()))
+    // The page the tab shows is the row at the top, so the list leaves it out until the field changes.
+    if (page && !edited) seen.add(page.url.toLowerCase())
     const recent = suggest(filter, 50, { keepExact: true }).filter((r) => !seen.has(r.url.toLowerCase()))
     return [...named, ...recent]
-  }, [visible, suggest, filter, nameMatches])
+  }, [visible, suggest, filter, nameMatches, page, edited])
   const lastItems = useRef<Item[]>([])
   if (built) lastItems.current = built
   const items = built || lastItems.current
@@ -106,6 +117,26 @@ const RecentsSheet = forwardRef<RecentsSheetHandle, Props>(function RecentsSheet
     onGoRef.current(text)
   }, [])
 
+  // The page's own actions. Copy keeps the card open (the address is often pasted somewhere next,
+  // or a new one typed); Share hands over to Android's share sheet, so the card goes. Edit keeps the
+  // address but drops the selection, the cursor at its end, so a part of it can be changed.
+  const copyPage = useCallback((url: string) => {
+    Clipboard.setStringAsync(url).then(() => showLabel('Link copied')).catch(() => {})
+  }, [])
+  const sharePage = useCallback((p: CurrentPage) => {
+    Keyboard.dismiss()
+    setVisible(false)
+    Share.share({ message: p.url, title: p.title || undefined }).catch(() => {})
+  }, [])
+  const editPage = useCallback((url: string) => {
+    setQuery(url)
+    const input = inputRef.current
+    if (!input) return
+    input.focus()
+    // After the value is in: the field may be laid out again with it first.
+    requestAnimationFrame(() => input.setSelection?.(url.length, url.length))
+  }, [])
+
   const q = filter.trim()
   const renderItem: ListRenderItem<Item> = useCallback(({ item, index }) => (
     <Row item={item} divider={index > 0} icon={iconFor(item.url)} onOpen={open} onForget={forget} s={s} t={t} />
@@ -113,9 +144,13 @@ const RecentsSheet = forwardRef<RecentsSheetHandle, Props>(function RecentsSheet
 
   return (
     <BottomSheet visible={visible} onClose={close} onShow={focusField} style={[s.sheet, { maxHeight: screenH * 0.85 }]}>
-      <View style={s.head}>
-        <Text style={s.title} accessibilityRole='header'>Recent sites</Text>
-      </View>
+      {page ? (
+        <PageRow page={page} icon={iconFor(page.url)} onCopy={copyPage} onShare={sharePage} onEdit={editPage} s={s} t={t} />
+      ) : (
+        <View style={s.head}>
+          <Text style={s.title} accessibilityRole='header'>Recent sites</Text>
+        </View>
+      )}
       <View style={s.searchWrap}>
         <Icon name='search' size={14} color={t.textMuted} />
         <TextInput
@@ -173,6 +208,47 @@ export default memo(RecentsSheet)
 
 const keyOf = (it: Item) => it.url
 
+interface PageRowProps {
+  page: CurrentPage
+  icon: string | undefined
+  onCopy: (url: string) => void
+  onShare: (page: CurrentPage) => void
+  onEdit: (url: string) => void
+  s: ReturnType<typeof makeStyles>
+  t: Theme
+}
+
+// The page the tab shows, at the top of the card, as Chrome shows it over its suggestions: what it
+// is, and the three things done most with its address. Copy says so for a moment (its icon turns to
+// a check) as well as with Android's toast.
+const PageRow = memo(function PageRow ({ page, icon, onCopy, onShare, onEdit, s, t }: PageRowProps) {
+  const [copied, setCopied] = useState(false)
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  useEffect(() => () => { if (timer.current) clearTimeout(timer.current) }, [])
+  useEffect(() => { setCopied(false) }, [page.url])
+  const copy = () => {
+    onCopy(page.url)
+    setCopied(true)
+    if (timer.current) clearTimeout(timer.current)
+    timer.current = setTimeout(() => { timer.current = null; setCopied(false) }, 1500)
+  }
+  const title = page.title && page.title !== page.url ? page.title : ''
+  return (
+    <View style={s.page}>
+      <SiteIcon url={page.url} title={page.title || page.url} uri={icon} size={28} />
+      <View style={s.text} accessible accessibilityLabel={title ? `This page: ${title}, ${page.url}` : `This page: ${page.url}`}>
+        <Text numberOfLines={1} style={s.rowTitle}>{title || page.url}</Text>
+        {title ? <Text numberOfLines={1} style={s.rowUrl}>{page.url}</Text> : null}
+      </View>
+      <View style={s.pageActions}>
+        <IconButton icon={copied ? 'check' : 'copy'} regular={!copied} label={copied ? 'Link copied' : 'Copy link'} onPress={copy} size={17} color={copied ? t.accent : t.textDim} />
+        <IconButton icon='share-alt' label='Share…' onPress={() => onShare(page)} size={17} />
+        <IconButton icon='pen' label='Edit address' onPress={() => onEdit(page.url)} size={16} />
+      </View>
+    </View>
+  )
+})
+
 interface RowProps {
   item: Item
   divider: boolean
@@ -223,6 +299,8 @@ function makeStyles (t: Theme) {
     sheet: { backgroundColor: t.surface, paddingBottom: space.sm },
     head: { paddingHorizontal: space.xl, paddingBottom: space.md },
     title: { color: t.text, fontSize: 16, fontWeight: '600' },
+    page: { flexDirection: 'row', alignItems: 'center', gap: space.md, paddingLeft: space.xl - 4, paddingRight: space.xs, marginTop: -space.sm, marginBottom: space.xs },
+    pageActions: { flexDirection: 'row', alignItems: 'center' },
     searchWrap: {
       flexDirection: 'row',
       alignItems: 'center',

@@ -13,8 +13,9 @@
 // - one finger, mostly down, not in a text field, and not zoomed in away from the top.
 // The listeners are passive, so they never hold up the page's scrolling.
 
-// Finger travel (dp) a pull needs before letting go reloads.
-export const PULL_TRIGGER = 110
+// Finger travel (dp) a pull needs before letting go reloads. 110 reloaded too easily: a short drag
+// down at the top of a page, meant as a scroll, set it off.
+export const PULL_TRIGGER = 170
 // How far down the circle can go, and where it waits while the page reloads (dp).
 export const PULL_MAX_OFFSET = 120
 export const PULL_REST_OFFSET = 64
@@ -40,7 +41,7 @@ export function parsePullMessage (msg: unknown): PullMessage | null {
 // Where the circle sits for a pull: it follows the finger, slower the further it goes.
 export function pullOffset (y: number): number {
   if (!(y > 0)) return 0
-  return PULL_MAX_OFFSET * (1 - Math.exp(-y / 160))
+  return PULL_MAX_OFFSET * (1 - Math.exp(-y / 220))
 }
 
 // 0 to 1, how close the pull is to reloading.
