@@ -1132,7 +1132,7 @@ async function runChat(messages, sender, emitter, opts: any = {}) {
     offerTools && personal && !job ? PERSONAL_PROMPT : '',
     offerTools && job ? JOB_PROMPT : '',
     // Every memory, with the ids forget takes (ADR-0032).
-    memoryOn ? aiMemory.memoryPromptText() : '',
+    memoryOn ? aiMemory.memoryPromptText({ canSave: offerTools && !job }) : '',
     // The user's skills by name and description; the model opens one with search (ADR-0034).
     offerTools && personal ? aiSkills.promptText() : '',
     offerTools && canControlPage ? PAGE_CONTROL_PROMPT : '',

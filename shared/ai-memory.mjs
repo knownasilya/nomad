@@ -111,10 +111,18 @@ export function searchMemories(list, query) {
 }
 
 // The block a personal turn's system prompt gets: every memory, newest first, each with the id
-// forget takes, up to MAX_PROMPT_CHARS. '' when there are none.
-export function memoryPrompt(list, { maxChars = MAX_PROMPT_CHARS } = {}) {
+// forget takes, up to MAX_PROMPT_CHARS. With none, a line saying so ('' when `canSave` is false).
+export function memoryPrompt(list, { maxChars = MAX_PROMPT_CHARS, canSave = true } = {}) {
   const rows = sortMemories((list || []).filter(isMemory));
-  if (!rows.length) return '';
+  // Said even with none, so the model knows memory is on and saves the first ones (#297). A turn
+  // that can't save (a Job) gets nothing.
+  if (!rows.length) {
+    if (!canSave) return '';
+    return (
+      "You don't remember anything about the user yet. When they tell you something lasting about " +
+      'themselves, save it with remember (see Memory above). The user sees and edits these on the AI page.'
+    );
+  }
   const lines = [];
   let used = 0;
   let left = 0;

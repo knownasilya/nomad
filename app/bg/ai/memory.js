@@ -74,8 +74,9 @@ export function get(id) {
 }
 
 // The system prompt block for a personal turn with memory on, or '' when there are none.
-export function memoryPromptText() {
-  return mem.memoryPrompt(list());
+/** @param {{ canSave?: boolean }} [opts] canSave: the turn has remember (not a Job) */
+export function memoryPromptText(opts = {}) {
+  return mem.memoryPrompt(list(), { canSave: opts.canSave !== false });
 }
 
 // Save a memory: a new one (no id) or new text for one. A new memory that says what another
