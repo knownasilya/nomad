@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { Modal, View, Text, TextInput, FlatList, Image, Pressable, ScrollView, ActivityIndicator, Alert, LayoutAnimation, StyleSheet, ToastAndroid, useWindowDimensions, type GestureResponderEvent } from 'react-native'
+import { Modal, View, Text, TextInput, FlatList, Image, Pressable, ScrollView, ActivityIndicator, Alert, LayoutAnimation, StyleSheet, useWindowDimensions, type GestureResponderEvent } from 'react-native'
 import AsyncStorage from '@react-native-async-storage/async-storage'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { WebView } from 'react-native-webview'
@@ -23,6 +23,8 @@ import ScreenHeader, { type HeaderAction } from './ScreenHeader'
 import AiOrigins from './AiOrigins'
 import { useRefreshControl } from './PullRefresh'
 import { useSelectAllOnFocus } from '../lib/selectAllOnFocus'
+import ToastHost from './ToastHost'
+import { toast } from '../lib/toast'
 
 interface Props {
   visible: boolean
@@ -405,7 +407,7 @@ export default function Assets ({ visible, onClose, openAssetId, openFolder, ope
 
   const copyLink = async (name: string, url: string) => {
     await Clipboard.setStringAsync(mdLink(name, url))
-    ToastAndroid.show('Link copied. Paste it in a note.', ToastAndroid.SHORT)
+    toast('Link copied. Paste it in a note.')
   }
 
   const saveTags = async (ids: string[], change: { add: string[]; remove: string[] }) => {
@@ -748,6 +750,7 @@ export default function Assets ({ visible, onClose, openAssetId, openFolder, ope
           </>
         )}
       </SafeAreaView>
+      <ToastHost />
     </Modal>
   )
 }
@@ -1132,6 +1135,7 @@ function Viewer ({ asset, many, canEdit, thumb, makeThumb, onThumb, call, onClos
         </SafeAreaView>
       )}
       {children}
+      <ToastHost />
     </Modal>
   )
 }

@@ -19,6 +19,7 @@ import type { Backend, DeviceSpace, DriveSync, VaultDevice, VaultMsg, VaultPeer 
 import type { Space } from '../lib/useSpaces'
 import { currentVersion } from '../lib/updater'
 import { useDesktopUpdates } from '../lib/deviceUpdates'
+import ToastHost from './ToastHost'
 
 const DEVICE_NAME_KEY = 'hb:deviceName'
 const DEFAULT_DEVICE_NAME = 'My phone'
@@ -472,6 +473,7 @@ export default function Devices ({ visible, onClose, pair, vaultStatus: vaultSta
           </ScrollView>
         )}
       </SafeAreaView>
+      <ToastHost />
     </Modal>
   )
 }

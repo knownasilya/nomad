@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { ActivityIndicator, Alert, Modal, View, Text, TextInput, Pressable, ScrollView, StyleSheet, ToastAndroid } from 'react-native'
+import { ActivityIndicator, Alert, Modal, View, Text, TextInput, Pressable, ScrollView, StyleSheet } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import * as Clipboard from 'expo-clipboard'
 import { useTheme, radius, space, type Theme } from '../lib/theme'
@@ -17,6 +17,8 @@ import SearchField, { Marked } from './SearchField'
 import { queryWords } from '../lib/search'
 import type { DriveSearch } from '../lib/useBackend'
 import { folderView, folderTrail, parentFolder } from '../lib/bookmarkFolders'
+import ToastHost from './ToastHost'
+import { toast } from '../lib/toast'
 
 export type Page = 'drives' | 'bookmarks' | 'history' | 'downloads'
 
@@ -111,7 +113,7 @@ export default function Library (props: Props) {
     const f = family
     const change = (on: boolean) => {
       props.setFamilyDrive!(d, on)
-        .then((next) => ToastAndroid.show(on ? `Only ${next.words} can sync ${d.name} now` : `Anyone with the link can sync ${d.name} again`, ToastAndroid.SHORT))
+        .then((next) => toast(on ? `Only ${next.words} can sync ${d.name} now` : `Anyone with the link can sync ${d.name} again`))
         .catch((err) => Alert.alert('Couldn’t change that', String(err?.message || err)))
     }
     return [{
@@ -148,7 +150,7 @@ export default function Library (props: Props) {
           active: !!p.keeps,
           onPress: () => {
             props.setPeerDrive!(p.key, d, !p.keeps).then((ok) => {
-              if (ok) ToastAndroid.show(p.keeps ? `${p.name} stops keeping ${d.name}` : `${p.name} will keep ${d.name} online`, ToastAndroid.SHORT)
+              if (ok) toast(p.keeps ? `${p.name} stops keeping ${d.name}` : `${p.name} will keep ${d.name} online`)
             }).catch((err) => Alert.alert('Couldn’t change that', String(err?.message || err)))
           }
         })
@@ -233,6 +235,7 @@ export default function Library (props: Props) {
           groups={[actions(), familyActions(), peerActions()]}
         />
       </SafeAreaView>
+      <ToastHost />
     </Modal>
   )
 }

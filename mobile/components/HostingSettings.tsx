@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { Modal, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native'
 import { radius, useTheme, type Theme } from '../lib/theme'
 import type { HostingMsg } from '../lib/useBackend'
+import ToastHost from './ToastHost'
 
 interface Props {
   visible: boolean
@@ -86,6 +87,7 @@ export default function HostingSettings ({ visible, onClose, hosting, onStatus }
           </View>
         </TouchableOpacity>
       </TouchableOpacity>
+      <ToastHost />
     </Modal>
   )
 }

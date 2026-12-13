@@ -21,6 +21,7 @@ import KeyboardInset from './KeyboardInset'
 import { queryWords, matchesWords, matchSnippet } from '../lib/search'
 import { parseItemLink } from '../lib/itemLinks'
 import { useRefreshControl } from './PullRefresh'
+import ToastHost from './ToastHost'
 
 const SAVE_DELAY = 800
 const VIEW_KEY = 'nomad-notes-view' // 'list' or 'canvas', the last one used
@@ -816,6 +817,7 @@ export default function Notes ({ visible, onClose, apps, onVaultChange, noteLive
         editable={editable}
         onChange={saveTopics}
       />
+      <ToastHost />
     </Modal>
   )
 }

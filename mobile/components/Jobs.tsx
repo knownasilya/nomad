@@ -12,6 +12,7 @@ import ScreenHeader from './ScreenHeader'
 import SearchField from './SearchField'
 import { queryWords, matchesWords } from '../lib/search'
 import { useRefreshControl } from './PullRefresh'
+import ToastHost from './ToastHost'
 
 interface Props {
   visible: boolean
@@ -246,6 +247,7 @@ export default function Jobs ({ visible, onClose, apps, onVaultChange, openJobId
         )}
       </SafeAreaView>
       <KeyboardInset onChange={setKeyboard} />
+      <ToastHost />
     </Modal>
   )
 }

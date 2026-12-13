@@ -2,6 +2,7 @@ import '../lib/log' // installs the [nomad] console prefix — keep first so all
 import { Stack } from 'expo-router'
 import { SafeAreaProvider } from 'react-native-safe-area-context'
 import { useTheme } from '../lib/theme'
+import ToastHost from '../components/ToastHost'
 
 export default function RootLayout () {
   const t = useTheme()
@@ -22,6 +23,8 @@ export default function RootLayout () {
             background (contentStyle). */}
         <Stack.Screen name='tabs' options={{ animation: 'fade', presentation: 'transparentModal' }} />
       </Stack>
+      {/* Toasts (lib/toast.ts): every Modal has its own host too. */}
+      <ToastHost />
     </SafeAreaProvider>
   )
 }

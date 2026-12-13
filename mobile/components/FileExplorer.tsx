@@ -27,6 +27,7 @@ import type { Backend } from '../lib/useBackend'
 import { pickMedia, pickFiles, type PickedFile } from '../lib/assetFiles'
 import { freeName } from '../lib/fileNames'
 import { useRefreshControl } from './PullRefresh'
+import ToastHost from './ToastHost'
 
 // The drive an explorer session targets. Always one you own (it carries `ns`),
 // so every op below opens it writable in the backend.
@@ -513,6 +514,7 @@ export default function FileExplorer ({ visible, drive, backend, onClose, onHist
           </Overlay>
         )}
       </SafeAreaView>
+      <ToastHost />
     </Modal>
   )
 }

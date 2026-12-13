@@ -13,6 +13,7 @@ import IconButton from './IconButton'
 import Icon from './Icon'
 import KeyboardInset from './KeyboardInset'
 import { showLabel } from '../lib/tooltip'
+import ToastHost from './ToastHost'
 
 export interface ChatAt { space?: string; channel?: string; thread?: string }
 
@@ -596,6 +597,7 @@ export default function Chat ({ visible, onClose, apps, onVaultChange, onChatEve
           groups={sp?.groups || []}
         />
       </SafeAreaView>
+      <ToastHost />
     </Modal>
   )
 }

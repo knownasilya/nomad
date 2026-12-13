@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from 'react'
-import { Platform, ToastAndroid } from 'react-native'
+import { Platform } from 'react-native'
+import { toast as showToast } from './toast'
 import AsyncStorage from '@react-native-async-storage/async-storage'
 import native from '../modules/nomad-updater'
 import { LATEST_RELEASE_URL, RECENT_RELEASES_URL, isNewer, pickNewestRelease, pickRelease, type Release } from './updateRelease'
@@ -74,7 +75,7 @@ export function currentVersion (): string | null {
 }
 
 function toast (text: string) {
-  if (Platform.OS === 'android') ToastAndroid.show(text, ToastAndroid.SHORT)
+  showToast(text)
 }
 
 // Rate-limited unless forced. Installs on its own when allowed, else the banner offers it.
@@ -114,7 +115,7 @@ export async function checkForUpdate ({ force = false } = {}): Promise<void> {
 export async function installUpdate (release: Release): Promise<void> {
   if (!native) return
   if (!native.canRequestInstalls()) {
-    if (Platform.OS === 'android') ToastAndroid.show('Allow Nomad to install updates, then tap Update again', ToastAndroid.LONG)
+    showToast('Allow Nomad to install updates, then tap Update again', true)
     native.openInstallSettings()
     return
   }

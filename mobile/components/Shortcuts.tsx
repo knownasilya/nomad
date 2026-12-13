@@ -7,6 +7,7 @@ import type { SavedSite } from '../lib/usePersistence'
 import SiteIcon from './SiteIcon'
 import ScreenHeader from './ScreenHeader'
 import Icon from './Icon'
+import ToastHost from './ToastHost'
 
 const ICON = 30
 
@@ -142,6 +143,7 @@ function AddShortcut ({ visible, pins, iconFor, suggest, onClose, onPick }: {
           )}
         </ScrollView>
       </SafeAreaView>
+      <ToastHost />
     </Modal>
   )
 }

@@ -3,6 +3,7 @@ import { Animated, Easing, Modal, PanResponder, Pressable, StyleSheet, View, use
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { useTheme, radius } from '../lib/theme'
 import KeyboardInset from './KeyboardInset'
+import ToastHost from './ToastHost'
 
 interface Props {
   visible: boolean
@@ -109,6 +110,7 @@ export default function BottomSheet ({ visible, onClose, style, handle = true, o
           </Animated.View>
         </View>
       </View>
+      <ToastHost />
     </Modal>
   )
 }
