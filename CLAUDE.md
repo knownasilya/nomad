@@ -1171,6 +1171,9 @@ Every new or changed screen must work in light **and** dark, and look like its n
   hand-built icon-only Pressable needs `accessibilityLabel` and `onLongPress={() => showLabel(…)}`
   (`mobile/lib/tooltip.ts`). `scripts/check-icon-buttons.mjs` (`npm run check:icons`, and
   `tests/unit/icon-button-labels.test.js`) fails on one that doesn't.
+- **Toasts on the phone** are the app's own (`toast()` in `mobile/lib/toast.ts`, drawn by
+  `components/ToastHost.tsx`; a tap or a swipe to the side takes one away), never `ToastAndroid`.
+  A Modal is its own window, so every `<Modal>` ends with a `<ToastHost />` (the newest host shows it).
 - **Every page names what's open in the tab title.** A desktop `nomad://` app sets `document.title`
   as `<open item> · <sub-page> · <App>`, leaving out what isn't there (`Groceries · Notes`,
   `Jobs · My Library`, `Reading log · Reader`), and goes back to the plain app name when nothing is

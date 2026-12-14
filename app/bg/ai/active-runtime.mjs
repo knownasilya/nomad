@@ -9,13 +9,14 @@ import { createAgentReducer, parseClaudeModels, parseCursorModels } from './agen
 import { CLAUDE_MODELS, resolveServers, pickActive, sameBaseUrl } from './runtimes.mjs';
 
 async function readConfig() {
-  const [raw, legacyUrl, legacyToken, active, model, migrated] = await Promise.all([
+  const [raw, legacyUrl, legacyToken, active, model, migrated, perRuntime] = await Promise.all([
     settingsDb.get('ai_servers'),
     settingsDb.get('ai_base_url'),
     settingsDb.get('ai_access_token'),
     settingsDb.get('ai_active'),
     settingsDb.get('ai_default_model'),
     settingsDb.get('ai_runtimes_migrated'),
+    settingsDb.get('ai_runtime_models'),
   ]);
   const already = Number(migrated) === 1;
   const { servers, changed } = resolveServers(raw, legacyUrl, legacyToken, already);
@@ -28,7 +29,18 @@ async function readConfig() {
     }
   }
   if (!already) await settingsDb.set('ai_runtimes_migrated', 1);
-  return { servers, activeId, model: typeof model === 'string' ? model : '' };
+  return { servers, activeId, model: typeof model === 'string' ? model : '', models: runtimeModels(perRuntime) };
+}
+
+// The model each runtime uses, by runtime id (the AI page's Model field, kept per runtime, #298).
+// ai_default_model stays the active runtime's, so everything that reads it still does.
+/** @returns {Record<string, string>} */
+export function runtimeModels(raw) {
+  /** @type {Record<string, string>} */
+  const out = {};
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out;
+  for (const [id, m] of Object.entries(raw)) if (typeof m === 'string' && m && id) out[id] = m.slice(0, 200);
+  return out;
 }
 
 export async function getActiveRuntime() {
@@ -38,8 +50,19 @@ export async function getActiveRuntime() {
   return { runtime, model, servers, detected };
 }
 
+// A runtime by id, any the AI page lists (not just the active one), for a turn that picked its own
+// (the phone's AI panel, #312). `model` is the default model when it is the active runtime, else ''.
+// runtime is null when this computer has no runtime with that id.
+export async function getRuntimeById(id) {
+  const { servers, activeId, model, models } = await readConfig();
+  const detected = await detectRuntimes();
+  const runtime = [...detected, ...servers].find((r) => r.id === id) || null;
+  const active = pickActive(servers, detected, activeId);
+  return { runtime, model: runtime ? (active && runtime.id === active.id ? model : models[runtime.id] || '') : '' };
+}
+
 export async function listRuntimeCatalog() {
-  const { servers, activeId, model } = await readConfig();
+  const { servers, activeId, model, models } = await readConfig();
   const detected = await detectRuntimes();
   const visibleDetected = detected.filter(
     (entry) =>
@@ -57,6 +80,8 @@ export async function listRuntimeCatalog() {
     available: runtime.available !== false,
     baseUrl: runtime.baseUrl || '',
     hasToken: !!runtime.accessToken,
+    // The model it uses when it's the active runtime ('' for none picked yet).
+    model: runtime.id === active?.id ? model : models[runtime.id] || '',
   }));
   return { active: active?.id || '', model, runtimes };
 }

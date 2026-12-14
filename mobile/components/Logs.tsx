@@ -6,6 +6,7 @@ import Tabs from './Tabs'
 import { radius, useTheme, type Theme } from '../lib/theme'
 import { appLogsSince, type LogEntry } from '../lib/log'
 import type { LogsMsg } from '../lib/useBackend'
+import ToastHost from './ToastHost'
 
 interface Props {
   visible: boolean
@@ -197,6 +198,7 @@ export default function Logs ({ visible, onClose, logs }: Props) {
           }}
         />
       </SafeAreaView>
+      <ToastHost />
     </Modal>
   )
 }

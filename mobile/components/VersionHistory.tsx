@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Alert, Modal, View, Text, Pressable, ScrollView, ActivityIndicator, StyleSheet, ToastAndroid, Platform } from 'react-native'
+import { Alert, Modal, View, Text, Pressable, ScrollView, ActivityIndicator, StyleSheet } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { useTheme, radius, space, type Theme } from '../lib/theme'
 import { shortKey } from '../lib/hyperUrl'
@@ -12,6 +12,8 @@ import BottomSheet from './BottomSheet'
 import IconButton from './IconButton'
 import Icon, { type IconName } from './Icon'
 import { ListSection, ListRow } from './List'
+import ToastHost from './ToastHost'
+import { toast } from '../lib/toast'
 
 // The drive whose history is open.
 export interface HistoryDrive extends HistoryDriveRef { url: string; name: string }
@@ -29,9 +31,6 @@ const KIND_ICON: Record<HistoryRow['kind'], IconName> = { added: 'plus', changed
 
 type Viewing = { row: HistoryRow; loading: boolean; file: FileVersion | null; error: string }
 
-function toast (text: string) {
-  if (Platform.OS === 'android') ToastAndroid.show(text, ToastAndroid.SHORT)
-}
 
 // A drive's version history, as desktop's nomad://versions shows it: every change, newest first and
 // grouped by day; a file as it was; and restoring a file, or the whole drive, to a point. A restore
@@ -290,6 +289,7 @@ export default function VersionHistory ({ visible, drive, path: startPath, apps,
           ) : null}
         </BottomSheet>
       </SafeAreaView>
+      <ToastHost />
     </Modal>
   )
 }

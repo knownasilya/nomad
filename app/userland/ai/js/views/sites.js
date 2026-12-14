@@ -77,7 +77,10 @@ class AiSitesView extends LitElement {
   render() {
     if (typeof this.grants === 'undefined') return html`<div class="notice">Loading…</div>`;
     const words = (this.query || '').trim().toLowerCase().split(/\s+/).filter(Boolean);
-    const shown = this.grants.filter((g) => words.every((w) => g.host.includes(w)));
+    const shown = this.grants.filter((g) => {
+      const text = `${g.host} ${(g.title || '').toLowerCase()}`;
+      return words.every((w) => text.includes(w));
+    });
     const months = Math.round(this.days / 30);
     return html`
       <link rel="stylesheet" href="nomad://app-stdlib/css/fontawesome.css" />
@@ -116,9 +119,14 @@ class AiSitesView extends LitElement {
     return html`
       <div class="card">
         <div class="row-head">
-          <div class="row-icon"><span class="fas fa-globe"></span></div>
+          <div class="row-icon"><span class="fas ${g.kind === 'drive' ? 'fa-hdd' : 'fa-globe'}"></span></div>
           <div class="meta">
-            <div class="text host">${highlight(g.host, words)}</div>
+            <div class="text host">${highlight(g.title || (g.kind === 'drive' ? 'Untitled drive' : g.host), words)}</div>
+            ${g.url
+              ? html`<a class="url" href=${g.url} target="_blank" title=${`Open ${g.url} in a new tab`}
+                  >${highlight(g.url, words)}</a
+                >`
+              : ''}
             <div class="summary">
               <span class=${soon ? 'soon' : ''} title=${`Until ${dateOf(g.until)}`}
                 >${endsIn(g.until)}</span
@@ -127,6 +135,16 @@ class AiSitesView extends LitElement {
             </div>
           </div>
           <div class="actions">
+            ${g.url
+              ? html`<a
+                  class="icon open"
+                  href=${g.url}
+                  target="_blank"
+                  title=${`Open ${g.title || g.host} in a new tab`}
+                  aria-label=${`Open ${g.title || g.host} in a new tab`}
+                  ><span class="fas fa-fw fa-external-link-alt"></span
+                ></a>`
+              : ''}
             <button
               class="extend"
               title=${`Allow ${g.host} for another ${months} months from today`}
@@ -179,8 +197,40 @@ const viewCSS = css`
     overflow-wrap: anywhere;
   }
 
+  .meta .url {
+    display: block;
+    margin-top: 1px;
+    color: var(--text-color--light);
+    font-size: 12px;
+    text-decoration: none;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .meta .url:hover {
+    color: var(--ai-accent);
+    text-decoration: underline;
+  }
+
   .meta .summary {
     margin-top: 2px;
+  }
+
+  /* The open button is a link, drawn like the page's icon buttons. */
+  a.icon.open {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 30px;
+    height: 30px;
+    border-radius: 4px;
+    color: var(--text-color--light);
+  }
+
+  a.icon.open:hover {
+    background: var(--ai-search-bg, var(--bg-color--semi-light));
+    color: var(--text-color--default);
   }
 
   .summary .soon {

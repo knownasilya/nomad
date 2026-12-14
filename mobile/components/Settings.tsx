@@ -12,6 +12,7 @@ import { useCalendarRemindSetting } from '../lib/useCalendarReminders'
 import { addSearchWidget, canAddSearchWidget } from '../lib/useSearchWidget'
 import browserIntents from '../modules/nomad-browser-intents'
 import { checkForUpdate, currentVersion, installUpdate, setAutoInstall, setBetaUpdates, updatesSupported, useAutoInstall, useBetaUpdates, useUpdateState } from '../lib/updater'
+import ToastHost from './ToastHost'
 
 interface Props {
   visible: boolean
@@ -170,6 +171,7 @@ export default function Settings ({ visible, onClose, onOpenDevices, onOpenHosti
           </ListSection>
         </ScrollView>
       </SafeAreaView>
+      <ToastHost />
     </Modal>
   )
 }

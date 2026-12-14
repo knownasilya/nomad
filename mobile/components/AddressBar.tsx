@@ -16,7 +16,7 @@ interface Props {
   driveType: DriveType
   hasDraft?: boolean // drive has unpublished draft changes (ADR-0012)
   draftPreviewing?: boolean // this tab is rendering the merged draft
-  onToggleDraft?: () => void
+  onDraft?: () => void // opens the Draft's sheet: preview, publish, discard (#300)
   siteName?: string // the user's own name for this drive (ADR-0018), shown in a green tag
   canReload?: boolean // false on a new tab, which has nothing to reload or connect to
   tint?: string // the site's theme color (lib/siteTheme.ts); the app's own colors without one
@@ -44,7 +44,7 @@ const SWIPE_SWITCH = 72
 // or a search is typed. The bar takes on the site's theme color when it has one. A swipe along it
 // switches to the tab beside this one.
 export default function AddressBar (props: Props) {
-  const { value, onPressAddress, onReload, loading, isHyper, hasDraft, draftPreviewing, onToggleDraft, siteName, canReload = true, tint, topInset = 0, space, aiOpen, onAi, tabCount, onTabs, onNewTab, onMenu, onSwipeTab } = props
+  const { value, onPressAddress, onReload, loading, isHyper, hasDraft, draftPreviewing, onDraft, siteName, canReload = true, tint, topInset = 0, space, aiOpen, onAi, tabCount, onTabs, onNewTab, onMenu, onSwipeTab } = props
   const base = useTheme()
   const t = useMemo(() => tintTheme(base, tint), [base, tint])
   const s = useMemo(() => makeStyles(t, !!tint), [t, tint])
@@ -109,8 +109,8 @@ export default function AddressBar (props: Props) {
           {hasDraft ? (
             <IconButton
               icon='pen-nib'
-              label={draftPreviewing ? 'Stop previewing the Draft' : 'Preview the Draft'}
-              onPress={onToggleDraft}
+              label={draftPreviewing ? 'Draft (previewing): publish, discard or stop previewing' : 'Draft: preview, publish or discard'}
+              onPress={onDraft}
               color={draftPreviewing ? t.accent : t.textDim}
               ripple={t.ripple}
               size={15}

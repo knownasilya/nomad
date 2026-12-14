@@ -14,6 +14,7 @@ import SearchField, { Marked } from './SearchField'
 import KeyboardInset from './KeyboardInset'
 import { queryWords, matchesWords } from '../lib/search'
 import { useRefreshControl } from './PullRefresh'
+import ToastHost from './ToastHost'
 
 const VIEW_KEY = 'nomad-reader-view' // 'list' or 'canvas', the last one used
 const PAGE = 25 // rows the list shows at first, and adds on each Load more
@@ -603,6 +604,7 @@ export default function Reader ({ visible, onClose, apps, onVaultChange, space, 
           ]]}
         />
       </SafeAreaView>
+      <ToastHost />
     </Modal>
   )
 }

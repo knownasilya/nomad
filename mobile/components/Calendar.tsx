@@ -12,6 +12,7 @@ import ScreenHeader from './ScreenHeader'
 import { TimeField, TimePicker } from './TimePicker'
 import { formatTime, isTime, minutesOf, shiftEnd, timeFrom } from '../lib/timeOfDay'
 import { useRefreshControl } from './PullRefresh'
+import ToastHost from './ToastHost'
 
 interface Props {
   visible: boolean
@@ -612,6 +613,7 @@ export default function Calendar ({ visible, onClose, apps, onVaultChange, space
           )}
         </BottomSheet>
       </SafeAreaView>
+      <ToastHost />
     </Modal>
   )
 }

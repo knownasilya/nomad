@@ -12,6 +12,7 @@ import Icon from './Icon'
 import KeyboardInset from './KeyboardInset'
 import Tabs from './Tabs'
 import { useRefreshControl } from './PullRefresh'
+import ToastHost from './ToastHost'
 
 interface Props {
   visible: boolean
@@ -363,6 +364,7 @@ export default function Messages ({ visible, onClose, apps, onVaultChange, onOpe
           groups={sp?.groups || []}
         />
       </SafeAreaView>
+      <ToastHost />
     </Modal>
   )
 }

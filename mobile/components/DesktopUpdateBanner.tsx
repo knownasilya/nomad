@@ -1,9 +1,10 @@
 import { useMemo } from 'react'
-import { Platform, StyleSheet, Text, ToastAndroid, TouchableOpacity, View } from 'react-native'
+import { StyleSheet, Text, TouchableOpacity, View } from 'react-native'
 import { useTheme, type Theme } from '../lib/theme'
 import IconButton from './IconButton'
 import type { Backend } from '../lib/useBackend'
 import { dismissJustUpdated, useDesktopUpdates, useJustUpdated } from '../lib/deviceUpdates'
+import { toast } from '../lib/toast'
 
 // Right after the phone updated itself: a strip at the bottom of the browser offering to update the user's
 // computers that still run an older Nomad. Tapping Update asks each of them to install the newest
@@ -50,7 +51,7 @@ export default function DesktopUpdateBanner ({ apps }: { apps: Backend['apps'] }
 }
 
 function say (text: string) {
-  if (Platform.OS === 'android') ToastAndroid.show(text, ToastAndroid.LONG)
+  toast(text, true)
 }
 
 function makeStyles (t: Theme) {

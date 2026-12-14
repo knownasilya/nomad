@@ -141,6 +141,7 @@ interface Tab extends TabHistory<Screen> {
   render?: HyperRender // hyper-only view state
   driveKey?: string // for backend cleanup on close
   hasDraft?: boolean // drive has unpublished draft changes (ADR-0012)
+  draftChanges?: number // how many files the Draft changes, for its sheet
   draftPreviewing?: boolean // this tab is rendering the merged draft
   webCanGoBack?: boolean // the WebView on screen has its own history to step back through
   webCanGoForward?: boolean
@@ -935,7 +936,8 @@ export default function Browser () {
       try {
         const res = await backend.nomad({ api: 'fs', method: 'draftStatus', url: active.url, args: [] })
         const v: any = (res && res.value) || {}
-        if (!cancelled) patch(active.id, { hasDraft: !!(v.changes && v.changes.length) })
+        const changes = Array.isArray(v.changes) ? v.changes.length : 0
+        if (!cancelled) patch(active.id, { hasDraft: changes > 0, draftChanges: changes })
       } catch {}
     })()
     return () => { cancelled = true }
@@ -1914,6 +1916,52 @@ export default function Browser () {
     [active, persist.drives]
   )
 
+  // The Draft's sheet (ADR-0012, #300), from the pen nib in the address bar: preview, publish or
+  // discard it. Discard runs here, since the Draft lives in the Vault, which this phone writes.
+  // Publish writes the drive: here for a drive this phone owns, otherwise on the user's computer
+  // (the AI Provider) over the Bridge, as the AI panel's Draft banner does.
+  const [draftSheetOpen, setDraftSheetOpen] = useState(false)
+  const [draftBusy, setDraftBusy] = useState(false)
+  const runDraftAction = useCallback(async (action: 'publishDraft' | 'discardDraft') => {
+    if (active.kind !== 'hyper' || !active.url || draftBusy) return
+    const tabId = active.id
+    const url = active.url
+    setDraftBusy(true)
+    try {
+      if (action === 'discardDraft' || ownedActive) {
+        const res = await backend.nomad({ api: 'fs', method: action, url, args: [{}] })
+        if (!res.ok) throw new Error(res.error || 'Something went wrong')
+      } else {
+        await new Promise<void>((resolve, reject) => {
+          backend.aiChat([], { driveUrl: url, publishDraft: true }, {
+            onDone: () => resolve(),
+            onError: (message) => reject(new Error(message))
+          })
+        })
+      }
+      await backend.nomad({ api: 'fs', method: 'setDraftPreview', url, args: [false] }).catch(() => {})
+      patch(tabId, { hasDraft: false, draftChanges: 0, draftPreviewing: false })
+      showLabel(action === 'publishDraft' ? 'Draft published' : 'Draft discarded')
+      reload()
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err)
+      Alert.alert(action === 'publishDraft' ? 'Couldn’t publish the Draft' : 'Couldn’t discard the Draft', message)
+    } finally {
+      setDraftBusy(false)
+    }
+  }, [active, backend, draftBusy, ownedActive, patch, reload])
+  const confirmDiscardDraft = useCallback(() => {
+    const n = active.draftChanges ?? 0
+    Alert.alert(
+      'Discard the Draft?',
+      `${n ? `Its ${n === 1 ? 'change' : `${n} changes`} to this drive go` : 'Its changes to this drive go'} away on all your devices. The published drive stays as it is.`,
+      [
+        { text: 'Cancel', style: 'cancel' },
+        { text: 'Discard', style: 'destructive', onPress: () => { runDraftAction('discardDraft') } }
+      ]
+    )
+  }, [active.draftChanges, runDraftAction])
+
   // Hosting (seeding) for the active drive — desktop's "Host This Hyperdrive" toggle.
   // Only offered for drives this device doesn't own (owned drives announce already);
   // the persisted state is fetched lazily when the menu opens.
@@ -1984,7 +2032,7 @@ export default function Browser () {
         driveType={active.driveType}
         hasDraft={!!active.hasDraft}
         draftPreviewing={!!active.draftPreviewing}
-        onToggleDraft={onToggleDraftPreview}
+        onDraft={() => setDraftSheetOpen(true)}
         siteName={activeNames?.approved ? activeNames.approved.name : ''}
         canReload={active.kind !== 'home'}
         tint={barTint}
@@ -2075,6 +2123,7 @@ export default function Browser () {
         groups={[
           [
             { label: 'Share…', icon: 'share-alt', hidden: onHome, disabled: !active.url, onPress: () => shareUrl(active.url, active.title) },
+            { label: 'Draft…', icon: 'pen-nib', hidden: !active.hasDraft, onPress: () => setDraftSheetOpen(true) },
             { label: 'Find in page', icon: 'search', hidden: !canFind, onPress: () => { leaveAddress(); setFindResult(null); setFindOpen(true) } },
             { label: 'Desktop site', icon: 'desktop', hidden: active.kind !== 'web', active: !!active.desktop, onPress: toggleDesktop }
           ],
@@ -2104,6 +2153,20 @@ export default function Browser () {
           [
             { label: 'Devices', icon: 'laptop', onPress: () => openScreen({ name: 'devices' }) },
             { label: 'Settings', icon: 'cog', onPress: () => openScreen({ name: 'settings' }) }
+          ]
+        ]}
+      />
+
+      <ActionSheet
+        visible={draftSheetOpen}
+        onClose={() => setDraftSheetOpen(false)}
+        title='Draft'
+        subtitle={draftBusy ? 'Working…' : active.draftChanges ? `${active.draftChanges} unpublished ${active.draftChanges === 1 ? 'change' : 'changes'}${ownedActive ? '' : ', published from your computer'}` : 'Unpublished changes'}
+        groups={[
+          [{ label: active.draftPreviewing ? 'Stop previewing' : 'Preview the Draft', icon: active.draftPreviewing ? 'eye-slash' : 'eye', regular: true, active: !!active.draftPreviewing, onPress: onToggleDraftPreview }],
+          [
+            { label: 'Publish', icon: 'upload', disabled: draftBusy, onPress: () => { runDraftAction('publishDraft') } },
+            { label: 'Discard', icon: 'trash-alt', regular: true, destructive: true, disabled: draftBusy, onPress: confirmDiscardDraft }
           ]
         ]}
       />

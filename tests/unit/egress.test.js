@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import {
   covers,
+  grantPlace,
   createEgressGuard,
   hostsIn,
   PREVIEW_BODY_MAX,
@@ -334,5 +335,14 @@ describe('egress: the prompt’s secrets', () => {
     const p = requestPreview({ kind: 'request', method: 'GET', secret: 'WEBHOOK_URL' })
     expect(p.url).toBe('')
     expect(p.secrets).toEqual(['WEBHOOK_URL'])
+  })
+})
+
+describe('grantPlace', () => {
+  it('opens a drive key as hyper:// and a website as https://', () => {
+    const key = 'a'.repeat(64)
+    expect(grantPlace(key)).toEqual({ kind: 'drive', url: `hyper://${key}/` })
+    expect(grantPlace('API.Example.com')).toEqual({ kind: 'site', url: 'https://api.example.com/' })
+    expect(grantPlace('192.168.1.4')).toEqual({ kind: 'site', url: 'http://192.168.1.4/' })
   })
 })

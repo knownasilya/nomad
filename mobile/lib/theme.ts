@@ -28,6 +28,8 @@ export interface Theme {
   selection: string // selected text's highlight: see-through, so the text under it stays readable
   mark: string // a searched word in a result (desktop's <mark> in nomad://notes and nomad://reader)
   backdrop: string // dim behind sheets and dialogs
+  toastBg: string // the toast (components/ToastHost.tsx): Material's inverse surface
+  toastText: string
 }
 
 // Locked shape scale (mobile): inputs/cards/tabs = 10, pills/circles = full.
@@ -57,7 +59,9 @@ const light: Theme = {
   ripple: 'rgba(0,0,0,0.08)',
   selection: 'rgba(29,89,199,0.25)',
   mark: 'rgba(250,204,21,0.38)',
-  backdrop: 'rgba(0,0,0,0.4)'
+  backdrop: 'rgba(0,0,0,0.4)',
+  toastBg: '#323232',
+  toastText: '#ffffff'
 }
 
 const dark: Theme = {
@@ -81,7 +85,9 @@ const dark: Theme = {
   ripple: 'rgba(255,255,255,0.1)',
   selection: 'rgba(93,128,255,0.4)',
   mark: 'rgba(250,204,21,0.28)',
-  backdrop: 'rgba(0,0,0,0.6)'
+  backdrop: 'rgba(0,0,0,0.6)',
+  toastBg: '#e6e6e6',
+  toastText: '#1f1f1f'
 }
 
 export function useTheme (): Theme {

@@ -5,6 +5,7 @@ import ScreenHeader from './ScreenHeader'
 import Tabs from './Tabs'
 import { useTheme, type Theme } from '../lib/theme'
 import type { LogEntry } from '../lib/types'
+import ToastHost from './ToastHost'
 
 interface Props {
   visible: boolean
@@ -61,6 +62,7 @@ export default function DevTools ({ visible, onClose, url, logs, source, onClear
           </ScrollView>
         )}
       </SafeAreaView>
+      <ToastHost />
     </Modal>
   )
 }

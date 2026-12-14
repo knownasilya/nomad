@@ -10,6 +10,7 @@ import BottomSheet from './BottomSheet'
 import LinkPhone from './LinkPhone'
 import ScreenHeader from './ScreenHeader'
 import { showLabel } from '../lib/tooltip'
+import ToastHost from './ToastHost'
 
 // The phone's household contacts (ADR-0046): the same records as desktop's My Library → Contacts,
 // on the same rules (shared/household-contacts.mjs, backend lib/household-contacts.mjs). People who
@@ -235,6 +236,7 @@ export default function HouseholdContacts ({ visible, onClose, apps, onVaultChan
           </ScrollView>
         </BottomSheet>
       </SafeAreaView>
+      <ToastHost />
     </Modal>
   )
 }

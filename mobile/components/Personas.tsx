@@ -10,6 +10,7 @@ import ScreenHeader from './ScreenHeader'
 import SiteIcon from './SiteIcon'
 import NewPersona from './NewPersona'
 import IconButton from './IconButton'
+import ToastHost from './ToastHost'
 
 interface Props {
   visible: boolean
@@ -385,6 +386,7 @@ export default function Personas ({ visible, onClose, apps, onVaultChange, space
           groups={sp?.groups || []}
         />
       </SafeAreaView>
+      <ToastHost />
     </Modal>
   )
 }

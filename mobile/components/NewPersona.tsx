@@ -8,6 +8,7 @@ import ScreenHeader from './ScreenHeader'
 import ActionSheet from './ActionSheet'
 import KeyboardInset from './KeyboardInset'
 import Icon from './Icon'
+import ToastHost from './ToastHost'
 
 interface Props {
   visible: boolean
@@ -308,6 +309,7 @@ export default function NewPersona ({ visible, onClose, onMade, apps, editId = n
           ]]}
         />
       </SafeAreaView>
+      <ToastHost />
     </Modal>
   )
 }

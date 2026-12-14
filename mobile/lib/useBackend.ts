@@ -243,7 +243,7 @@ export interface NoteLiveEvent { id: string; conn: string; kind: 'message' | 'st
 
 // The phone's Reader, Notes and Names (ADR-0017, ADR-0018), and open tabs (shared/open-tabs.mjs).
 // `noVault`: this phone isn't linked, so there's no data.
-export type AppName = 'aiChats' | 'activity' | 'reader' | 'notes' | 'names' | 'tabs' | 'spaces' | 'jobs' | 'updates' | 'personas' | 'messages' | 'vouches' | 'calendar' | 'assets' | 'peers' | 'invites' | 'contacts' | 'home' | 'drives' | 'chat' | 'family'
+export type AppName = 'aiChats' | 'ai' | 'activity' | 'reader' | 'notes' | 'names' | 'tabs' | 'spaces' | 'jobs' | 'updates' | 'personas' | 'messages' | 'vouches' | 'calendar' | 'assets' | 'peers' | 'invites' | 'contacts' | 'home' | 'drives' | 'chat' | 'family'
 export interface AppsResult<T = unknown> { ok: boolean; value?: T; noVault?: boolean; message?: string }
 // Version history and search in drives (backend/lib/drive-history.mjs and drive-search.mjs over
 // RPC_APPS `drives`; the rules are shared/drive-history.mjs and drive-search.mjs). A drive goes as
@@ -612,7 +612,7 @@ export function useBackend (handlers: BackendHandlers): Backend {
       const reqId = `ap_${Date.now()}_${Math.floor(Math.random() * 1e6)}`
       const timer = setTimeout(() => {
         if (pending.current[reqId]) { delete pending.current[reqId]; resolve({ ok: false, message: 'backend did not respond' }) }
-      }, action === 'feed' ? 45000 : app === 'assets' && action === 'add' ? 600000 : app === 'drives' ? 40000 : 15000)
+      }, action === 'feed' ? 45000 : app === 'assets' && action === 'add' ? 600000 : app === 'drives' ? 40000 : app === 'ai' ? 30000 : 15000)
       pending.current[reqId] = (msg: AppsResult<T>) => { clearTimeout(timer); resolve(msg) }
       const req = rpc.request(RPC_APPS)
       req.send(b4a.from(JSON.stringify({ reqId, app, action, ...args })))

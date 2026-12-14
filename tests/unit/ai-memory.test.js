@@ -55,8 +55,10 @@ describe('AI memory records', () => {
 });
 
 describe('AI memory in the prompt', () => {
-  it('is empty with no memories', () => {
-    expect(memoryPrompt([])).toBe('');
+  it('says there are none yet, so the model saves the first', () => {
+    expect(memoryPrompt([])).toMatch(/don't remember anything about the user yet/);
+    expect(memoryPrompt([])).toMatch(/remember/);
+    expect(memoryPrompt([], { canSave: false })).toBe('');
   });
 
   it('lists each memory with its id, newest first', () => {
