@@ -6,6 +6,7 @@ import { useTheme, radius, type Theme } from '../lib/theme'
 import { type DirEntry, CONSOLE_SHIM, FAVICON_JS, NOMAD_SHIM, OBJECTS_SHIM, PEERSOCKETS_SHIM, SESSION_SHIM, THEME_COLOR_JS, PAGE_BG_JS, FULLSCREEN_JS } from '../lib/types'
 import { shortKey } from '../lib/hyperUrl'
 import { PULL_REFRESH_JS } from '../lib/pullToRefresh'
+import { SWIPE_NAV_JS } from '../lib/swipeNav'
 import Icon from './Icon'
 import { useRefreshControl } from './PullRefresh'
 
@@ -54,7 +55,7 @@ export default function HyperView ({ render, onNavigate, onMessage, registerWebV
     injectedJavaScriptBeforeContentLoaded: CONSOLE_SHIM + SESSION_SHIM + PEERSOCKETS_SHIM + OBJECTS_SHIM + NOMAD_SHIM,
     // The page's icon (shortcuts, tab cards), its color (the top bar) and the color at its bottom (the
     // navigation bar).
-    injectedJavaScript: FAVICON_JS + THEME_COLOR_JS + PAGE_BG_JS + FULLSCREEN_JS + PULL_REFRESH_JS,
+    injectedJavaScript: FAVICON_JS + THEME_COLOR_JS + PAGE_BG_JS + FULLSCREEN_JS + PULL_REFRESH_JS + SWIPE_NAV_JS,
     // A page's fullscreen (a video's button, element.requestFullscreen()) fills the screen.
     allowsFullscreenVideo: true,
     webviewDebuggingEnabled: true,

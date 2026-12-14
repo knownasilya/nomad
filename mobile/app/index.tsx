@@ -87,6 +87,8 @@ import { showLabel } from '../lib/tooltip'
 import { routeLink, FEED_JS } from '../lib/webLinks'
 import { PULL_REFRESH_JS, parsePullMessage } from '../lib/pullToRefresh'
 import PullIndicator, { type PullIndicatorHandle } from '../components/PullIndicator'
+import { SWIPE_NAV_JS, parseSwipeMessage, swipeNavOn } from '../lib/swipeNav'
+import SwipeIndicator, { type SwipeIndicatorHandle } from '../components/SwipeIndicator'
 import { useRefreshControl } from '../components/PullRefresh'
 import { isWidgetLink, parseWidgetLink, type WidgetLink } from '../lib/widgetLinks'
 import { useSearchWidget } from '../lib/useSearchWidget'
@@ -975,6 +977,9 @@ export default function Browser () {
   // finger pulled, the circle over the content area follows, and letting go past the line reloads.
   const pullRef = useRef<PullIndicatorHandle>(null)
   useEffect(() => { pullRef.current?.reset() }, [activeId])
+  // Swipe sideways across a page to go back or forward (lib/swipeNav.ts), the same way.
+  const swipeRef = useRef<SwipeIndicatorHandle>(null)
+  useEffect(() => { swipeRef.current?.reset() }, [activeId])
 
   // Messages posted by a tab's page WebView (the one on screen or one kept loaded behind it): in-page
   // link navigation, captured console output, in-page nomad.* calls (the NOMAD_SHIM bridge), and
@@ -988,6 +993,11 @@ export default function Browser () {
       if (msg.type === 'pull') {
         const pull = parsePullMessage(msg)
         if (pull && tabId === activeIdRef.current && !fullscreenTabs.current.has(tabId)) pullRef.current?.pull(pull.y, pull.end)
+      }
+      // A sideways swipe across the page (SWIPE_NAV_JS), the same way, unless Settings turned it off.
+      else if (msg.type === 'swipe') {
+        const swipe = parseSwipeMessage(msg)
+        if (swipe && swipeNavOn() && tabId === activeIdRef.current && !fullscreenTabs.current.has(tabId)) swipeRef.current?.swipe(swipe.x, swipe.end)
       }
       else if (msg.type === 'navigate' && typeof msg.url === 'string') navigate(tabId, msg.url)
       // A web tab showing an RSS or Atom feed as XML (FEED_JS).
@@ -1731,6 +1741,15 @@ export default function Browser () {
   // Go back in the active tab. Shared by the on-screen back button and Android's hardware back so
   // the two always agree.
   const goBackActive = useCallback((): boolean => step(activeIdRef.current, -1), [step])
+  // Which ways the tab on screen can step (for the swipe's arrow): planStep with no side effects.
+  const canStepActive = useCallback(() => {
+    const tab = tabsRef.current.find((tb) => tb.id === activeIdRef.current)
+    if (!tab) return { back: false, forward: false }
+    return {
+      back: planStep(tab, -1, !!tab.webCanGoBack).type !== 'none',
+      forward: planStep(tab, 1, !!tab.webCanGoForward).type !== 'none'
+    }
+  }, [])
 
   // Android hardware back navigates back instead of exiting the app (lib/navStack.ts backAction).
   // The recent-sites card, where an address is typed, is a Modal and closes on back by itself.
@@ -2096,6 +2115,7 @@ export default function Browser () {
         })}
         {/* After the panes, so it draws over the page's WebView. */}
         {active.kind !== 'home' && <PullIndicator ref={pullRef} loading={active.loading} onRefresh={reload} />}
+        {active.kind !== 'home' && <SwipeIndicator ref={swipeRef} canGo={canStepActive} onGo={(dir) => step(activeIdRef.current, dir === 'back' ? -1 : 1)} />}
       </View>
 
       <UpdateBanner />
@@ -2551,7 +2571,7 @@ function TabPane ({
       userAgent={tab.desktop ? DESKTOP_UA : BROWSER_UA}
       onMessage={(e) => onMessage(e.nativeEvent.data)}
       injectedJavaScriptBeforeContentLoaded={CONSOLE_SHIM + WEB_NOMAD_SHIM}
-      injectedJavaScript={FEED_JS + FAVICON_JS + THEME_COLOR_JS + PAGE_BG_JS + FULLSCREEN_JS + PULL_REFRESH_JS}
+      injectedJavaScript={FEED_JS + FAVICON_JS + THEME_COLOR_JS + PAGE_BG_JS + FULLSCREEN_JS + PULL_REFRESH_JS + SWIPE_NAV_JS}
       // A page's fullscreen (a video's button, element.requestFullscreen()) fills the screen.
       allowsFullscreenVideo
       onRenderProcessGone={onRendererGone}

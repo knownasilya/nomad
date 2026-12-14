@@ -918,6 +918,23 @@ export async function setup() {
     var pane = tab && tab.findPane(e.sender);
     if (pane) terminal.toggleFromKey(tab, pane);
   });
+  // A two-finger swipe on a touchpad (webview-preload/swipe-nav.ts): which way the page's tab can
+  // go, and going there. Only the pane's own webContents is moved.
+  ipcMain.handle('nomad-swipe-nav:can', (e) => {
+    var tab = findTab(e.sender);
+    var pane = tab && tab.findPane(e.sender);
+    if (!pane) return { back: false, forward: false };
+    const nav = e.sender.navigationHistory;
+    return { back: nav.canGoBack(), forward: nav.canGoForward() };
+  });
+  ipcMain.on('nomad-swipe-nav:go', (e, dir) => {
+    var tab = findTab(e.sender);
+    var pane = tab && tab.findPane(e.sender);
+    if (!pane) return;
+    const nav = e.sender.navigationHistory;
+    if (dir === 'back' && nav.canGoBack()) nav.goBack();
+    else if (dir === 'forward' && nav.canGoForward()) nav.goForward();
+  });
   ipcMain.on('NOMAD_WC_FOCUSED', (e) => {
     // when a pane is focused, we want to set it as the
     // active pane of its tab
