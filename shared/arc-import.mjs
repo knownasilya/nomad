@@ -7,7 +7,7 @@
 //   { sidebar: { containers: [ { global: {} }, {
 //       spaces: [ "<id>", { id, title?, profile?, customInfo?, containerIDs | newContainerIDs }, … ],
 //       items:  [ "<id>", { id, parentID, childrenIds, title?, data }, … ],
-//       topAppsContainerIDs: [ { default: {} } | { custom: { _0: { directoryBasename } } }, "<id>", … ],
+//       topAppsContainerIDs: [ { default: {} } | { custom: { … } }, "<id>", … ],
 //   } ] } }
 //
 // The id/object lists alternate an id and its object; we keep the objects. A Space names its
@@ -18,13 +18,13 @@
 //   data.splitView     {…}                          tabs side by side: we keep the tabs
 //   data.itemContainer {…}                          a container itself (its childrenIds give order)
 //   anything else      (easels, notes, …)           skipped
-// The top apps containers hold the Favorites, one per Arc profile; a Space with a custom profile
-// shows that profile's.
+// The top apps containers hold the Favorites, one icon row per Arc profile, shared by all its
+// Spaces. No Space names them, so they're never read.
 //
-// How it maps (My Library → Import, app/bg/ui/arc-import.js):
+// How it maps (My Library → Import, app/bg/web-apis/bg/browser-import.ts):
 //   Arc Space                → a Nomad Space with the same name (an existing one is reused), its
 //                              color the nearest of SPACE_COLORS
-//   Favorites                → that Space's pinned pages (tiles at the top of the sidebar; pins.mjs)
+//   Favorites                → left out: the icon row is Arc's, not a Space's (Ilya, 2026-12-14)
 //   pinned tabs              → that Space's bookmarks, in their Arc folders (`folder` "Work/Docs",
 //                              shared/bookmark-folders.mjs); or, by choice, the top-level ones pinned
 //   Today (unpinned) tabs    → left out: Arc archives them itself
@@ -66,17 +66,6 @@ function pairsOf(list) {
 function markerName(marker) {
   if (typeof marker === 'string') return marker;
   return marker && typeof marker === 'object' ? Object.keys(marker)[0] || '' : '';
-}
-
-// The profile a Space or top apps marker belongs to: 'default', or a custom profile's folder name.
-function profileKey(p) {
-  if (!p || typeof p !== 'object') return 'default';
-  if (p.default) return 'default';
-  if (p.custom) {
-    const c = p.custom._0 || p.custom;
-    return String(c.directoryBasename || c.machineID || 'custom');
-  }
-  return 'default';
 }
 
 // The sidebar container that holds the Spaces and items.
@@ -171,7 +160,7 @@ export function nearestSpaceColor(rgb) {
 // ─── the tree ────────────────────────────────────────────────────────────────
 
 // Reads StorableSidebar.json (text or parsed) into
-//   { spaces: [{ arcId, title, color, profile, pinned: Node[], today, favorites: Tab[] }], skipped }
+//   { spaces: [{ arcId, title, color, pinned: Node[], today }], skipped }
 // where Node is { kind: 'tab', url, title } | { kind: 'folder', title, children: Node[] }, `today`
 // counts the Space's unpinned tabs, and `skipped` counts the pinned items that couldn't come
 // across (easels, notes, arc:// pages). Throws when the file isn't Arc's sidebar.
@@ -246,22 +235,6 @@ export function parseArcSidebar(input) {
     return out;
   };
 
-  // Favorites, per profile.
-  const favorites = new Map();
-  const addFavorites = (key, containerId) => {
-    const tabs = flattenTabs(walk(containerId, 0, new Set(), false));
-    favorites.set(key, dedupeTabs([...(favorites.get(key) || []), ...tabs]));
-  };
-  const topPairs = pairsOf(main.topAppsContainerIDs);
-  if (topPairs.length) {
-    for (const [marker, id] of topPairs) addFavorites(profileKey(marker), id);
-  } else {
-    for (const it of items.values()) {
-      const top = it.data?.itemContainer?.containerType?.topApps;
-      if (top) addFavorites(profileKey(top._0 || top), it.id);
-    }
-  }
-
   const spaces = [];
   let n = 1;
   for (const s of objectsOf(main.spaces)) {
@@ -274,17 +247,14 @@ export function parseArcSidebar(input) {
       (sum, id) => sum + flattenTabs(walk(id, 0, new Set(), false)).length,
       0
     );
-    const profile = profileKey(s.profile);
     const title = cleanSpaceName(s.title) || `Space ${n}`;
     if (!cleanSpaceName(s.title)) n++;
     spaces.push({
       arcId: s.id,
       title,
       color: nearestSpaceColor(findRgb(s.customInfo?.windowTheme)),
-      profile,
       pinned,
       today,
-      favorites: favorites.get(profile) || favorites.get('default') || [],
     });
   }
   return { spaces, skipped };
@@ -303,15 +273,6 @@ export function flattenTabs(nodes, folder = '') {
     }
   }
   return out;
-}
-
-function dedupeTabs(tabs) {
-  const seen = new Set();
-  return tabs.filter((t) => {
-    if (seen.has(t.url)) return false;
-    seen.add(t.url);
-    return true;
-  });
 }
 
 function countFolders(nodes) {
@@ -337,7 +298,6 @@ export function summarize(parsed, existing = []) {
       arcId: s.arcId,
       title: s.title,
       color: s.color,
-      favorites: s.favorites.length,
       pinned: tabs.filter((t) => !t.folder).length,
       inFolders: tabs.filter((t) => t.folder).length,
       folders: countFolders(s.pinned),
@@ -350,11 +310,11 @@ export function summarize(parsed, existing = []) {
 // What importing one Arc Space writes:
 //   { arcId, name, color, spaceId (an existing Space, or null to make one),
 //     pins: [{ url, title }], bookmarks: [{ href, title, folder }] }
-// `opts.favorites` (default true) pins the Favorites; `opts.pinTabs` (default false) pins the
-// top-level pinned tabs too. Every other pinned tab is bookmarked, in its Arc folder (an Arc Space
-// often has 40 to 70 pinned tabs: too many tiles). Pins past the cap become bookmarks too.
+// `opts.pinTabs` (default false) pins the top-level pinned tabs. Every other pinned tab is
+// bookmarked, in its Arc folder (an Arc Space often has 40 to 70 pinned tabs: too many tiles). Pins
+// past the cap become bookmarks too. Arc's Favorites never come across.
 export function planSpace(space, existing = [], opts = {}) {
-  const { favorites = true, pinTabs = false } = opts;
+  const { pinTabs = false } = opts;
   const into = matchSpace(space.title, existing);
   const tabs = flattenTabs(space.pinned);
   const pins = [];
@@ -367,7 +327,6 @@ export function planSpace(space, existing = [], opts = {}) {
     pins.push({ url: t.url, title: t.title });
     return true;
   };
-  if (favorites) for (const t of space.favorites) pin(t);
   const marked = new Set();
   for (const t of tabs) {
     if (!t.folder && pinTabs && pin(t)) continue;
