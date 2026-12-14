@@ -252,10 +252,13 @@ function defaultLabel(sp) {
 }
 
 const cssStr = css`
+  /* Fill the main area like the other pages: cards side by side on a wide window. */
   :host {
-    display: block;
-    max-width: 720px;
-    padding: 14px 0 40px;
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(420px, 1fr));
+    gap: 14px;
+    align-items: start;
+    padding: 14px 18px 40px;
   }
 
   a {
@@ -263,7 +266,8 @@ const cssStr = css`
   }
 
   .intro {
-    margin: 0 2px 16px;
+    grid-column: 1 / -1;
+    margin: 0 2px 2px;
     font-size: 13px;
     line-height: 1.5;
     color: var(--text-color--light);
@@ -274,7 +278,7 @@ const cssStr = css`
   }
 
   .card {
-    margin-bottom: 14px;
+    margin: 0;
     padding: 14px 16px;
     border: 1px solid var(--border-color--light);
     border-radius: 8px;
