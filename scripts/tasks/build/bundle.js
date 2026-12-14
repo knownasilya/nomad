@@ -93,8 +93,16 @@ function litDedupePlugin(appDir) {
     name: 'lit-dedupe',
     enforce: 'pre',
     resolveId: function (id) {
-      if (id.endsWith('/vendor/lit-element/lit-element.js')) {
+      if (id.endsWith('/vendor/lit-element/lit-element.js') || id.endsWith('/vendor/lit-element/lit-html/lit-html.js')) {
         return litIndexPath;
+      }
+      // The vendor lit-html 1.x directives (classMap, ifDefined, repeat, …) don't work in lit 3: one
+      // renders as its own source text (app-stdlib's context menu drew its items unstyled and squeezed).
+      // lit has each of them under the same name and file.
+      var directive = /\/vendor\/lit-element\/lit-html\/directives\/([a-z-]+)\.js$/.exec(id);
+      if (directive) {
+        var litDirective = pathUtil.join(appDir, 'node_modules/lit/directives', directive[1] + '.js');
+        if (fs.existsSync(litDirective)) return litDirective;
       }
       return null;
     },

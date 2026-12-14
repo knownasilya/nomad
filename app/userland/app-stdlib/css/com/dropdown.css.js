@@ -29,7 +29,7 @@ const cssStr = css`
       --border-color--dropdown: #555;
       --border-color--dropdown-item: #666;
       --border-color--dropdown-section: rgba(0, 0, 0, 0.1);
-      --border-color--dropdown-separator: #ddd;
+      --border-color--dropdown-separator: #555;
     }
   }
 
