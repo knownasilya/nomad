@@ -43,6 +43,7 @@ import AiPanel from '../components/AiPanel'
 import Shortcuts from '../components/Shortcuts'
 import HomeDashboard, { type HomeDashboardProps } from '../components/HomeDashboard'
 import FileExplorer, { type ExplorerDrive } from '../components/FileExplorer'
+import { pageFileFor } from '../lib/driveEditor'
 import VersionHistory, { type HistoryDrive } from '../components/VersionHistory'
 import type { HyperRender } from '../components/HyperView'
 import { useBackend, type SpaceJoin, type AiPromptRequest, type AiPromptAnswer, type DriveSearch } from '../lib/useBackend'
@@ -119,7 +120,7 @@ type Screen =
   | { name: 'calendar'; day?: string } // day: YYYY-MM-DD to show, e.g. from a link in an AI answer
   | { name: 'messages'; personaId?: string; with?: string; link?: string } // a Conversation, or a message link to answer
   | { name: 'chat'; at?: ChatAt } // a shared Space's chat; `at`: the channel or thread a notification named
-  | { name: 'explorer'; drive: ExplorerDrive }
+  | { name: 'explorer'; drive: ExplorerDrive; path?: string | null }
   | { name: 'versions'; drive: HistoryDrive; path?: string } // a drive's version history, or one file's
 type ScreenName = Screen['name']
 
@@ -356,6 +357,7 @@ export default function Browser () {
   const libraryScreen = screens.find((sc) => sc.name === 'library')
   const explorerScreen = screens.find((sc) => sc.name === 'explorer')
   const explorerDrive = explorerScreen?.name === 'explorer' ? explorerScreen.drive : null
+  const explorerPath = explorerScreen?.name === 'explorer' ? explorerScreen.path ?? null : null
   // FileExplorer renders nothing without a drive, so keep the last one while its Modal slides away.
   const lastExplorerDrive = useRef<ExplorerDrive | null>(null)
   if (explorerDrive) lastExplorerDrive.current = explorerDrive
@@ -1230,10 +1232,11 @@ export default function Browser () {
 
   // Open the file explorer/editor for a drive you own (carries an `ns`), over My Library when it
   // was opened from there.
-  const openExplorer = useCallback((d: SavedDrive) => {
+  // With `path`, that file opens in the code editor (Edit this page).
+  const openExplorer = useCallback((d: SavedDrive, path?: string | null) => {
     if (!d.ns) return
     setMenuOpen(false)
-    openScreen({ name: 'explorer', drive: { url: d.url, key: hyperKeyOf(d.url), name: d.name, type: d.type, ns: d.ns } })
+    openScreen({ name: 'explorer', drive: { url: d.url, key: hyperKeyOf(d.url), name: d.name, type: d.type, ns: d.ns }, path: path ?? null })
   }, [openScreen])
 
   // A collaborative drive's version history (or one file's), over the screen it was opened from.
@@ -2167,6 +2170,7 @@ export default function Browser () {
           ],
           [
             // Only for a drive this phone owns, and hosting only for one it doesn't.
+            { label: 'Edit this page', icon: 'code', hidden: !ownedActive || !pageFileFor(active.url), onPress: () => ownedActive && openExplorer(ownedActive, pageFileFor(active.url)) },
             { label: 'Edit files', icon: 'folder-open', hidden: !ownedActive, onPress: () => ownedActive && openExplorer(ownedActive) },
             { label: activeHosted ? 'Stop hosting this drive' : 'Host this drive', icon: 'server', active: !!activeHosted, hidden: !canHostActive, onPress: toggleHosting },
             { label: 'Developer tools', icon: 'code', onPress: () => { viewSource(); openScreen({ name: 'devtools' }) } }
@@ -2277,7 +2281,7 @@ export default function Browser () {
         iconFor={favicons.iconFor}
         onOpen={openFromLibrary}
         onCreateDrive={createDrive}
-        onEditDrive={openExplorer}
+        onEditDrive={(d) => openExplorer(d)}
         onRemoveDrive={persist.removeDrive}
         onRemoveBookmark={(url) => persist.toggleBookmark(url, '')}
         onClearHistory={persist.clearHistory}
@@ -2452,6 +2456,7 @@ export default function Browser () {
       <FileExplorer
         visible={!!explorerDrive}
         drive={explorerDrive ?? lastExplorerDrive.current}
+        openPath={explorerPath}
         backend={backend}
         onClose={closeExplorer}
         onHistory={(path) => { const d = explorerDrive ?? lastExplorerDrive.current; if (d) openVersions(d, path) }}

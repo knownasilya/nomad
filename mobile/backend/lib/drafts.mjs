@@ -141,8 +141,8 @@ export async function listDraft (vault, baseKey) {
 }
 
 export async function draftStatus (vault, baseKey) {
-  const [mode, changes] = await Promise.all([getMode(vault, baseKey), listDraft(vault, baseKey)])
-  return { mode, changes }
+  const [mode, changes, live] = await Promise.all([getMode(vault, baseKey), listDraft(vault, baseKey), getLivePaths(vault, baseKey)])
+  return { mode, changes, live }
 }
 
 const selected = (p, paths) =>
