@@ -94,6 +94,7 @@ import { cleanOrigin } from '../../../../shared/ai-origin.mjs';
 import { isSessionId } from '../../../../shared/ai-chats.mjs';
 import { streamAgent } from '../../ai/agent-cli.mjs';
 import { newToolCallId, trackToolCall } from '../../ai/tool-events.mjs';
+import { createTextToolCallFilter, resolveTextToolCall } from '../../ai/text-tool-calls';
 import {
   createLoopGuard,
   createModuleGuard,
@@ -1343,6 +1344,9 @@ async function runChat(messages, sender, emitter, opts: any = {}) {
               effort: opts.effort,
               token: runtime.accessToken,
               maxTokens: opts.maxTokens,
+              // A call the model wrote as text, which its runtime didn't turn into one
+              // (text-tool-calls.ts): runs when the turn offers it, and leaves the answer.
+              textCall: (call) => resolveTextToolCall(call, catalog),
             })
       );
       if (step.interrupted) {
@@ -2621,6 +2625,16 @@ function streamCompletion(baseUrl, model, messages, tools, emitter, signal?, opt
         const toolCallAccum = {};
         let finishReason = null;
         let textContent = '';
+        // Tool calls written into the answer as text come out of it as it streams.
+        const textCalls =
+          Array.isArray(tools) && tools.length && typeof opts.textCall === 'function'
+            ? createTextToolCallFilter(opts.textCall)
+            : null;
+        const addText = (text) => {
+          if (!text) return;
+          textContent += text;
+          emitter.emit('chunk', { text });
+        };
 
         res.on('data', (chunk) => {
           buffer += chunk.toString();
@@ -2668,10 +2682,7 @@ function streamCompletion(baseUrl, model, messages, tools, emitter, signal?, opt
               emitter.emit('reasoning', { text: reasoning });
             }
 
-            if (delta.content) {
-              textContent += delta.content;
-              emitter.emit('chunk', { text: delta.content });
-            }
+            if (delta.content) addText(textCalls ? textCalls.push(delta.content) : delta.content);
 
             if (delta.tool_calls) {
               for (const tc of delta.tool_calls) {
@@ -2692,13 +2703,20 @@ function streamCompletion(baseUrl, model, messages, tools, emitter, signal?, opt
           }
         });
 
-        res.on('end', () =>
-          settle(resolve, {
-            finishReason,
-            toolCalls: Object.values(toolCallAccum),
-            textContent,
-          })
-        );
+        res.on('end', () => {
+          const toolCalls: any[] = Object.values(toolCallAccum);
+          if (textCalls) {
+            addText(textCalls.end());
+            for (const call of textCalls.calls) {
+              toolCalls.push({ id: newToolCallId(), type: 'function', function: call });
+            }
+            if (textCalls.calls.length) {
+              console.warn(`[ai] ${textCalls.calls.length} tool call(s) came as text; running them`);
+              finishReason = 'tool_calls';
+            }
+          }
+          settle(resolve, { finishReason, toolCalls, textContent });
+        });
         res.on('error', (err) => settle(reject, err));
       }
     );
