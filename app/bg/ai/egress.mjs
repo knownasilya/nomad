@@ -53,6 +53,8 @@ export const PRIVATE_READS = new Set([
   'listJobs',
   'listCalendarEvents',
   'listContacts',
+  'listAssets',
+  'readAsset',
   // The cards pinned to the home page hold what earlier chats put there.
   'getDashboard',
   'previewLiveData',

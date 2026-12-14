@@ -251,6 +251,14 @@ export const PERMS = {
     requiresRefresh: false,
     promptTrusted: true,
   },
+  // The AI reading the user's Assets (listAssets, readAsset; ADR-0044 amendment). It never changes them.
+  assetsRead: {
+    persist: 'allow', // dont persist 'deny'
+    idempotent: true,
+    alwaysDisallow: false,
+    requiresRefresh: false,
+    promptTrusted: true,
+  },
   // The AI saving files to the user's Assets (saveAsset, ADR-0044). In a shared Space that shows them
   // to everyone in it, so the prompt names the Space. Asked once a turn and never kept, like
   // aiCreateDrive: the Space can differ from one chat to the next.
@@ -493,6 +501,7 @@ export const PERM_ICONS = {
   readerWrite: 'fas fa-rss',
   calendarRead: 'fas fa-calendar-alt',
   contactsRead: 'far fa-address-book',
+  assetsRead: 'fas fa-folder-open',
   assetsWrite: 'fas fa-folder-open',
   dashboardRead: 'fas fa-home',
   dashboardWrite: 'fas fa-home',
@@ -574,6 +583,8 @@ export function renderPermDesc({ html, bg, url, permId, permParam, permOpts }) {
       return 'Let the AI assistant read your calendar and the calendars you follow';
     case 'contactsRead':
       return 'Let the AI assistant read this Space’s contacts';
+    case 'assetsRead':
+      return 'Let the AI assistant read the files in this Space’s Assets';
     case 'assetsWrite':
       return permOpts?.shared
         ? html`<span

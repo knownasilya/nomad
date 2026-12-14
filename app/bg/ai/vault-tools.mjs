@@ -54,7 +54,10 @@ export const VAULT_TOOL_PERMS = {
   // What a live card's Query would show (shared/home-live.mjs); ai-vault.ts also asks the
   // source's own permission (LIVE_SOURCE_PERMS).
   previewLiveData: 'dashboardRead',
-  // Files into the user's Assets (ADR-0044); ai.ts runs it, not runVaultTool.
+  // The user's Assets (ADR-0044): listing and reading them (asset-tools.ts), and saving a file, which
+  // ai.ts runs, not runVaultTool.
+  listAssets: 'assetsRead',
+  readAsset: 'assetsRead',
   saveAsset: 'assetsWrite',
 }
 
@@ -71,14 +74,16 @@ export const VAULT_PERMS = [
   'contactsRead',
   'memoryWrite',
   'packagesWrite',
+  'assetsRead',
   'assetsWrite',
   'dashboardRead',
   'dashboardWrite',
 ]
 
 // A Job's turn runs with nobody to ask (ADR-0030). Making the Job was the user's yes to it reading
-// their Notes, Reader, calendar and household contacts; anything else is refused without a prompt.
-export const JOB_GRANTS = ['notesRead', 'readerRead', 'calendarRead', 'contactsRead']
+// their Notes, Reader, calendar, household contacts and Assets; anything else is refused without a
+// prompt.
+export const JOB_GRANTS = ['notesRead', 'readerRead', 'calendarRead', 'contactsRead', 'assetsRead']
 
 // A Job's permission check with its write grants (shared/jobs.mjs writePermissions): the reads
 // above, plus exactly the writes the user gave it. Anything else is no, with nobody to ask.
