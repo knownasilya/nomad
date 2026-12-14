@@ -1,6 +1,7 @@
 # A drive answers its own requests: routes, headers, a service worker and a handler
 
-**Status: Proposed.** 2026-12-14. Answers section 6 of issue #43 ("Server-style routing, headers and
+**Status: Proposed.** 2026-12-14. Spikes 2 and 3 passed and spike 1 passed in Chromium on 2026-12-14
+(see Spikes); an Android WebView check is left. Answers section 6 of issue #43 ("Server-style routing, headers and
 rendering"). Builds on ADR-0010 (one `nomad.fs`), ADR-0012 (Draft Mode), ADR-0015 (the manifest
 `fallback`), and ADR-0052 (durable objects), whose QuickJS sandbox this reuses.
 
@@ -160,7 +161,10 @@ export default app // anything with fetch(request, env) works; Hono's app has on
   are real. A prelude gives the context `Request`, `Response`, `Headers`, `URL`, `URLSearchParams`,
   `TextEncoder`/`TextDecoder`, `atob`/`btoa` and `crypto.getRandomValues`; host reads are promises the
   host settles (`context.newPromise`), so the sync build is enough. The module's own imports resolve to
-  files in the same drive and nothing else.
+  files in the same drive and nothing else. QuickJS's module loader is synchronous in that build, so the
+  host reads every file the handler imports before it loads (up to 20 files, the way `ai.ts`
+  `collectSources` does for packages, ADR-0058); a bare specifier such as `hono` fails, so a drive ships
+  Hono as a file (`/vendor/hono.js`) or bundles its handler into one file.
 - **Budgets.** Per request: a step budget and 2 s of wall time, 64 MB per drive's runtime, a 10 MB
   response. Load: the module is compiled once per drive version (the handler file's blob and the files
   it imports) and kept while requests come, so state between requests may survive, but nothing promises
@@ -221,17 +225,37 @@ step 3.
 - A handler is public code over public files. It is not where a site keeps secrets, and the docs must say
   so beside the template.
 
-## Spikes before *Accepted*
+## Spikes
 
-1. **Android WebView and `*.localhost`.** Does react-native-webview's Chromium resolve
-   `<label>.localhost` to loopback with no DNS, keep each host's storage apart, and register a service
-   worker on `http://<label>.localhost:<port>`? If it doesn't resolve them, the fallback is a
-   `shouldInterceptRequest` hook in the existing react-native-webview patch.
-2. **Electron service workers on `hyper://`.** Register, intercept, update and unregister a worker on a
-   scheme served by `registerStreamProtocol`; if it fails, move `hyper://` to `protocol.handle` first
-   (the newer API Electron recommends for service workers on custom schemes).
-3. **Hono under QuickJS.** Load Hono 4's `hono/tiny` bundle with the prelude in both QuickJS builds,
-   measure its load time and a request's, and pick the step budget.
+Run on 2026-12-14 in a cloud container. The scripts are kept in the project files
+(`tools/adr-0059-spikes/`).
+
+1. **One loopback port, the drive in the host.** In Chromium 158, `http://<label>.localhost:<port>/`
+   resolved with no DNS, was a secure context, and two labels on the same port kept their own
+   `localStorage` and their own service worker; the server told them apart by `Host`. A 64-character
+   hex label failed with `ERR_NAME_NOT_RESOLVED` (over the 63-character DNS label limit), so the label is
+   the 52-character z-base-32 key, as step 1 says. **Left:** the same check in Android's WebView on a
+   phone. The resolution is in Chromium's network code, which WebView shares, but it hasn't been seen
+   working there. If it doesn't resolve them, the fallback is to answer those hosts in
+   `shouldInterceptRequest` in the existing react-native-webview patch.
+2. **Electron service workers on `hyper://`.** Passed on Electron 45.3.3, with both
+   `registerStreamProtocol` (what Nomad uses) and `protocol.handle`, with Nomad's scheme privileges.
+   The worker registered, took control, answered a `fetch('/api/…')` with the query, passed a file
+   request through to the protocol, and answered a cold deep link to a path the protocol 404s. It
+   still answered after Electron restarted with the same profile. It answered only for its own drive:
+   another drive's deep link reached the protocol. After `unregister()`, the protocol got the request
+   again. A 64-character hex host is fine on `hyper://` (no DNS). So step 3 doesn't need a move to
+   `protocol.handle`.
+3. **Hono under QuickJS.** Passed. A sample app (a JSON route that reads a drive file through a host
+   promise, a `:param` route rendering HTML, a POST that reads `c.req.json()` and a header, a 301
+   redirect, a 404) ran **unchanged** on Hono 5.0.3, both `hono/tiny` (36 KB bundled) and the full
+   `hono` (57 KB), inside quickjs-emscripten 0.32.0 with a prelude of about 90 lines (Headers,
+   Request, Response, URL, URLSearchParams, TextEncoder/TextDecoder). Results were the same on the
+   desktop build (`wasmfile-release-sync`) and the phone's (`singlefile-mjs-release-sync`, run under
+   Node, not yet Bare): QuickJS loads in 13 to 28 ms, the app in 22 to 27 ms, and a warm request takes
+   about 0.2 ms. An endless loop was stopped by the interrupt handler with `InternalError: interrupted`.
+   The prelude's URL is a small parser; the real one should follow the WHATWG URL rules for the parts a
+   handler sees (path, query, host).
 
 ## Rollout
 
