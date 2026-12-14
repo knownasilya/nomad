@@ -1122,6 +1122,13 @@ module (or job.js) that makes the same call with the same result 10 times, refus
 is killed (`guardedModule` in `ai.ts`): execute's idle timer re-arms on every call, so nothing else
 stops a polling loop.
 
+A local model whose runtime doesn't turn its tool call into `tool_calls` streams it as text (Qwen's
+`<tool_call><function=…><parameter=…>` or Hermes' `<tool_call>{"name":…}`). `streamCompletion` reads
+those out of the answer as it streams (`app/bg/ai/text-tool-calls.ts`, tests
+`tests/unit/text-tool-calls.test.js`): search and execute run as themselves, a capability the turn has
+runs as the execute module that calls it, anything else stays in the answer as text, and so does a
+call inside a ``` fence.
+
 ### Personas and Sessions (ADR-0031)
 
 A Persona is one of the user's identities: a private `label` for a Profile Drive
