@@ -2,6 +2,22 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+## [1.71.0](https://github.com/knownasilya/nomad/compare/v1.70.0...v1.71.0) (2026-12-14)
+
+
+### Features
+
+* **ai:** let the assistant list and read Assets ([805b457](https://github.com/knownasilya/nomad/commit/805b457c755edcf60ecc3d6cd4477ec5cbf8e219))
+* **site-info:** reorganize the site info popup so every tab fits ([955232f](https://github.com/knownasilya/nomad/commit/955232fcb492384f63593f7d1dba17a250c35ef5))
+
+
+### Bug Fixes
+
+* **ai:** run tool calls a local model writes as text, and keep them out of the answer ([2ee342e](https://github.com/knownasilya/nomad/commit/2ee342e3e76d463a18c2f668b371fa07594dfab0))
+* **ai:** show the execute module shape, and run a top-level main ([94e382a](https://github.com/knownasilya/nomad/commit/94e382a574c0af1ea4edb51afe7b809b6e0c976e))
+* **import:** keep pinned tabs as bookmarks, leave only Arc's Favorites out ([38fdb14](https://github.com/knownasilya/nomad/commit/38fdb141d63ded8da3ebe4f507eccf1f6f48dac0))
+* **import:** open Arc's pinned tabs as tabs and leave Favorites in Arc ([3597367](https://github.com/knownasilya/nomad/commit/3597367b346435f34afb62adf51aec065ac573aa))
+
 ## [1.70.0](https://github.com/knownasilya/nomad/compare/v1.69.0...v1.70.0) (2026-12-14)
 
 
