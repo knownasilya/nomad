@@ -2,6 +2,45 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+## [1.70.0](https://github.com/knownasilya/nomad/compare/v1.69.0...v1.70.0) (2026-12-14)
+
+
+### Features
+
+* **ai:** AI settings button in the AI Sidebar's header ([ef7ad97](https://github.com/knownasilya/nomad/commit/ef7ad97703fd7c846ecd5225731645572d11327d)), closes [#293](https://github.com/knownasilya/nomad/issues/293)
+* **ai:** AI Sites page shows each site's name and URL, and opens it ([8016ad8](https://github.com/knownasilya/nomad/commit/8016ad8fe34eae727c0418e28fc2dc8e584cff29)), closes [#296](https://github.com/knownasilya/nomad/issues/296)
+* **ai:** each runtime keeps its own model on the AI page ([5a867f9](https://github.com/knownasilya/nomad/commit/5a867f944288cb5abeb2fe67ebb87bae1595ac07)), closes [#298](https://github.com/knownasilya/nomad/issues/298)
+* **ai:** packages the assistant imports by name, and it knows the Space's Persona (Fixes [#40](https://github.com/knownasilya/nomad/issues/40)) ([9536993](https://github.com/knownasilya/nomad/commit/9536993a3aaa09f4fb022f117b5ff7eac4e8a184))
+* **ai:** packages use secrets, and each secret lists the packages that use it ([a955f3e](https://github.com/knownasilya/nomad/commit/a955f3ea0f8745b101b2072f8011691cb884dca3))
+* **ai:** pick another AI model from the phone's AI panel ([276fb8b](https://github.com/knownasilya/nomad/commit/276fb8b96cb735161f8b2c873511a75d949a08ac)), closes [#312](https://github.com/knownasilya/nomad/issues/312)
+* **ai:** pick the AI runtime and model a drive's pages use ([7efef9b](https://github.com/knownasilya/nomad/commit/7efef9ba80d22eaf1a1c1e7e6921ebfa7b76c678)), closes [#299](https://github.com/knownasilya/nomad/issues/299)
+* **ai:** the AI Sidebar shows which tab the chat sees ([2fe5e44](https://github.com/knownasilya/nomad/commit/2fe5e442fb660aaa95ee8b8063bb05b10dd04d49)), closes [#301](https://github.com/knownasilya/nomad/issues/301)
+* **drafts:** paths that skip the Draft ([8d1a612](https://github.com/knownasilya/nomad/commit/8d1a6123f31d7e6aa6fbe1b414dd98ac88e6061b)), closes [#292](https://github.com/knownasilya/nomad/issues/292)
+* **library:** group My Library's pages, add a Space page, shorter phone menu (Fixes [#295](https://github.com/knownasilya/nomad/issues/295)) ([d500956](https://github.com/knownasilya/nomad/commit/d500956762ad9974f889f73d183c1bf9f7f18160))
+* **linux:** docker and docker compose in the Linux machine, with no daemon ([b9f6b85](https://github.com/knownasilya/nomad/commit/b9f6b85448b46f27e189e4941253457a93ed4497))
+* **linux:** published container ports never take the computer's own ([473112b](https://github.com/knownasilya/nomad/commit/473112b3e3a8aad62f86bd565778289b7300f696))
+* **mobile:** copy, share and edit the page from the recent sites card; pull further to reload ([2835d45](https://github.com/knownasilya/nomad/commit/2835d4522733900c76d0a55c8cca9041434c87df))
+* **mobile:** publish or discard a drive's Draft from the address bar ([60b4826](https://github.com/knownasilya/nomad/commit/60b48260f85ff400ff6cf747895a9730866d7d1e)), closes [#300](https://github.com/knownasilya/nomad/issues/300)
+* **mobile:** toasts you can swipe away ([9484ecb](https://github.com/knownasilya/nomad/commit/9484ecb38cd12cc272017b7ab6de8e81ebac48b8)), closes [#305](https://github.com/knownasilya/nomad/issues/305)
+* **phone:** a code editor for your drives ([af4e101](https://github.com/knownasilya/nomad/commit/af4e101f321f23623e4e554b54dbb64142bb3ca5)), closes [#309](https://github.com/knownasilya/nomad/issues/309)
+* save and fill passwords for websites (ADR-0056) ([386cb88](https://github.com/knownasilya/nomad/commit/386cb888571242e8f9cc26a8478a116e8f456438)), closes [#303](https://github.com/knownasilya/nomad/issues/303)
+* **spaces:** choose who edits each app, with changes sent for approval (Fixes [#302](https://github.com/knownasilya/nomad/issues/302)) ([2d1a40c](https://github.com/knownasilya/nomad/commit/2d1a40cfd675ce6a543b8a5e4bef966816c68f3b))
+* swipe to go back and forward, on desktop and the phone ([eb0a6ad](https://github.com/knownasilya/nomad/commit/eb0a6adc56898db0604d8a281d7e34826c398a95)), closes [#281](https://github.com/knownasilya/nomad/issues/281)
+
+
+### Bug Fixes
+
+* **ai:** add pictures while the assistant works ([890539b](https://github.com/knownasilya/nomad/commit/890539b8466de43d69c0496741d528a865c06e83))
+* **ai:** the assistant saves memories and suggests skills on its own ([593a24f](https://github.com/knownasilya/nomad/commit/593a24f3c94e33c58fb94a0c3e01376543107066)), closes [#297](https://github.com/knownasilya/nomad/issues/297)
+* **library:** every page keeps the same space from the edges ([9daa6d1](https://github.com/knownasilya/nomad/commit/9daa6d12a8a9648d57a1fbc4eef74f1c2630bcc4))
+* **library:** the Space page fills the main area ([9bc53af](https://github.com/knownasilya/nomad/commit/9bc53af4f80ad500917eb42f891615d96d9966a7))
+* **mobile:** erasing one character no longer selects the whole address ([cba9e67](https://github.com/knownasilya/nomad/commit/cba9e67483b5518e4dc7ac0a0a493319d4f9c607)), closes [#310](https://github.com/knownasilya/nomad/issues/310)
+* **mobile:** keep the AI connected after switching to another app ([3c968b0](https://github.com/knownasilya/nomad/commit/3c968b036153f6edcb0510319a11d6fd1d4fb8df)), closes [#313](https://github.com/knownasilya/nomad/issues/313)
+* **mobile:** no white flash when switching tabs from the tab grid ([fb7182b](https://github.com/knownasilya/nomad/commit/fb7182b2b7a1118ed46cf488dddec874df0ac687)), closes [#314](https://github.com/knownasilya/nomad/issues/314)
+* **permissions:** give focus back to the page before a pointer lock yes ([991712f](https://github.com/knownasilya/nomad/commit/991712f9d9885f98850a64261604ae37bb21ff96)), closes [#306](https://github.com/knownasilya/nomad/issues/306)
+* prompts stay above a page that leaves fullscreen ([7899b34](https://github.com/knownasilya/nomad/commit/7899b34356efc407a83ab5ee13df76ab8eb5a42e)), closes [#308](https://github.com/knownasilya/nomad/issues/308)
+* the mouse back button stays in a fullscreen game ([5863def](https://github.com/knownasilya/nomad/commit/5863def8e9bc8103054b53ecc9ad47132ffed864)), closes [#307](https://github.com/knownasilya/nomad/issues/307)
+
 ## [1.69.0](https://github.com/knownasilya/nomad/compare/v1.68.0...v1.69.0) (2026-12-12)
 
 
