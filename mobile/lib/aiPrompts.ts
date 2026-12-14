@@ -125,6 +125,7 @@ export function requestLines (r?: AiPromptRequest | null): { text: string; warn?
   if (!r || typeof r.url !== 'string' || (!r.url && !r.secrets?.length)) return []
   const url = !r.url ? '(the URL is your secret)' : r.url.length > 300 ? r.url.slice(0, 300) + '…' : r.url
   const lines: { text: string; warn?: boolean }[] = [{ text: r.kind === 'tab' ? `Open ${url}` : `${r.method || 'GET'} ${url}` }]
+  if (r.via) lines.push({ text: `From your package ${r.via}` })
   const bodyLength = r.bodyLength || (r.body ? r.body.length : 0)
   if (bodyLength) lines.push({ text: `With a body of ${bodyLength.toLocaleString()} characters` })
   if (Array.isArray(r.headers) && r.headers.length) lines.push({ text: `Headers: ${r.headers.map((h) => h.name).join(', ')}` })

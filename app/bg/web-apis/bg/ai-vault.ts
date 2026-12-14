@@ -16,6 +16,8 @@ import * as homeLayout from '../../ui/home-layout';
 import * as jobs from '../../ai/jobs';
 import * as memory from '../../ai/memory';
 import * as aiPackages from '../../ai/packages';
+import * as secretStore from '../../ai/secret-store';
+import { packageMayUse } from '../../ai/secrets.mjs';
 import { cleanFileName, cleanPackageName, packageView, specifierFor } from '../../../../shared/ai-packages.mjs';
 import * as calendar from './calendar';
 import * as householdContacts from './household-contacts';
@@ -454,6 +456,13 @@ export async function runVaultTool(
         throw new Error(`"${name}" is a new package: pass a description that says what it is for`);
       }
       const file = cleanFileName(args.file);
+      // Secrets the user let Jobs use through this package, for the code it had (ADR-0058
+      // amendment): a change here needs their tick again, so the result says so.
+      const hadGrants = prev
+        ? (await secretStore.list().catch(() => [])).filter((s: any) =>
+            packageMayUse(s, name, aiPackages.codeHash(prev))
+          )
+        : [];
       const rec: any = await aiPackages.save({
         name,
         description: args.description || undefined,
@@ -464,7 +473,11 @@ export async function runVaultTool(
       const exported = view?.exports?.length ? ` It exports ${view.exports.join('; ')}.` : '';
       return (
         `${prev ? 'Saved' : 'Made'} the package “${rec.name}”. Import it with ` +
-        `import { … } from '${specifierFor(rec.name, file)}'.${exported} (nomad://ai/packages)`
+        `import { … } from '${specifierFor(rec.name, file)}'.${exported} (nomad://ai/packages)` +
+        (hadGrants.length && aiPackages.codeHash(rec) !== aiPackages.codeHash(prev)
+          ? ` Jobs can't use ${hadGrants.map((s: any) => s.name).join(', ')} through it until the user allows the new code ` +
+            `in My Library → Secrets (nomad://library/secrets).`
+          : '')
       );
     }
 

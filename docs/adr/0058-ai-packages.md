@@ -59,3 +59,37 @@ skills.
   on the same pattern.
 - **Package state.** A package keeps nothing between runs. Code that needs state writes a drive file or
   a Note, which the user can see.
+
+## Amendment 1: packages use secrets (2026-12-14)
+
+Ilya: "Packages should be able to use secrets", then "we should be able to see which packages a secret
+is used in".
+
+1. **A package's code already could.** It runs with the turn's `nomad`, so
+   `nomad.httpRequest({ url, secrets: ['GITHUB_TOKEN'] })` in a package works in a chat as it does in
+   the module: each secret asks once a turn (ADR-0033). In a Job it was limited to the secrets ticked
+   for that Job, which meant ticking every Job that imports the package.
+2. **Every call says which package made it.** Each package gets its own `nomad`
+   (`createRuntime(invoke, name)` in `search-execute.mjs`), and every call it makes carries
+   `package: <name>` beside the arguments. The tag is added by the runtime outside the sandbox, so the
+   module's own code can't set it; writing `package` into the arguments does nothing.
+3. **A secret can let a package use it in Jobs.** My Library → Secrets lists, on each secret, the
+   packages that use it (their code names it) with a tick: "let any Job that runs it send this secret
+   through that package's code". The grant lives on the secret, on this computer only, like the Job
+   grants (`packages: [{ name, hash }]` in `secret-store.js`). In a Job, `httpRequest` from that
+   package's code may use the secret even when the Job itself may not (`usableSecrets` in `ai.ts`).
+   In a chat nothing changes: it still asks, and the prompt names the package.
+4. **The grant is for the code the user allowed.** `hash` is the package's code when ticked
+   (`packages.ts` `codeHash`). A save the user makes on the AI page on this computer moves the grant to
+   the new code; any other change (the AI's `savePackage`, a change from another Device) leaves it
+   lapsed until the user ticks it again. The Secrets page and the AI page say so, and the AI's
+   `savePackage` result tells the model.
+5. **Which secrets a package uses** is read from its code: literal `secrets: ['NAME']` and
+   `secret: 'NAME'` (`secretsIn`, `packageSecrets` in `shared/ai-packages.mjs`). A name built at run
+   time isn't seen; the list is for the user to see and allow, the check is still per call. The AI page
+   shows them on each package, with whether the secret is saved and whether Jobs may use it there,
+   and search's `package:<name>` gives `secrets`.
+
+Limits: the package and the module share one sandbox, so a module can still change what a package's
+code sends (its arguments, shared built-ins). A grant means "Jobs may send this secret through this
+package". The secret still goes only to its own hosts, and a Job still sends a POST only with a secret.

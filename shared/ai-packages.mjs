@@ -195,10 +195,40 @@ export function describeFile(source) {
       const m = text.match(new RegExp(`export\\s+((?:async\\s+)?function\\s*\\*?\\s*${n.replace(/\$/g, '\\$')}\\s*\\([^)]*\\))`));
       return m ? m[1].replace(/\s+/g, ' ') : `const ${n}`;
     });
-    return { summary, exports: names, signatures, imports: head.imports.map((i) => i.specifier), error: '' };
+    return { summary, exports: names, signatures, imports: head.imports.map((i) => i.specifier), secrets: secretsIn(text), error: '' };
   } catch (err) {
-    return { summary, exports: [], signatures: [], imports: [], error: err.message };
+    return { summary, exports: [], signatures: [], imports: [], secrets: secretsIn(text), error: err.message };
   }
+}
+
+const SECRET_NAME = /^[A-Z][A-Z0-9_]{1,63}$/;
+
+/**
+ * The secrets a file's code names for httpRequest, as written: `secrets: ['GITHUB_TOKEN']` and
+ * `secret: 'GITHUB_TOKEN'`. A name built at run time isn't seen; this only says what to allow.
+ * @param {string} source
+ * @returns {string[]}
+ */
+export function secretsIn(source) {
+  const text = String(source ?? '');
+  const found = new Set();
+  const quoted = /(['"`])([A-Z][A-Z0-9_]{1,63})\1/g;
+  for (const m of text.matchAll(/\bsecrets\s*:\s*\[([^\]]*)\]/g)) {
+    for (const q of m[1].matchAll(quoted)) found.add(q[2]);
+  }
+  for (const m of text.matchAll(/\bsecret\s*:\s*(['"`])([A-Z][A-Z0-9_]{1,63})\1/g)) found.add(m[2]);
+  return [...found].filter((n) => SECRET_NAME.test(n)).sort();
+}
+
+/**
+ * Every secret a package's files name, A to Z.
+ * @param {{ files: Record<string, string> }} p
+ * @returns {string[]}
+ */
+export function packageSecrets(p) {
+  const all = new Set();
+  for (const source of Object.values(p?.files || {})) for (const n of secretsIn(source)) all.add(n);
+  return [...all].sort();
 }
 
 // Leading comments are allowed above the runtime import in a package file.
@@ -343,5 +373,7 @@ export function packageView(p) {
       const d = describeFile(source);
       return { file, specifier: specifierFor(p.name, file), summary: d.summary, exports: d.signatures, imports: d.imports, error: d.error || undefined };
     }),
+    // What its code sends with httpRequest; a Job runs it only once the user lets the package use them.
+    ...(packageSecrets(p).length ? { secrets: packageSecrets(p) } : {}),
   };
 }

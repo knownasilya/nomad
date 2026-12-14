@@ -14,7 +14,7 @@ import secretsCSS from '../../css/views/secrets.css.js';
 // page can replace it, not read it. Each secret goes only to the hosts listed, in the place set
 // here (a header, the query, a body field, or the whole URL), and only on this computer.
 //
-// ?name=<NAME> opens one, and ?new=1 starts a new one. The rules (names, hosts, formats) live in
+// ?name=<NAME> opens one, and ?new=1 starts a new one (named by ?name= if given). The rules (names, hosts, formats) live in
 // bg/ai/secrets.mjs; bg checks them on save.
 
 const SEND_AS = [
@@ -61,8 +61,9 @@ export class SecretsView extends LitElement {
     this.status = { ok: true };
     this.filter = undefined;
     const q = new URLSearchParams(location.search);
-    this.openName = q.get('name') || null;
-    this.editing = q.get('new') ? blank() : null;
+    // ?new=1&name=X (a package's missing secret, on the AI page) starts X.
+    this.openName = q.get('new') ? null : q.get('name') || null;
+    this.editing = q.get('new') ? { ...blank(), name: (q.get('name') || '').toUpperCase() } : null;
     this.load();
     // A Job or the AI uses one (lastUsedAt), or a Job refreshes one.
     try {
@@ -163,6 +164,8 @@ export class SecretsView extends LitElement {
     const n = (s.jobs || []).filter((id) => this.jobs.some((j) => j.id === id)).length;
     if (n) users.push(`${n} Job${n === 1 ? '' : 's'}`);
     parts.push(users.length ? `used by ${users.join(' and ')}` : 'not used by anything yet');
+    const pkgs = (s.inPackages || []).filter((p) => p.uses).map((p) => p.name);
+    if (pkgs.length) parts.push(`in ${pkgs.length === 1 ? 'package' : 'packages'} ${pkgs.join(', ')}`);
     if (s.lastUsedAt) parts.push(`last used ${ago(s.lastUsedAt)}`);
     return parts.join(' · ');
   }
@@ -237,6 +240,7 @@ export class SecretsView extends LitElement {
         </div>
 
         ${s ? this.renderJobs(s) : html`<div class="hint-row">Once it’s saved, you can pick the Jobs that may use it.</div>`}
+        ${s ? this.renderPackages(s) : ''}
 
         ${e.error ? html`<div class="error">${e.error}</div>` : ''}
         <div class="buttons">
@@ -262,6 +266,47 @@ export class SecretsView extends LitElement {
               )}
             </div>`
           : html`<div class="hint-row">No Jobs yet. Make one in Jobs, then come back to let it use this secret.</div>`}
+      </div>
+    `;
+  }
+
+  // The packages whose code uses it (nomad://ai/packages, ADR-0058), and whether a Job that imports
+  // one may use it through that package's code. A grant is for the code the package has when ticked:
+  // a change by the AI or on another device needs a new tick ('changed').
+  renderPackages(s) {
+    const list = s.inPackages || [];
+    return html`
+      <div class="block">
+        <div class="label">Packages that use it <span class="hint">Code the AI keeps to use again. Tick one to let any Job that runs it send this secret through that package’s code.</span></div>
+        ${list.length
+          ? html`<div class="job-list package-list">
+              ${list.map(
+                (p) => html`<div class="package-row">
+                  <label>
+                    <input
+                      type="checkbox"
+                      .checked=${p.jobs === 'allowed'}
+                      @change=${(ev) => this.onPackageGrant(s, p, ev.target.checked)}
+                      aria-label="Let Jobs use ${s.name} through ${p.name}"
+                    />
+                    <code>${p.name}</code>
+                  </label>
+                  ${p.uses ? '' : html`<span class="pkg-state">its code no longer names it</span>`}
+                  ${p.jobs === 'changed'
+                    ? html`<span class="pkg-state warn">its code changed since you allowed it: tick again to allow the new code</span>`
+                    : ''}
+                  <a
+                    class="icon"
+                    href="nomad://ai/packages?name=${encodeURIComponent(p.name)}"
+                    target="_blank"
+                    title="Open ${p.name} on the AI page"
+                    aria-label="Open ${p.name} on the AI page"
+                    ><span class="fas fa-fw fa-external-link-alt"></span
+                  ></a>
+                </div>`
+              )}
+            </div>`
+          : html`<div class="hint-row">No package uses it yet. A package names a secret in its code, like <code>secrets: ['${s.name}']</code>.</div>`}
       </div>
     `;
   }
@@ -332,6 +377,19 @@ export class SecretsView extends LitElement {
       await nomad.secrets.setJobGrant(s.name, j.id, allowed);
       await this.load();
       toast.create(allowed ? `“${j.title}” can use ${s.name}` : `“${j.title}” can’t use ${s.name} anymore`, 'success');
+    } catch (err) {
+      toast.create(cleanError(err), 'error');
+    }
+  }
+
+  async onPackageGrant(s, p, allowed) {
+    try {
+      await nomad.secrets.setPackageGrant(s.name, p.name, allowed);
+      await this.load();
+      toast.create(
+        allowed ? `Jobs can use ${s.name} through ${p.name}` : `Jobs can’t use ${s.name} through ${p.name} anymore`,
+        'success'
+      );
     } catch (err) {
       toast.create(cleanError(err), 'error');
     }

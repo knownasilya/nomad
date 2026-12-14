@@ -50,7 +50,7 @@ import { readOffset, partText } from '../../ai/text-part.mjs';
 import { createScratch, readPageText, runScratchTool, scratchFor, SCRATCH_TOOLS } from '../../ai/scratch.mjs';
 import * as secretStore from '../../ai/secret-store';
 import * as sendGrants from '../../ai/send-grants';
-import { describeInject, hostAllowed, permissionFor, redact, redactResult, secretForModel } from '../../ai/secrets.mjs';
+import { describeInject, hostAllowed, packageMayUse, permissionFor, redact, redactResult, secretForModel } from '../../ai/secrets.mjs';
 import { createEgressGuard, hostsIn, requestPreview, sendPermission, userText } from '../../ai/egress.mjs';
 import { runHttpRequest, nodeTransport } from '../../ai/http-request.mjs';
 import { ASSETS_PERM, assetRequest, nameForUrl, sizeCheck } from '../../ai/save-asset.mjs';
@@ -893,8 +893,9 @@ async function runJobModule(code, { jobId, jobTitle = '', params, space, notify,
           // A refused call counts too: code that loops on one never stops by itself.
           assertCallAllowed(call.target, call.name, catalog);
           if (call.target === 'page') throw new Error('page tools are not available in a Job');
+          // `package`: a call a package's own code made (search-execute.mjs createRuntime).
           value = await trackToolCall(emitter, { name: call.target, args: call.args }, () =>
-            executeTool(call.target, call.args || {}, sender, opts)
+            executeTool(call.target, call.args || {}, sender, { ...opts, viaPackage: call.package || null })
           );
         } catch (err) {
           moduleGuard.check(call.target, call.args, err);
@@ -1684,7 +1685,14 @@ async function executeToolInner(name, args, sender, opts: any = {}) {
               inner = await trackToolCall(
                 emitter,
                 { id: innerId, parentId: opts.toolCallId, name: toolName, args: call.args },
-                () => executeTool(toolName, call.args || {}, sender, { ...opts, toolCallId: innerId, loopParent: null })
+                () =>
+                  executeTool(toolName, call.args || {}, sender, {
+                    ...opts,
+                    toolCallId: innerId,
+                    loopParent: null,
+                    // A call a package's own code made (search-execute.mjs createRuntime).
+                    viaPackage: call.package || null,
+                  })
               );
             } catch (err) {
               opts.loopGuard?.inner(loopParent, toolName, call.args, err);
@@ -1804,7 +1812,10 @@ async function executeToolInner(name, args, sender, opts: any = {}) {
     case 'listSecrets': {
       if (!hasCapability(catalog, 'listSecrets')) throw new Error('Secrets are not available here');
       const usable = await usableSecrets({ job });
-      const list = (await secretStore.list()).map((s) => secretForModel(s, usable(s)));
+      // In a Job, a secret the Job may not use may still be usable through a package's own code.
+      const viaPackages = (s) =>
+        job ? (s.packages || []).filter((g) => g.hash === aiPackages.hashOf(g.name)).map((g) => g.name) : [];
+      const list = (await secretStore.list()).map((s) => secretForModel(s, usable(s), usable(s) ? [] : viaPackages(s)));
       return JSON.stringify(
         list.length
           ? list
@@ -1815,14 +1826,14 @@ async function executeToolInner(name, args, sender, opts: any = {}) {
     }
     case 'httpRequest': {
       if (!hasCapability(catalog, 'httpRequest')) throw new Error('httpRequest is not available here');
-      const usable = await usableSecrets({ job });
+      const usable = await usableSecrets({ job, viaPackage: opts.viaPackage });
       // The secrets this request names, as its prompts show them: where each goes and its hosts.
       const named = [...(Array.isArray(args?.secrets) ? args.secrets : []), ...(args?.secret ? [args.secret] : [])];
       const recs = await Promise.all(named.map((n) => secretStore.get(String(n)).catch(() => null)));
       const secretDetails = recs
         .filter(Boolean)
         .map((r) => ({ name: r.name, hosts: r.hosts || [], sentAs: describeInject(r.inject) }));
-      const preview = { ...args, kind: 'request', secretDetails };
+      const preview = { ...args, kind: 'request', secretDetails, via: opts.viaPackage || undefined };
       // A secret this turn may use: a Job's grant, or (the sidebar, the phone) the user's yes, asked
       // once a turn per secret and naming the host. Checked before any value is read.
       const mayUse = async (secretName, host) => {
@@ -1835,13 +1846,20 @@ async function executeToolInner(name, args, sender, opts: any = {}) {
         if (!usable(rec)) {
           throw new Error(
             job
-              ? `This Job may not use ${secretName}. The user allows it in My Library → Secrets.`
+              ? opts.viaPackage
+                ? `Neither this Job nor the package ${opts.viaPackage} may use ${secretName}. The user allows it in My Library → Secrets.`
+                : `This Job may not use ${secretName}. The user allows it in My Library → Secrets, for the Job or for a package that uses it.`
               : `${secretName} is only for Jobs. The user can change that in My Library → Secrets.`
           );
         }
         // A yes covers the secret's own hosts for the rest of the turn, so the prompt names them all,
         // and shows the request that asks.
-        const prompt = { secret: secretName, host: rec.hosts.join(', ') || host, request: requestPreview(preview) };
+        const prompt = {
+          secret: secretName,
+          host: rec.hosts.join(', ') || host,
+          request: requestPreview(preview),
+          ...(opts.viaPackage ? { package: opts.viaPackage } : {}),
+        };
         if (!job && !(await permit(permissionFor(secretName), sender, prompt))) {
           throw new Error(`The user didn't allow ${secretName} on this turn`);
         }
@@ -2436,10 +2454,13 @@ function hasCapability(catalog, name) {
 
 // Which secrets this turn may use (ADR-0033): a Job, the ones the user let it use on this computer;
 // the sidebar and the phone, the ones the user didn't keep for Jobs only (and each asks first).
-async function usableSecrets({ job }) {
+// `viaPackage`: the call came from that package's own code, so in a Job a secret the user let the
+// package use (for the code it has now, packageMayUse) counts too (ADR-0058 amendment).
+async function usableSecrets({ job, viaPackage = null }: { job?: any; viaPackage?: string | null }) {
   if (job) {
     const granted = new Set(job.id ? await secretStore.jobGrants(job.id) : []);
-    return (s) => granted.has(s.name);
+    const hash = viaPackage ? aiPackages.hashOf(viaPackage) : null;
+    return (s) => granted.has(s.name) || (!!viaPackage && packageMayUse(s, viaPackage, hash));
   }
   return (s) => !!s.chat;
 }

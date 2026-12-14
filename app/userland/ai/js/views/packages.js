@@ -40,7 +40,8 @@ class AiPackagesView extends LitElement {
     this.limits = { name: 48, description: 500, files: 20, source: 32000 };
     // { name, origName (null for a new package), description, file, origFile (null for a new file), code, error }
     this.editing = null;
-    this.expanded = ''; // the package whose files show
+    // the package whose files show; ?name= (My Library → Secrets links here) opens one
+    this.expanded = new URLSearchParams(location.search).get('name') || '';
     this.fileShown = {}; // package -> the file shown
     this._timer = null;
     this._seq = 0;
@@ -142,6 +143,37 @@ class AiPackagesView extends LitElement {
     `;
   }
 
+  // The secrets its code names (ADR-0058 amendment). In a chat, each asks as usual; a Job may send
+  // one through this package only once the user ticks the package on the secret, in My Library.
+  renderSecrets(p) {
+    const list = p.secrets || [];
+    if (!list.length) return '';
+    const state = (x) =>
+      !x.saved
+        ? html`<span class="secret-state warn">not saved on this computer</span>`
+        : x.jobs === 'allowed'
+        ? html`<span class="secret-state ok">Jobs may use it through this package</span>`
+        : x.jobs === 'changed'
+        ? html`<span class="secret-state warn">the code changed since you let Jobs use it</span>`
+        : html`<span class="secret-state">asks in chats; Jobs only once you allow it</span>`;
+    return html`
+      <div class="secrets">
+        <span class="secrets-label"><span class="fas fa-fw fa-key" aria-hidden="true"></span> Secrets</span>
+        ${list.map(
+          (x) => html`<span class="secret">
+            <a
+              href="nomad://library/secrets?name=${encodeURIComponent(x.name)}${x.saved ? '' : '&new=1'}"
+              target="_blank"
+              title=${x.saved ? `Open ${x.name} in My Library → Secrets` : `Add ${x.name} in My Library → Secrets`}
+              ><code>${x.name}</code></a
+            >
+            ${state(x)}
+          </span>`
+        )}
+      </div>
+    `;
+  }
+
   renderPackage(p, words) {
     const open = this.expanded === p.name;
     const editingHere = this.editing?.origName === p.name;
@@ -158,7 +190,9 @@ class AiPackagesView extends LitElement {
             </div>
             <div class="description">${highlight(p.description, words)}</div>
             <div class="summary">
-              ${files.length} ${files.length === 1 ? 'file' : 'files'} · Edited ${timeAgo(p.updatedAt)}
+              ${files.length} ${files.length === 1 ? 'file' : 'files'} · Edited ${timeAgo(p.updatedAt)}${(p.secrets || []).length
+                ? html` · Uses ${p.secrets.map((x) => x.name).join(', ')}`
+                : ''}
               <span class="fas fa-fw ${open ? 'fa-chevron-up' : 'fa-chevron-down'}"></span>
             </div>
           </div>
@@ -205,6 +239,7 @@ class AiPackagesView extends LitElement {
                       : ''}
                   </span>
                 </div>
+                ${this.renderSecrets(p)}
                 ${shown.error ? html`<div class="error">${shown.error}</div>` : ''}
                 <pre class="code-view">${highlight(shown.source, words)}</pre>
               </div>
@@ -471,6 +506,43 @@ const viewCSS = css`
     color: var(--text-color--lightish);
   }
 
+  .secrets {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 14px;
+    padding: 8px 12px;
+    border-bottom: 1px solid var(--border-color--light);
+    font-size: 12px;
+  }
+  .secrets-label {
+    color: var(--text-color--light);
+  }
+  .secret {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .secret code {
+    font-size: 12px;
+  }
+  .secret-state {
+    color: var(--text-color--light);
+  }
+  .secret-state.ok {
+    color: var(--ai-ok, #15803d);
+  }
+  .secret-state.warn {
+    color: var(--ai-warn, #b45309);
+  }
+  @media (prefers-color-scheme: dark) {
+    .secret-state.ok {
+      color: var(--ai-ok, #4ade80);
+    }
+    .secret-state.warn {
+      color: var(--ai-warn, #fbbf24);
+    }
+  }
   .editor input[name='name'],
   .editor input[name='file'] {
     font-family: var(--code-font);

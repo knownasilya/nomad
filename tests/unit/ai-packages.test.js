@@ -13,6 +13,8 @@ import {
   searchPackages,
   cleanPackageName,
   cleanFileName,
+  secretsIn,
+  packageSecrets,
 } from '../../shared/ai-packages.mjs';
 import { compileModule, runModule, buildCatalog, search, CAPABILITIES } from '../../app/bg/ai/search-execute.mjs';
 import { personaLine } from '../../app/bg/ai/api-reference.mjs';
@@ -164,7 +166,31 @@ describe('ai-packages: collecting and running', () => {
       return 'ok';
     }, collectSources(code, lookup));
     expect(value).toBe('hello-world');
-    expect(calls).toEqual([{ target: 'writeDriveFile', args: { drive: 'blog', path: '/posts/hello-world.md', content: 'Hello World' } }]);
+    // The call came from blog-tools' own code, so it says so (secrets a package may use in a Job).
+    expect(calls).toEqual([
+      { target: 'writeDriveFile', args: { drive: 'blog', path: '/posts/hello-world.md', content: 'Hello World' }, package: 'blog-tools' },
+    ]);
+  });
+
+  it('tags a call with the package whose code made it, never the module’s own', async () => {
+    const sources = {
+      'nomad:@me/gh': `${RT}\nexport async function issues(p) { return nomad.httpRequest({ url: 'https://api.github.com/issues', secrets: ['GITHUB_TOKEN'] }) }\n`,
+    };
+    const code =
+      `${RT}\nimport { issues } from 'nomad:@me/gh'\n` +
+      `export default async function main() {\n` +
+      `  await issues({})\n` +
+      `  await nomad.httpRequest({ url: 'https://api.github.com/x', secrets: ['GITHUB_TOKEN'], package: 'gh' })\n` +
+      `  return 'ok'\n}`;
+    const calls = [];
+    await runModule(code, {}, async (call) => {
+      calls.push(call);
+      return '{}';
+    }, sources);
+    expect(calls[0].package).toBe('gh');
+    // A module can write `package` into its arguments; the tag is outside them, set by the runtime.
+    expect(calls[1].package).toBeUndefined();
+    expect(calls[1].args.package).toBe('gh');
   });
 
   it('runs each package file once per execute', async () => {
@@ -217,6 +243,29 @@ describe('ai-packages: search and capabilities', () => {
       expect(buildCatalog({ personal: false }).capabilities.some((c) => c.name === name)).toBe(false);
       expect(buildCatalog({ personal: true, job: { extra: [] } }).capabilities.some((c) => c.name === name)).toBe(false);
     }
+  });
+});
+
+describe('ai-packages: secrets a package names', () => {
+  it('finds literal secret names in httpRequest calls', () => {
+    const code = `${RT}\nexport async function a() {\n  await nomad.httpRequest({ url, secrets: ['GITHUB_TOKEN', "OPENAI_KEY"] })\n  await nomad.httpRequest({ url, secret: 'HOOK_URL' })\n}\n`;
+    expect(secretsIn(code)).toEqual(['GITHUB_TOKEN', 'HOOK_URL', 'OPENAI_KEY']);
+    expect(secretsIn(`${RT}\nexport const a = (n) => nomad.httpRequest({ secrets: [n] })`)).toEqual([]);
+    expect(secretsIn("const x = { secrets: ['lowercase'] }")).toEqual([]);
+  });
+
+  it('lists them on the package', () => {
+    const p = makePackage({
+      name: 'gh',
+      description: 'GitHub',
+      files: {
+        index: `${RT}\nexport const a = () => nomad.httpRequest({ url: 'https://api.github.com', secrets: ['GITHUB_TOKEN'] })\n`,
+        hooks: `${RT}\nexport const b = () => nomad.httpRequest({ secret: 'HOOK_URL' })\n`,
+      },
+    });
+    expect(packageSecrets(p)).toEqual(['GITHUB_TOKEN', 'HOOK_URL']);
+    expect(packageView(p).secrets).toEqual(['GITHUB_TOKEN', 'HOOK_URL']);
+    expect(packageView(makePackage({ name: 'text', description: 'Strings', files: { index: TEXT } })).secrets).toBeUndefined();
   });
 });
 

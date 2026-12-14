@@ -7,7 +7,9 @@
 // puts them in search's `package` domain and hands an execute module the sources it imports.
 
 import { EventEmitter } from 'events';
+import { createHash } from 'node:crypto';
 import vm from 'node:vm';
+import * as secretStore from './secret-store';
 import * as vault from '../hyper/vault';
 import * as pk from '../../../shared/ai-packages.mjs';
 
@@ -71,6 +73,20 @@ export function sourcesFor(code: string): Record<string, string> {
   return pk.collectSources(code, fileSource);
 }
 
+// The package's code, as one hash: a secret's grant to a package holds for this code only
+// (secrets.mjs packageMayUse), so a change the user didn't make here needs their tick again.
+export function codeHash(p: any): string | null {
+  if (!p?.files) return null;
+  const files = Object.keys(p.files)
+    .sort()
+    .map((f) => [f, p.files[f]]);
+  return createHash('sha256').update(JSON.stringify(files)).digest('hex');
+}
+
+export function hashOf(name: string): string | null {
+  return codeHash(cache.get(name));
+}
+
 export interface SaveFields {
   name: string;
   description?: string;
@@ -79,6 +95,9 @@ export interface SaveFields {
   by?: 'user' | 'ai';
   // The AI page renames a package by saving it under a new name with `rename` set to the old one.
   rename?: string;
+  // The user saved it on this computer (the AI page): secrets allowed for its old code stay allowed.
+  // Any other save (the AI's) leaves them for the user to allow again.
+  byUserHere?: boolean;
 }
 
 // Save a package: a new one, or changes to one (the files given replace theirs; others stay).
@@ -112,6 +131,9 @@ export function save(fields: SaveFields) {
       cache.delete(from);
     }
     cache.set(rec.name, rec);
+    if (fields?.byUserHere && prev) {
+      await secretStore.movePackageGrants(from, rec.name, codeHash(prev), codeHash(rec)).catch(() => {});
+    }
     events.emit('changed');
     return rec;
   });
@@ -123,6 +145,7 @@ export function remove(name: string) {
   const run = writes.then(async () => {
     if (!cache.has(name)) throw new Error('No package with that name');
     await vault.delAppRecord(pk.packagePath(name));
+    await secretStore.movePackageGrants(name, null, null, null).catch(() => {});
     if (cache.delete(name)) events.emit('changed');
   });
   writes = run.catch(() => {});

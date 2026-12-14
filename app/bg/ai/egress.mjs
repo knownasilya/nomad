@@ -230,6 +230,7 @@ function cut(s, max) {
  *   body: string | null, bodyType?: 'text' | 'json' | 'form', bodyLength?: number,
  *   secrets: string[],
  *   secretDetails?: { name: string, hosts: string[], sentAs: string }[],
+ *   via?: string,
  * }} RequestPreview
  */
 
@@ -242,7 +243,7 @@ function cut(s, max) {
  * @returns {RequestPreview}
  */
 export function requestPreview(request = {}) {
-  const { kind = 'request', url, method, headers, body, json, form, secrets, secret, secretDetails } = request || {}
+  const { kind = 'request', url, method, headers, body, json, form, secrets, secret, secretDetails, via } = request || {}
   const k = kind === 'fetch' || kind === 'tab' ? kind : 'request'
   const u = cut(url, PREVIEW_URL_MAX)
   /** @type {RequestPreview} */
@@ -256,6 +257,8 @@ export function requestPreview(request = {}) {
   }
   if (u.cut) out.urlLength = u.cut
   if (k !== 'request') return out
+  // A request one of the user's packages made (ADR-0058 amendment): its name.
+  if (typeof via === 'string' && via) out.via = cut(via, 100).text
   if (headers && typeof headers === 'object' && !Array.isArray(headers)) {
     out.headers = Object.entries(headers)
       .slice(0, 50)

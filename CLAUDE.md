@@ -1018,7 +1018,9 @@ imports one under its nomad:runtime line, `import { fn } from 'nomad:@me/<name>/
 `packageSources` reads what it reaches (personal turns only: the catalog's `packages`) and the worker's
 `compileModule` runs each file once in the module's own vm context, with the same `nomad`. The AI
 saves them with `savePackage`/`deletePackage` (`packagesWrite`, not in a Job, not in auto mode); search's
-`package` domain lists them. Every personal turn also names the Space's Persona (`personaLine`).
+`package` domain lists them. Each package's calls carry `package: <name>` (its own `createRuntime`), so a secret can let a
+package use it in Jobs (My Library → Secrets, `packages: [{ name, hash }]`, held only for the code the user
+allowed, `codeHash`; ADR-0058 amendment 1). Every personal turn also names the Space's Persona (`personaLine`).
 
 ### Secrets (ADR-0033)
 

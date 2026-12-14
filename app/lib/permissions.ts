@@ -604,9 +604,11 @@ export function renderPermDesc({ html, bg, url, permId, permParam, permOpts }) {
         : `Let the AI assistant ${permOpts?.action || 'do this'}`;
     case 'aiSecretUse': {
       const host = permOpts?.host ? ` to ${permOpts.host}` : '';
+      // A request from one of the user's packages (ADR-0058 amendment) says which.
+      const via = permOpts?.package ? html` through your package <code>${permOpts.package}</code>` : '';
       return html`<span
-        >Let the AI assistant send requests${host} with your secret <code>${permParam}</code>. It never
-        sees the secret itself.</span
+        >Let the AI assistant send requests${host} with your secret <code>${permParam}</code>${via}. It
+        never sees the secret itself.</span
       >`;
     }
     case 'aiSendData':

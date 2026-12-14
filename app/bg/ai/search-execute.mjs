@@ -10,7 +10,7 @@ import { TEMPLATE_IDS } from './create-drive.mjs'
 import { genuiFullPrompt, genuiMoreSignatures, genuiHomeSignatures, genuiLivePrompt } from '../../lib/genui/library.mjs'
 import { sourcesGuide } from '../../../shared/home-live.mjs'
 import { DEFAULT_LAYOUT, MAX_CARDS, householdLayout } from '../../../shared/home-layout.mjs'
-import { splitImports, importLines, packageFactorySource, packageView } from '../../../shared/ai-packages.mjs'
+import { splitImports, importLines, packageFactorySource, packageView, parseSpecifier } from '../../../shared/ai-packages.mjs'
 
 export const DOMAINS = ['capability', 'guide', 'page', 'drive', 'name', 'skill', 'package']
 
@@ -1616,6 +1616,7 @@ function packageRecord(p) {
     instructions: view.files.map((f) => `${f.file} ${f.summary} ${f.exports.join(' ')}`).join('\n'),
     files: view.files,
     sources: p.files,
+    ...(view.secrets ? { secrets: view.secrets } : {}),
   }
 }
 
@@ -1855,6 +1856,8 @@ function openEntity(ref, catalog) {
           : undefined,
         code: pkg.sources[f.file].length > 12000 ? pkg.sources[f.file].slice(0, 12000) + '\n…[truncated]' : pkg.sources[f.file],
       })),
+      // The secrets its code sends with httpRequest (guide:packages says how a Job may use them).
+      ...(pkg.secrets ? { secrets: pkg.secrets } : {}),
     }
   }
   if (type === 'guide') {
@@ -1985,7 +1988,17 @@ export function compileModule(code, packages = {}) {
   for (const [spec, source] of Object.entries(packages || {})) {
     files.set(spec, parseScript(packageFactorySource(source, spec), spec, `${spec} failed to parse`))
   }
-  return function create(nomad) {
+  // `nomadFor(name)`: the nomad a package's own code gets, one per package (createRuntime with its
+  // name); without it every file shares the module's.
+  return function create(nomad, nomadFor = null) {
+    const own = new Map()
+    const nomadOf = (spec) => {
+      if (!nomadFor) return nomad
+      const name = parseSpecifier(spec)?.name
+      if (!name) return nomad
+      if (!own.has(name)) own.set(name, nomadFor(name))
+      return own.get(name)
+    }
     const context = vm.createContext(safeGlobals(), {
       // No eval or new Function, but WebAssembly may compile: a module can run a .wasm it read with
       // readDriveFile `base64`. The module still has no imports of its own and runs in its own
@@ -2003,7 +2016,7 @@ export function compileModule(code, packages = {}) {
       if (loading.has(spec)) throw new Error(`${spec} imports itself (an import cycle)`)
       loading.add(spec)
       try {
-        const exportsOf = file.runInContext(context)(nomad, importer)
+        const exportsOf = file.runInContext(context)(nomadOf(spec), importer)
         loaded.set(spec, exportsOf)
         return exportsOf
       } finally {
@@ -2094,16 +2107,20 @@ const MODULE_JSON = Object.freeze({
   [Symbol.toStringTag]: 'JSON',
 })
 
-export function createRuntime(invoke) {
+// `pkg`: the package whose own code holds this nomad (ADR-0058 amendment). Every call it makes says
+// so (`package`), from here, outside the sandbox, so module code can't claim to be a package: a
+// secret the user let that package use in Jobs is checked against it in ai.ts.
+export function createRuntime(invoke, pkg = null) {
+  const tag = pkg ? { package: pkg } : {}
   const call = (target, args) =>
-    Promise.resolve(invoke({ target, args: args === undefined ? {} : args })).then((v) => moduleValue(target, v))
+    Promise.resolve(invoke({ target, args: args === undefined ? {} : args, ...tag })).then((v) => moduleValue(target, v))
   const page = new Proxy(
     {},
     {
       get(_target, prop) {
         if (typeof prop !== 'string' || prop === 'then') return undefined
         return (args) =>
-          Promise.resolve(invoke({ target: 'page', name: prop, args: args === undefined ? {} : args })).then((v) =>
+          Promise.resolve(invoke({ target: 'page', name: prop, args: args === undefined ? {} : args, ...tag })).then((v) =>
             moduleValue('page', v)
           )
       },
@@ -2118,7 +2135,7 @@ export function createRuntime(invoke) {
 // them with shared/ai-packages.mjs collectSources).
 export async function runModule(code, params, invoke, packages = {}) {
   const create = compileModule(code, packages)
-  const main = create(createRuntime(invoke))
+  const main = create(createRuntime(invoke), (name) => createRuntime(invoke, name))
   const value = await main(params == null ? {} : params)
   return capResult(value)
 }

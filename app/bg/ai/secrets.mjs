@@ -9,14 +9,20 @@
 // listed (`hosts`), so the model can't move it into a body, a path, or another site. Any echo of a
 // value in what comes back reads `[secret NAME]` (redact), and so does any tool result of any turn.
 //
-//   { name, note, hosts, inject, chat, jobs, hasValue, createdAt, updatedAt, valueSetAt, valueSetBy,
-//     lastUsedAt }
+//   { name, note, hosts, inject, chat, jobs, packages, hasValue, createdAt, updatedAt, valueSetAt,
+//     valueSetBy, lastUsedAt }
 //
 // `chat`: the AI Sidebar and the phone's AI panel may ask to use it (once a turn, per secret).
 // `jobs`: ids of the Jobs the user let use it on this computer. Kept here, not in the Job's Vault
 // record, so a grant made on one computer can't be made from another Device.
+// `packages`: [{ name, hash }], the user's packages (ADR-0058) whose own code may use it in a Job,
+// whichever Job imports them. `hash` is the package's code when the user ticked it (packages.ts
+// `codeHash`): once the code changes anywhere but the user's own save on this computer (the AI, another
+// Device), the grant no longer holds until the user ticks it again (packageMayUse).
 //
 // No Electron imports: unit tests load this file.
+
+import { isPackageName } from '../../../shared/ai-packages.mjs'
 
 export const NAME_RE = /^[A-Z][A-Z0-9_]{1,63}$/
 export const MAX_VALUE = 16_384
@@ -182,6 +188,7 @@ export function makeSecret(fields, prev = null, now = new Date()) {
   const hosts = f.hosts !== undefined ? normalizeHosts(f.hosts) : prev?.hosts || normalizeHosts([])
   const chat = f.chat !== undefined ? !!f.chat : prev ? !!prev.chat : true
   const jobs = f.jobs !== undefined ? jobIds(f.jobs) : prev?.jobs || []
+  const packages = f.packages !== undefined ? packageGrants(f.packages) : prev?.packages || []
   const iso = now.toISOString()
   return {
     name,
@@ -190,6 +197,7 @@ export function makeSecret(fields, prev = null, now = new Date()) {
     inject,
     chat,
     jobs,
+    packages,
     createdAt: prev?.createdAt || iso,
     updatedAt: iso,
     valueSetAt: prev?.valueSetAt || null,
@@ -200,6 +208,41 @@ export function makeSecret(fields, prev = null, now = new Date()) {
 
 function jobIds(list) {
   return [...new Set((Array.isArray(list) ? list : []).map(String).filter((id) => /^[a-z0-9-]{6,40}$/.test(id)))]
+}
+
+const HASH_RE = /^[0-9a-f]{64}$/
+
+// [{ name, hash }], one per package, with a well-formed name and hash.
+export function packageGrants(list) {
+  const out = new Map()
+  for (const g of Array.isArray(list) ? list : []) {
+    const name = String(g?.name || '')
+    const hash = String(g?.hash || '')
+    if (isPackageName(name) && HASH_RE.test(hash)) out.set(name, { name, hash })
+  }
+  return [...out.values()]
+}
+
+// Whether package `name`, whose code hashes to `hash` now, may use this secret.
+export function packageMayUse(secret, name, hash) {
+  if (!name || !hash) return false
+  return (secret?.packages || []).some((g) => g.name === name && g.hash === hash)
+}
+
+// A grant's state for My Library and the AI page: 'allowed', 'changed' (the code changed since the
+// user ticked it), or null (never ticked).
+export function packageGrantState(secret, name, hash) {
+  const g = (secret?.packages || []).find((x) => x.name === name)
+  if (!g) return null
+  return g.hash === hash ? 'allowed' : 'changed'
+}
+
+// The grants after the user saved or renamed a package on this computer: a grant that held for the
+// old code moves to the new code (and name). One that had already lapsed stays lapsed.
+export function rehashGrants(grants, from, to, oldHash, newHash) {
+  return packageGrants(
+    (grants || []).map((g) => (g.name === from && g.hash === oldHash ? { name: to, hash: newHash } : g))
+  )
 }
 
 // A value the user typed, or one a response gave (saveToSecret). A url secret's value is a URL on
@@ -224,7 +267,8 @@ export function checkValue(secret, value) {
 }
 
 // What the model sees: never the value.
-export function secretForModel(s, usable) {
+// `viaPackages`: in a Job, the packages whose code may use it though the Job itself may not.
+export function secretForModel(s, usable, viaPackages = []) {
   return {
     name: s.name,
     ...(s.note ? { note: s.note } : {}),
@@ -232,6 +276,7 @@ export function secretForModel(s, usable) {
     sentAs: describeInject(s.inject),
     hasValue: !!s.hasValue,
     usable: !!usable,
+    ...(viaPackages?.length ? { usableThroughPackages: viaPackages } : {}),
   }
 }
 
