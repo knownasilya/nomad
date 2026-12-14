@@ -201,3 +201,49 @@ amendment 4, so the user can see whether a size is too small before raising it.
   status. While it is stopped it says the graphs show while it runs.
 - `nomad.machines.watch()` returned a plain EventEmitter, which the RPC layer doesn't carry, so
   Settings never heard `changed`; it is now an `emit-stream`, as other watch APIs are.
+
+## Amendment 6 (2026-12-14): `docker` and `docker compose`, with no daemon
+
+Ilya asked that "we should be able to run docker compose with https://github.com/taeold/unoci
+without a docker daemon in the Linux machine".
+
+- **unoci runs beside the machine, not inside it.** [unoci](https://github.com/taeold/unoci)
+  (`@unoci/cli`, MIT) is a Docker-compatible CLI that runs each container as its own unkernel VM,
+  kept by a detached host process. A container inside our guest would be a VM inside an emulated
+  VM, ~50-100x slower again, and the guest has no KVM. So the guest gets `docker` and
+  `docker-compose` as unkernel **host commands** (`createKernel({ commands })` in
+  `machine-worker.ts`), and each one runs unoci on the computer with Electron's own Node
+  (`process.execPath`, `ELECTRON_RUN_AS_NODE=1`). unoci is bundled at build time
+  (`scripts/tasks/build/bundle-unoci.js` → `app/bg/machines/unoci/`, gitignored) with
+  `unkernel/node` aliased to `docker-unkernel.ts`, which loads the runtime the user already
+  downloaded, so no second kernel ships and the GPL-2.0 rule above still holds. `@unoci/cli` is a
+  devDependency pinned to 0.1.1.
+- **The project folder is a copy.** A host process can't see the guest's files, so before each
+  `docker` command the folder it needs (the compose project's folder, found upwards from the
+  current one like compose does, or the current folder for `run`/`cp` and `compose -f`) is read
+  out of the guest with `tar` (as the user who ran it) and synced into a work copy on the computer
+  (`<cache>/work/<hash of the guest path>/<name>`), writing only what changed. A bind mount
+  (`./site:/usr/share/nginx/html`) therefore sees the files as they were at the last `docker`
+  command, not live; run any `docker` command (`docker compose ps`) to refresh. Absolute `-v`
+  sources inside the folder are rewritten to the copy, and output naming the copy's path is
+  rewritten back. It refuses `/`, system folders and folders over 200 MB.
+- **Ports.** A published port listens on the computer's loopback. Inside the machine,
+  `host.docker.internal` (answered as 192.168.65.254, because unkernel's netstack answers the
+  10.0.2.2 gateway itself) reaches a port a running container published, and only those
+  (`machineNet` in `docker-command.ts`), even with the machine's internet off.
+- **The internet switch covers containers.** With `linux_machine_net` off, pulls fail with a
+  message saying where to turn it on and containers get no network; with it on, containers reach
+  public addresses only (`netVerdict`, as the machine does). Pulls go through the computer's proxy
+  settings.
+- **Not there:** `build`, `buildx`, `login`/`push`, `network`, `system`/`info` say so (unoci has no
+  build); images must be linux/arm64. The rules are `app/bg/machines/docker-rules.ts` (tests
+  `tests/unit/machine-docker.test.js`).
+- **Containers outlive the command** (that is what `up -d` means), so they don't keep the machine
+  up and its 10 idle minutes don't stop them. `docker compose down` stops them, and so do Settings
+  → Experimental's "Stop N containers", turning the machine off, Remove files, and quitting Nomad
+  (`docker.ts` `stopAll`). Settings counts them and adds their images to the machine's disk use.
+  unoci's state is in `<userData>/machines/docker`, or `~/.nomad-docker/<id>` when that path would
+  make its sockets longer than macOS allows.
+- The AI's `runLinux` description and its prompt say docker is there; `docker compose up` asks like
+  any other command, and `docker ps`/`images`/`logs` are matched by `command-prefix.ts` as
+  `docker <subcommand>`.

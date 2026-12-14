@@ -9,6 +9,7 @@
 import { pathToFileURL } from 'url';
 import { promises as fsp } from 'fs';
 import { MAX_FILE_BYTES, drivePath, hiddenInRoot, netVerdict } from './rules';
+import { DockerHost, dockerCommand, machineNet, stopCommands } from './docker-command';
 
 type Msg = Record<string, any>;
 
@@ -167,8 +168,29 @@ async function boot(msg: Msg) {
   // into it as it starts. It never shrinks.
   const want = Number(msg.diskBytes) || 0;
   if (want > 0 && (await fsp.stat(msg.disk)).size < want) await fsp.truncate(msg.disk, want);
-  const net = msg.net
+  const inner = msg.net
     ? sdk.policyBackend(sdk.directBackend(), (info: any) => netVerdict(info))
+    : null;
+  // `docker` and `docker-compose` (docker-command.ts, ADR-0050 amendment 6), and the network that
+  // reaches what their containers publish. Without the unoci bundle the machine is as it was.
+  const docker: DockerHost | null = msg.docker
+    ? {
+        vm: null,
+        nodePath: msg.docker.nodePath,
+        cli: msg.docker.cli,
+        entry: msg.entry,
+        cacheDir: msg.docker.cacheDir,
+        net: !!msg.net,
+        version: msg.docker.version,
+        log: (text: string) => post({ type: 'log', text }),
+      }
+    : null;
+  const net = docker ? machineNet(sdk, docker.cacheDir, inner) : inner || undefined;
+  const commands = docker
+    ? {
+        docker: (ctx: any) => dockerCommand(docker, ctx),
+        'docker-compose': (ctx: any) => dockerCommand(docker, ctx),
+      }
     : undefined;
   vm = await sdk.createKernel({
     kernel,
@@ -177,8 +199,10 @@ async function boot(msg: Msg) {
     memoryMiB: msg.memoryMiB,
     cpus,
     net,
+    commands,
     log: (...args: any[]) => post({ type: 'log', text: args.map(String).join(' ') }),
   });
+  if (docker) docker.vm = vm;
   vm.exited.then((r: any) => {
     post({
       type: 'exited',
@@ -303,6 +327,7 @@ async function sample(msg: Msg) {
 }
 
 async function stop() {
+  stopCommands();
   for (const r of runs.values()) {
     try {
       r.proc.kill('KILL');

@@ -355,10 +355,12 @@ export function linuxPromptText(net: boolean, resources: Resources | null = null
     'staged: with `write: true` what the command writes there, pictures and other binary files too, waits in the ' +
     'Draft for the user to publish. The user approves each command, so put ' +
     'the work in one line with && or a script. It keeps what you install between runs, and it is slow at ' +
-    'heavy computing. ' +
+    'heavy computing. `docker` and `docker compose` work in it (each container is its own small machine beside ' +
+    'it; linux/arm64 images only, no `docker build`): run them from the compose file\'s folder with `-d`, and ' +
+    'reach a published port at host.docker.internal:<port> inside it or http://localhost:<port> in a tab. ' +
     (net
-      ? 'It can reach the internet: `sudo apk add python3` installs a program.'
-      : 'It has no internet, so it can’t install programs; the user can allow that in Settings → Experimental.') +
+      ? 'It can reach the internet: `sudo apk add python3` installs a program, and docker pulls images.'
+      : 'It has no internet, so it can’t install programs or pull docker images; the user can allow that in Settings → Experimental.') +
     (resources ? ` It has ${sizeText(resources)}.` : '') +
     (canGrow
       ? ' When a command needs more (a big build, a large download, many jobs at once), growLinuxMachine asks the ' +

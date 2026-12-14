@@ -4,6 +4,7 @@
 var pathUtil = require('path');
 var { execFileSync } = require('child_process');
 var bundle = require('./tasks/build/bundle');
+var bundleUnoci = require('./tasks/build/bundle-unoci');
 
 var appDir = pathUtil.resolve(__dirname, '../app');
 var fgDir = pathUtil.join(appDir, 'fg');
@@ -43,6 +44,8 @@ function bundleApplication() {
     // The Linux machine's process (bg/machines/index.ts forks it, ADR-0050). It imports the unkernel
     // runtime from <userData> when it boots, so the bundle carries only our own code.
     bundle(p(appDir, 'bg/machines/machine-worker.ts'), p(appDir, 'bg/machines/machine-worker.build.js')),
+    // unoci's CLI, which the machine's `docker` command runs (ADR-0050 amendment 6).
+    bundleUnoci(appDir),
     bundle(p(fgDir, 'webview-preload/index.js'), p(fgDir, 'webview-preload/index.build.js'), {
       browserify: true,
     }),

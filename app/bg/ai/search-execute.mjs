@@ -297,7 +297,11 @@ export const CAPABILITIES = [
       '(pictures, models, archives): copy what it makes into the drive and it waits in the Draft with your other ' +
       'changes. The user approves each command, so do the work in one line or a script. What you install ' +
       'stays until the user resets the machine. With internet (the user\'s setting) `sudo apk add <package>` ' +
-      'installs programs. Full-screen programs don\'t work. Returns the exit code and the output (long output is ' +
+      'installs programs. `docker` and `docker compose` work with no Docker installed (linux/arm64 images, pulled ' +
+      'while the internet is on; no `docker build`): run them in the folder with the compose file and use `-d`; ' +
+      'the folder is copied for each command, so a bind mount sees files as of the last docker command. A published ' +
+      'port is `host.docker.internal:<port>` inside the machine and http://localhost:<port> on this computer. ' +
+      'Full-screen programs don\'t work. Returns the exit code and the output (long output is ' +
       'cut in the middle), or that the user said no.',
     inputSchema: {
       type: 'object',

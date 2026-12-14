@@ -479,6 +479,17 @@ class ExperimentalSettingsView extends LitElement {
               <span class="fas fa-stop"></span> Stop
             </button>`
           : ''}
+        ${m.containers
+          ? html`<button
+              class="btn"
+              ?disabled=${!!this.busy}
+              @click=${this.onStopContainers}
+              title="Stops the containers docker started. Their images and named volumes stay."
+            >
+              <span class="fas fa-cubes"></span> Stop
+              ${m.containers === 1 ? '1 container' : `${m.containers} containers`}
+            </button>`
+          : ''}
         <button
           class="btn"
           ?disabled=${!!this.busy ||
@@ -501,6 +512,18 @@ class ExperimentalSettingsView extends LitElement {
         change files there. When a command needs more memory, processors or
         disk, it can ask you to make the machine bigger. Heavy number work is much slower than on the
         computer itself.
+      </p>
+      <p class="how">
+        <code>docker</code> and <code>docker compose</code> work in it, with no
+        Docker installed: each container runs as its own small machine beside
+        this one (<a href="https://github.com/taeold/unoci">unoci</a>), from
+        linux/arm64 images it downloads while the internet is on. Run them in
+        the folder with your <code>compose.yaml</code>; the folder is copied
+        for each command, so a bind mount sees your files as of the last
+        docker command. A published port opens on this computer at
+        <code>localhost</code>, and inside the machine at
+        <code>host.docker.internal</code>. Containers keep running until
+        <code>docker compose down</code>, Stop, or you quit Nomad.
       </p>
     `;
   }
@@ -758,6 +781,14 @@ class ExperimentalSettingsView extends LitElement {
 
   onStop() {
     this.act('stop', () => nomad.machines.stop(), 'The Linux machine stopped');
+  }
+
+  onStopContainers() {
+    this.act(
+      'containers',
+      () => nomad.machines.stopContainers(),
+      'The containers stopped',
+    );
   }
 
   onReset() {

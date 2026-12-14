@@ -43,6 +43,7 @@
     "app/node_modules",
     "node_modules",
     "dist",
-    "**/*.build.js"
+    "**/*.build.js",
+    "**/*.build.mjs"
   ]
 }

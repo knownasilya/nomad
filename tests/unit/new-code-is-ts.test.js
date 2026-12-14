@@ -26,7 +26,7 @@ function files (dir, out = []) {
   return out
 }
 
-const isJs = f => /\.(c?m?js|jsx)$/.test(f) && !/\.build\.js$/.test(f)
+const isJs = f => /\.(c?m?js|jsx)$/.test(f) && !/\.build\.m?js$/.test(f)
 
 const listed = fs.readFileSync(LIST, 'utf8').split('\n').map(l => l.trim()).filter(l => l && !l.startsWith('#'))
 

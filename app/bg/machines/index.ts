@@ -13,6 +13,7 @@ import os from 'os';
 import { join } from 'path';
 import * as settingsDb from '../dbs/settings';
 import * as runtime from './runtime';
+import * as docker from './docker';
 import { createDriveOps, DriveApi } from './drive-fs';
 import {
   RESOURCE_SETTINGS,
@@ -156,7 +157,9 @@ export async function status() {
     version: RUNTIME.version,
     distro: DISTRO.name,
     running: runs.size,
-    diskBytes: enabled || installed ? await runtime.diskBytes() : 0,
+    diskBytes: enabled || installed ? (await runtime.diskBytes()) + (await docker.outsideBytes()) : 0,
+    // Containers `docker` started (docker.ts): they run beside the machine, not in it.
+    containers: enabled ? docker.running().reduce((n, r) => n + r.containers, 0) : 0,
   };
 }
 
@@ -289,6 +292,7 @@ async function ensureRunning(): Promise<void> {
     await setup();
     const net = await netOn();
     const resources = await wantedResources();
+    const dockerOpts = await docker.bootOptions().catch(() => null);
     setState('starting');
     const proc = utilityProcess.fork(join(app.getAppPath(), WORKER), [], {
       serviceName: 'nomad-linux-machine',
@@ -332,6 +336,7 @@ async function ensureRunning(): Promise<void> {
           cpus: resources.cpus,
           diskBytes: diskTarget(resources.diskGiB),
           net,
+          docker: dockerOpts,
         });
       });
     });
@@ -495,6 +500,13 @@ export async function stop(): Promise<void> {
   if (state !== 'error') setState('stopped');
 }
 
+// Stops the containers `docker` started (Settings).
+export function stopContainers(): number {
+  const n = docker.stopAll();
+  events.emit('changed');
+  return n;
+}
+
 // Wipes what was installed in the machine (its disk); the next command starts from a clean Alpine.
 export async function reset(): Promise<void> {
   await stop();
@@ -505,6 +517,7 @@ export async function reset(): Promise<void> {
 // Stops it and deletes everything it downloaded and kept.
 export async function removeFiles(): Promise<void> {
   await stop();
+  await docker.removeAll().catch(() => {});
   await runtime.removeAll();
   setState('off');
 }
@@ -512,7 +525,10 @@ export async function removeFiles(): Promise<void> {
 export function init() {
   // Turning the setting off stops the machine; its files stay until the user deletes them.
   settingsDb.on('set:linux_machine', (value: any) => {
-    if (+value !== 1) stop().catch(() => {});
+    if (+value !== 1) {
+      stop().catch(() => {});
+      docker.stopAll();
+    }
     events.emit('changed');
   });
   // The network or the machine's size: a new boot, now if no command is running, else before the
@@ -526,6 +542,12 @@ export function init() {
   app.on('before-quit', () => {
     try {
       if (child) child.postMessage({ type: 'stop' });
+    } catch {
+      /* quitting */
+    }
+    // Containers run in processes of their own: they stop with Nomad.
+    try {
+      docker.stopAll();
     } catch {
       /* quitting */
     }

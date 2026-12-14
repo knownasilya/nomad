@@ -13,3 +13,6 @@ Thumbs.db
 app/stylesheets/*.css
 app/stylesheets/builtin-pages/*.css
 app/scripts/hyperdb-spec/
+
+# unoci for the Linux machine's docker (scripts/tasks/build/bundle-unoci.js)
+app/bg/machines/unoci/

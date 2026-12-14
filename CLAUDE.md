@@ -428,6 +428,15 @@ terminal's), an `aiLinuxGrow` prompt each time (the phone's with `linuxGrowPromp
 Settings graphs what it uses (ADR-0050 amendment 5): the utility process reads the guest's `/proc`
 and `df` every 2 s while it runs (`app/bg/machines/usage.ts`), the host keeps 3 minutes, and Settings
 reads them with internal `nomad.machines.usage()` and the `usage` event of `watch()`.
+`docker` and `docker compose` work in it with no daemon (ADR-0050 amendment 6): they are unkernel host
+commands (`machine-worker.ts`) that copy the project folder out of the guest with `tar` into a work copy
+and run [unoci](https://github.com/taeold/unoci) on the computer with Electron's Node, each container its
+own VM beside the machine. unoci is bundled by `scripts/tasks/build/bundle-unoci.js` into
+`app/bg/machines/unoci/` (gitignored) with `unkernel/node` aliased to `docker-unkernel.ts`, which loads the
+downloaded runtime: never bundle unkernel itself. Rules (which command copies what, env, the cache dir
+under macOS's socket length, tar reading, the sync) are `docker-rules.ts` (tests
+`tests/unit/machine-docker.test.js`); the worker side is `docker-command.ts`, the host side (running
+containers, stop on quit/off) `docker.ts`. The guest reaches published ports as `host.docker.internal`.
 
 ### Links to the user's things in AI answers
 
