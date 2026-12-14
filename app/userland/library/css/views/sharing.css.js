@@ -8,7 +8,7 @@ const cssStr = css`
 
   :host {
     display: block;
-    max-width: 720px;
+    max-width: 1100px;
     padding: 6px 4px 40px;
     --share-fill: #4f46e5; /* white text reads on it in both modes */
     --share-accent: var(--lib-nav-active-text, #4f46e5);

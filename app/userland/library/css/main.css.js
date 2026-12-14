@@ -221,6 +221,17 @@ const cssStr = css`
     background: var(--bg-color--secondary);
   }
 
+  /* The pages that aren't edge-to-edge lists keep the same space from the sidebar and the window's edge. */
+  main > .full-size {
+    box-sizing: border-box;
+    padding-left: 18px;
+    padding-right: 18px;
+  }
+
+  main > .full-size:not(space-view) {
+    display: block;
+  }
+
   address-book-view,
   bookmarks-view,
   downloads-view,

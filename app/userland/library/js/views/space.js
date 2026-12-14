@@ -258,7 +258,7 @@ const cssStr = css`
     grid-template-columns: repeat(auto-fill, minmax(420px, 1fr));
     gap: 14px;
     align-items: start;
-    padding: 14px 18px 40px;
+    padding: 14px 0 40px;
   }
 
   a {
