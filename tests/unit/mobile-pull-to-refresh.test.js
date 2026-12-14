@@ -146,6 +146,13 @@ describe('pull rules', () => {
     expect(pullOffset(10000)).toBeLessThanOrEqual(PULL_MAX_OFFSET)
   })
 
+  it('needs a long pull: a short drag down at the top of a page does not reload it', () => {
+    expect(shouldRefresh(120)).toBe(false)
+    expect(shouldRefresh(170)).toBe(true)
+    // The circle still moves over the whole pull, so the user sees it coming.
+    expect(pullOffset(PULL_TRIGGER)).toBeGreaterThan(pullOffset(PULL_TRIGGER - 40) + 5)
+  })
+
   it('settles a list refresh after the work, but not before the minimum or after the cap', async () => {
     let t = Date.now()
     await settleRefresh(() => {}, 50, 1000)

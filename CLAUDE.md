@@ -1305,7 +1305,7 @@ The phone's navigation is a stack (`mobile/lib/navStack.ts`, tests in `tests/uni
 - On the browser screen, back closes the AI panel, then the find bar, then steps the tab
   (`backAction`). The address bar has no text field: a tap opens the recent-sites card
   (`RecentsSheet`, a `BottomSheet`) with its field focused (on the Modal's `onShow`), and an address
-  or search is typed there; its Go button and the keyboard's Go open it. A new tab from the tab
+  or search is typed there; its top row is the tab's page, with Copy link, Share and Edit; its Go button and the keyboard's Go open it. A new tab from the tab
   count or the widget opens the same card (`focusAddressSoon`). The card is a Modal, so back closes it.
 - An `IconButton`'s `onLongPress` runs when the finger lifts (`lib/hold.ts`): a back swipe from the
   edge starts as a touch on the button there, and the system cancels it once it takes the gesture.
