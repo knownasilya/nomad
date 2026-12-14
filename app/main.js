@@ -47,6 +47,7 @@ import * as passwords from './bg/ui/passwords';
 import * as personas from './bg/ui/personas';
 import * as aiMemory from './bg/ai/memory';
 import * as aiSkills from './bg/ai/skills';
+import * as aiPackages from './bg/ai/packages';
 import * as pageControl from './bg/ui/page-control';
 import * as openTabs from './bg/ui/open-tabs';
 import * as remoteUpdate from './bg/remote-update';
@@ -221,6 +222,7 @@ app.on('ready', async function () {
   aiMemory.setup();
   // The instructions the user gives their assistant for kinds of tasks, from the Vault (ADR-0034).
   aiSkills.setup();
+  aiPackages.setup();
   // The AI Sidebar's cursor on a page: the bar's Stop, and the user taking over.
   pageControl.setup();
   // This Device's open tabs, published to the Vault for the user's other Devices.

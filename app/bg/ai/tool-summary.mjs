@@ -172,6 +172,10 @@ export function toolSummary(name, args) {
       return a.text ? `Remembering ${quote(a.text)}` : 'Remembering something about you';
     case 'forget':
       return 'Forgetting something about you';
+    case 'savePackage':
+      return a.name ? `Saving the package ${quote(a.name)}` : 'Saving a package';
+    case 'deletePackage':
+      return a.name ? `Deleting the package ${quote(a.name)}` : 'Deleting a package';
     default:
       return tool ? `Using ${tool}` : 'Working…';
   }

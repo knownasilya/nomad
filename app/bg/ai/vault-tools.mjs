@@ -42,6 +42,10 @@ export const VAULT_TOOL_PERMS = {
   // personal turn's prompt already.
   remember: 'memoryWrite',
   forget: 'memoryWrite',
+  // The user's packages (ADR-0058): modules saved to import again. Reading needs no grant: they are
+  // the user's own code, and what they call asks for itself.
+  savePackage: 'packagesWrite',
+  deletePackage: 'packagesWrite',
   // The home page (ADR-0048): its layout and the cards pinned to it (shared/home-layout.mjs).
   getDashboard: 'dashboardRead',
   pinDashboardCard: 'dashboardWrite',
@@ -66,6 +70,7 @@ export const VAULT_PERMS = [
   'calendarRead',
   'contactsRead',
   'memoryWrite',
+  'packagesWrite',
   'assetsWrite',
   'dashboardRead',
   'dashboardWrite',

@@ -1011,6 +1011,15 @@ enabled skill by name and description (`skillsPrompt()`); the model reads one th
 `skill` domain (`skill:<name>`), which `buildCatalog` fills only on a personal turn. The AI has no
 capability that changes a skill; only the AI page does.
 
+Packages (ADR-0058, #40) live on `nomad://ai/packages`: modules kept to import again, Vault records
+`/.vault/ai-packages/<name>.json` (rules, the specifier and the head parser in `shared/ai-packages.mjs`,
+tests `tests/unit/ai-packages.test.js`, cache in `app/bg/ai/packages.ts`). An execute module or `job.js`
+imports one under its nomad:runtime line, `import { fn } from 'nomad:@me/<name>/<file>'`; `ai.ts`
+`packageSources` reads what it reaches (personal turns only: the catalog's `packages`) and the worker's
+`compileModule` runs each file once in the module's own vm context, with the same `nomad`. The AI
+saves them with `savePackage`/`deletePackage` (`packagesWrite`, not in a Job, not in auto mode); search's
+`package` domain lists them. Every personal turn also names the Space's Persona (`personaLine`).
+
 ### Secrets (ADR-0033)
 
 API keys and tokens the user's AI and Jobs use by name, without seeing them. They live on this

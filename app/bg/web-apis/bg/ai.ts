@@ -26,6 +26,7 @@ import { isVaultTool, runVaultTool } from './ai-vault';
 import * as aiMemory from '../../ai/memory';
 import * as driveAi from '../../ai/drive-ai';
 import * as aiSkills from '../../ai/skills';
+import * as aiPackages from '../../ai/packages';
 import {
   createAwakeController,
   readLinuxAcState,
@@ -35,6 +36,7 @@ import {
 import {
   STANDING_PROMPT,
   PERSONAL_PROMPT,
+  personaLine,
   DRAFT_PROMPT,
   PAGE_CONTROL_PROMPT,
   JOB_PROMPT,
@@ -77,6 +79,7 @@ import {
 } from '../../ai/search-execute.mjs';
 import { searchListedDrives } from '../../ai/listed-drives.mjs';
 import { executeInUtilityProcess } from '../../ai/execute-host.mjs';
+import { importsOf } from '../../../../shared/ai-packages.mjs';
 import {
   callAgentHost,
   focusedPane,
@@ -151,6 +154,7 @@ import * as pageControl from '../../ui/page-control';
 import { createJobPage } from '../../ai/job-page';
 import * as jobChat from '../../ai/job-chat';
 import * as homeLayout from '../../ui/home-layout';
+import * as personas from '../../ui/personas';
 import { HOME_LINK } from '../../../../shared/item-links.mjs';
 import {
   getActiveRuntime,
@@ -855,6 +859,8 @@ async function runJobModule(code, { jobId, jobTitle = '', params, space, notify,
     secrets: true,
     names: names.list(space).filter((r) => !r.hidden),
     scratch: true,
+    // job.js may import the user's packages (ADR-0058).
+    packages: aiPackages.list(),
   });
   const opts = {
     driveUrl: null,
@@ -874,10 +880,12 @@ async function runJobModule(code, { jobId, jobTitle = '', params, space, notify,
     origin,
   };
   // job.js loops on its own only so long (loop-guard.mjs).
+  const packages = packageSources(code, catalog);
   return guardedModule(signal, (moduleGuard, runSignal) =>
     executeInUtilityProcess({
       code,
       params,
+      packages,
       signal: runSignal,
       invoke: async (call) => {
         let value;
@@ -980,6 +988,25 @@ export async function completeText(messages, { maxTokens = 400, timeoutMs = 60e3
 // =
 // Internal helpers
 // =
+
+// The sources of the user's packages an execute module (or job.js) imports, keyed by specifier
+// (shared/ai-packages.mjs collectSources). Only a turn whose catalog has the package domain (the
+// user's own AI) may import one; a page's own chat can't reach the user's code.
+function packageSources(code, catalog) {
+  if (!importsOf(code).length) return {};
+  if (catalog?.packages == null) throw new Error("the user's packages can't be imported here");
+  return aiPackages.sourcesFor(code);
+}
+
+// The Persona the turn's Space uses, as the UI shows it, or null.
+async function turnPersona(sender, opts: any = {}) {
+  try {
+    const key = await turnSpaceKey(sender, opts);
+    return key ? personas.viewForSpaceKey(key) : null;
+  } catch {
+    return null;
+  }
+}
 
 // The Space a turn's names come from: the one another Device sent, or the caller's own.
 async function turnSpaceKey(sender, opts: any = {}) {
@@ -1125,6 +1152,8 @@ async function runChat(messages, sender, emitter, opts: any = {}) {
     memory: memoryOn,
     // The skills the user turned on (ADR-0034): search's skill domain.
     skills: personal ? aiSkills.enabledList() : null,
+    // The user's packages (ADR-0058): search's package domain, and imports in execute.
+    packages: personal ? aiPackages.list() : null,
     // The user's own names, and those of the Space the turn is in (ADR-0029).
     names: personal ? names.list(await turnSpaceKey(sender, opts)).filter((r) => !r.hidden) : null,
     // saveScratch, readScratch, …: every chat turn has a scratch space (scratch.mjs).
@@ -1194,6 +1223,8 @@ async function runChat(messages, sender, emitter, opts: any = {}) {
     systemPrompt,
     offerTools ? STANDING_PROMPT : '',
     offerTools && personal && !job ? PERSONAL_PROMPT : '',
+    // Who the user is in this Space (#40): its Persona, read here, never asked of a page.
+    personal ? personaLine(await turnPersona(sender, opts)) : '',
     offerTools && job ? JOB_PROMPT : '',
     // Every memory, with the ids forget takes (ADR-0032).
     memoryOn ? aiMemory.memoryPromptText({ canSave: offerTools && !job }) : '',
@@ -1635,10 +1666,13 @@ async function executeToolInner(name, args, sender, opts: any = {}) {
       // Any prompt this module's calls raise says what it is for: the model's `doing`, else what
       // the code calls ("Running code to fetch a web page").
       const doing = cleanDoing(args.doing) || toolSummary('execute', { code: args.code });
+      // The package files it imports, read here: the module's process has no Vault (ADR-0058).
+      const packages = packageSources(args.code, catalog);
       const value = await whileDoing(opts.activity, doing, () => guardedModule(signal, (moduleGuard, runSignal) =>
         executeInUtilityProcess({
           code: args.code,
           params: args.params,
+          packages,
           signal: runSignal,
           invoke: async (call) => {
             const toolName = call.target === 'page' ? 'page_' + call.name : call.target;
@@ -2784,6 +2818,7 @@ export async function callLocalTool(name, args, turn = null) {
     // runLinux and growLinuxMachine, while the user's Linux machine is on (ADR-0050 amendments 1, 4).
     ...((await linuxState()) ? { linux: true, linuxGrow: true } : {}),
     skills: aiSkills.enabledList(),
+    packages: aiPackages.list(),
     names: names.list(await vaultApps.spaceKey({ sender }).catch(() => null)).filter((r) => !r.hidden),
   });
   return executeTool(name, args || {}, sender, {

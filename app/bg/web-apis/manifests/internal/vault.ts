@@ -145,6 +145,11 @@ export default {
   parseSkillMd: 'promise', // (text) -> { name, description, instructions }
   exportSkill: 'promise', // (id) -> SKILL.md text
 
+  // AI packages (bg/ai/packages.ts, ADR-0058): nomad://ai/packages
+  listPackages: 'promise', // ({ query? }) -> { packages: [{ name, description, by, files: [{ file, specifier, source, importNames, error }], updatedAt }], limits }
+  savePackage: 'promise', // ({ name, description?, files?: { file: source }, remove?: [file], rename? }) -> record
+  deletePackage: 'promise', // ({ name, file? })
+
   // AI Jobs (bg/ai/jobs.js, ADR-0030)
   listJobs: 'promise', // -> { jobs: [{ ...job, lastRun, nextRunAt, running, here, deviceName }] }
   listJobRuns: 'promise', // (id) -> runs, newest first, with deviceName and took

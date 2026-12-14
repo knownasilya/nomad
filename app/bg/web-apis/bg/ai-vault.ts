@@ -15,6 +15,8 @@ import * as mods from '../../ui/mods';
 import * as homeLayout from '../../ui/home-layout';
 import * as jobs from '../../ai/jobs';
 import * as memory from '../../ai/memory';
+import * as aiPackages from '../../ai/packages';
+import { cleanFileName, cleanPackageName, packageView, specifierFor } from '../../../../shared/ai-packages.mjs';
 import * as calendar from './calendar';
 import * as householdContacts from './household-contacts';
 import { driveTitle, readJobSource, resolveJobWrites } from './job-source';
@@ -441,6 +443,45 @@ export async function runVaultTool(
       if (!m) throw new Error('No memory with that id');
       await memory.remove(m.id);
       return `Forgot: ${m.text}`;
+    }
+
+    // The user's packages (bg/ai/packages.ts, ADR-0058). A file that doesn't compile is refused by
+    // makePackage, with the compiler's words, so the model can fix it.
+    case 'savePackage': {
+      const name = cleanPackageName(args.name);
+      const prev = aiPackages.get(name);
+      if (!prev && !args.description) {
+        throw new Error(`"${name}" is a new package: pass a description that says what it is for`);
+      }
+      const file = cleanFileName(args.file);
+      const rec: any = await aiPackages.save({
+        name,
+        description: args.description || undefined,
+        files: { [file]: String(args.code ?? '') },
+        by: 'ai',
+      });
+      const view = packageView(rec).files.find((f) => f.file === file);
+      const exported = view?.exports?.length ? ` It exports ${view.exports.join('; ')}.` : '';
+      return (
+        `${prev ? 'Saved' : 'Made'} the package “${rec.name}”. Import it with ` +
+        `import { … } from '${specifierFor(rec.name, file)}'.${exported} (nomad://ai/packages)`
+      );
+    }
+
+    case 'deletePackage': {
+      const name = cleanPackageName(args.name);
+      const p = aiPackages.get(name);
+      if (!p) throw new Error('No package with that name. search { domain: "package" } lists them.');
+      if (args.file) {
+        const file = cleanFileName(args.file);
+        if (!(file in p.files)) throw new Error(`The package “${name}” has no file ${file}`);
+        if (Object.keys(p.files).length > 1) {
+          await aiPackages.save({ name, remove: [file], by: p.by });
+          return `Deleted ${file} from the package “${name}”`;
+        }
+      }
+      await aiPackages.remove(name);
+      return `Deleted the package “${name}”`;
     }
   }
   throw new Error(`Unknown capability ${name}`);

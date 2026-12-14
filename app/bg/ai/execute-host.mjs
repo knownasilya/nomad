@@ -13,7 +13,8 @@ import { timeoutMessage, unwrapMessage } from './execute-messages.mjs'
 const IDLE_MS = 20_000
 export const WORKER = 'bg/ai/execute-worker.build.js'
 
-export function executeInUtilityProcess({ code, params, invoke, signal }) {
+// `packages` is { specifier: source } for the user's package files the module imports (ADR-0058).
+export function executeInUtilityProcess({ code, params, invoke, signal, packages = {} }) {
   return new Promise((resolve, reject) => {
     const child = utilityProcess.fork(join(app.getAppPath(), WORKER), [], {
       serviceName: 'nomad-ai-execute',
@@ -88,7 +89,7 @@ export function executeInUtilityProcess({ code, params, invoke, signal }) {
     })
     child.once('spawn', () => {
       if (settled) return
-      child.postMessage({ type: 'run', code, params: params == null ? {} : params })
+      child.postMessage({ type: 'run', code, params: params == null ? {} : params, packages })
     })
   })
 }

@@ -163,7 +163,7 @@ describe('execute modules', () => {
       compileModule(
         "import { nomad } from 'nomad:runtime'\nexport default async function main() { return import('fs') }"
       )
-    ).toThrow(/only the nomad:runtime import/);
+    ).toThrow(/only nomad:runtime and the user's packages/);
   });
 
   it('lets helpers sit above and below main', async () => {

@@ -30,7 +30,7 @@ process.parentPort.on('message', async (event) => {
   }
   if (msg.type !== 'run') return
   try {
-    const value = await runModule(msg.code, msg.params, (call) => callParent(call))
+    const value = await runModule(msg.code, msg.params, (call) => callParent(call), msg.packages || {})
     process.parentPort.postMessage({ type: 'done', ok: true, value })
   } catch (err) {
     process.parentPort.postMessage({ type: 'done', ok: false, error: err && err.message ? err.message : String(err) })

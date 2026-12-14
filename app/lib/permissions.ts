@@ -362,6 +362,15 @@ export const PERMS = {
     requiresRefresh: false,
     promptTrusted: true,
   },
+  // The AI saving or deleting one of the user's packages (ADR-0058): code later chats import. What
+  // the code calls still asks for itself, so this is kept like memoryWrite.
+  packagesWrite: {
+    persist: 'allow', // dont persist 'deny'
+    idempotent: true,
+    alwaysDisallow: false,
+    requiresRefresh: false,
+    promptTrusted: true,
+  },
   // One click the AI makes that buys, sends, posts or deletes. Asked each time; the param numbers it.
   aiPageAction: {
     persist: false,
@@ -494,6 +503,7 @@ export const PERM_ICONS = {
   jobWrites: 'fas fa-clock',
   jobPage: 'fas fa-mouse-pointer',
   memoryWrite: 'fas fa-brain',
+  packagesWrite: 'fas fa-cube',
   privateRead: 'fas fa-lock',
   privateWrite: 'fas fa-lock',
   profile: 'fas fa-id-badge',
@@ -700,6 +710,8 @@ export function renderPermDesc({ html, bg, url, permId, permParam, permOpts }) {
         : 'See your name, your picture and your profile drive';
     case 'memoryWrite':
       return 'Let the AI assistant remember things about you for later chats, and forget them';
+    case 'packagesWrite':
+      return 'Let the AI assistant save code to your packages, to use again in later chats, and delete it';
     case 'privateRead':
     case 'privateWrite': {
       const verb = permId === 'privateWrite' ? 'Read and change' : 'Read';

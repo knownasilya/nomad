@@ -32,6 +32,7 @@ const VAULT_PROMPTS: Record<string, { icon: IconName; title: string; message: st
   jobsRead: { icon: 'clock', title: 'Allow AI to see your Jobs?', message: 'The AI running on your other device wants to see your AI Jobs and their results.' },
   jobsWrite: { icon: 'clock', title: 'Allow AI to change your Jobs?', message: 'The AI running on your other device wants to create, change or run your AI Jobs. A Job runs a prompt by itself, reads your Notes and Reader, and notifies this phone.' },
   aiCreateDrive: { icon: 'hdd', title: 'Allow AI to make a drive?', message: 'The AI running on your other device wants to make a new drive in your library on that computer.' },
+  packagesWrite: { icon: 'cube', title: 'Allow AI to save code?', message: 'The AI running on your other device wants to save code to your packages, to use again in later chats, or delete some. You can see and change your packages on the AI page on your computer.' },
   memoryWrite: { icon: 'brain', title: 'Allow AI to remember things?', message: 'The AI running on your other device wants to remember something about you for later chats, or forget something. You can see and change what it remembers on the AI page on your computer.' }
 }
 
