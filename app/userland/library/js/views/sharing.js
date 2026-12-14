@@ -6,6 +6,7 @@ import { repeat } from 'nomad://app-stdlib/vendor/lit-element/lit-html/directive
 import * as toast from 'nomad://app-stdlib/js/com/toast.js';
 import { writeToClipboard } from 'nomad://app-stdlib/js/clipboard.js';
 import sharingCSS from '../../css/views/sharing.css.js';
+import './space-apps.js';
 
 // Sharing this Space with other people (ADR-0029, bg/hyper/space-library.ts). Sharing moves the
 // Space's library (drives, contacts, feeds, its own Notes and Names) into a Space Library that its
@@ -299,6 +300,8 @@ export class SharingView extends LitElement {
           `
         : ''}
 
+      <space-proposals></space-proposals>
+
       <h3 class="section-title">People</h3>
       <div class="list">
         ${repeat(
@@ -340,6 +343,8 @@ export class SharingView extends LitElement {
             drives this Space listed.
           </div>`
         : ''}
+
+      <space-apps-access></space-apps-access>
 
       ${owner
         ? html`

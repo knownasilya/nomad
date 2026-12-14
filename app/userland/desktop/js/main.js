@@ -586,6 +586,7 @@ class DesktopApp extends LitElement {
           Run with me
         </button>`;
       case 'device':
+      case 'proposal':
         return html`<a class="btn primary" href=${w.url}>Review</a>`;
       default:
         return w.url ? html`<a class="btn" href=${w.url}>Open</a>` : '';

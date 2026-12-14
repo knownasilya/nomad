@@ -179,6 +179,22 @@ export async function listDraft(baseKey) {
   return out;
 }
 
+// Every staged change with its bytes: [{ path, op, contentB64?, executable? }], for sending a Draft
+// for approval (space-apps.ts, #302).
+export async function stagedChanges(baseKey) {
+  const out = [];
+  for (const row of await listDraft(baseKey)) {
+    const entry = await stagedEntry(baseKey, row.path);
+    if (!entry) continue;
+    out.push({
+      path: row.path,
+      op: entry.op,
+      ...(entry.op === 'put' ? { contentB64: entry.contentB64, executable: entry.executable || undefined } : {}),
+    });
+  }
+  return out;
+}
+
 export async function hasDraft(baseKey) {
   return (await listDraft(baseKey)).length > 0;
 }

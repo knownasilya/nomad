@@ -46,6 +46,7 @@ import spacesRPCManifest from '../../rpc-manifests/spaces';
 import { registerForPartition } from '../../protocols/index';
 import hyper from '../../hyper/index';
 import * as drafts from '../../hyper/drafts';
+import * as spaceApps from '../../hyper/space-apps';
 import * as names from '../../hyper/names';
 import * as mods from '../mods';
 import * as personas from '../personas';
@@ -2522,6 +2523,8 @@ rpc.exportAPI('background-process-views', viewsRPCManifest, {
       hasDraft: mode || changes.length > 0,
       previewing: drafts.isPreview(driveKey),
       changes,
+      // Publish sends the Draft for approval (#302).
+      approval: await spaceApps.needsApproval(driveKey).catch(() => false),
     };
   },
 
@@ -2530,6 +2533,12 @@ rpc.exportAPI('background-process-views', viewsRPCManifest, {
     const pane = getByIndex(getWindow(this.sender), index)?.primaryPane;
     const driveKey = pane?.driveInfo?.key;
     if (!driveKey) return { published: [], conflicts: [] };
+    if (await spaceApps.needsApproval(driveKey).catch(() => false)) {
+      const proposal = await spaceApps.propose(driveKey, {});
+      await pane.refreshState();
+      pane.webContents.reload();
+      return { published: [], conflicts: [], proposal };
+    }
     const res = await drafts.publish(driveKey, opts);
     await pane.refreshState();
     pane.webContents.reload();

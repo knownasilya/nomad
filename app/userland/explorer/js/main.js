@@ -53,6 +53,7 @@ export class ExplorerApp extends LitElement {
       // Draft Mode (ADR-0012)
       draftMode: { type: Boolean },
       draftCount: { type: Number },
+      draftApproval: { type: Boolean },
       draftConflicts: { type: Number },
     };
   }
@@ -658,11 +659,15 @@ export class ExplorerApp extends LitElement {
                     <button
                       class="primary labeled-btn"
                       style="background: #1f9d4d; border-color: #1f9d4d"
-                      title="Publish staged changes to the drive"
+                      title=${this.draftApproval
+                        ? 'Send your staged changes to someone who can edit this drive'
+                        : 'Publish staged changes to the drive'}
                       ?disabled=${!this.draftCount}
                       @click=${this.onClickPublishDraft}
                     >
-                      <span class="fas fa-cloud-upload-alt"></span> Publish
+                      ${this.draftApproval
+                        ? html`<span class="fas fa-paper-plane"></span> Send for approval`
+                        : html`<span class="fas fa-cloud-upload-alt"></span> Publish`}
                     </button>
                     <button
                       class="transparent"
@@ -981,7 +986,8 @@ export class ExplorerApp extends LitElement {
   // Also serves as the AI Sidebar host hook to refresh the badge after the agent stages files.
   async refreshDraftStatus() {
     try {
-      const { mode, changes } = await this._draftDrive.draftStatus();
+      const { mode, changes, approval } = await this._draftDrive.draftStatus();
+      this.draftApproval = !!approval;
       this.draftMode = !!mode;
       this.draftCount = changes.length;
       this.draftConflicts = changes.filter((c) => c.conflict).length;
@@ -1010,6 +1016,18 @@ export class ExplorerApp extends LitElement {
   async onClickPublishDraft() {
     await this.refreshDraftStatus();
     if (!this.draftCount) return;
+    // An app of a shared Space whose owner wants this person's changes approved (#302).
+    if (this.draftApproval) {
+      if (!confirm(`Send ${this.draftCount} change(s) for approval? Someone who can edit this drive publishes them.`)) return;
+      try {
+        await this._draftDrive.publishDraft();
+      } catch (e) {
+        alert(e.message || String(e));
+      }
+      await this.refreshDraftStatus();
+      await this.load();
+      return;
+    }
     let res = await this._draftDrive.publishDraft();
     if (res.conflicts && res.conflicts.length) {
       const msg =

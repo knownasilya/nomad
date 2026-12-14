@@ -47,8 +47,14 @@ class DraftMenu extends LitElement {
         <div class="section heading">
           <span class="title"><i class="fas fa-pen-nib"></i> Draft</span>
           <span class="count">${this.count} unpublished change${this.count === 1 ? '' : 's'}</span>
+
         </div>
 
+        ${this.status?.approval
+          ? html`<div class="approval-note">
+              Your changes to this drive need approval. Someone who can edit it publishes them.
+            </div>`
+          : ''}
         <div class="section">
           <div class="menu-item" @click=${this.onTogglePreview}>
             <i class="fas fa-eye"></i>
@@ -91,8 +97,8 @@ class DraftMenu extends LitElement {
                     class="menu-item ${this.count && !this.busy ? '' : 'disabled'}"
                     @click=${this.onPublish}
                   >
-                    <i class="fas fa-cloud-upload-alt"></i>
-                    <span class="label">Publish changes</span>
+                    <i class="fas fa-${this.status?.approval ? 'paper-plane' : 'cloud-upload-alt'}"></i>
+                    <span class="label">${this.status?.approval ? 'Send for approval' : 'Publish changes'}</span>
                   </div>
                   <div
                     class="menu-item ${this.count && !this.busy ? '' : 'disabled'}"
@@ -170,6 +176,12 @@ DraftMenu.styles = [
       margin-right: 4px;
     }
     .heading .count {
+      color: var(--text-color--light, #99a);
+    }
+    .approval-note {
+      padding: 0 14px 10px;
+      font-size: 12px;
+      line-height: 1.4;
       color: var(--text-color--light, #99a);
     }
     .menu-item {
