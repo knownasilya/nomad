@@ -436,7 +436,9 @@ own VM beside the machine. unoci is bundled by `scripts/tasks/build/bundle-unoci
 downloaded runtime: never bundle unkernel itself. Rules (which command copies what, env, the cache dir
 under macOS's socket length, tar reading, the sync) are `docker-rules.ts` (tests
 `tests/unit/machine-docker.test.js`); the worker side is `docker-command.ts`, the host side (running
-containers, stop on quit/off) `docker.ts`. The guest reaches published ports as `host.docker.internal`.
+containers, stop on quit/off) `docker.ts`. A published port never takes the computer's own: the bundle
+edits unoci to listen on a free loopback port and record the one asked for, and the guest reaches it as
+`host.docker.internal:<asked>` (`publishedPorts`).
 
 ### Links to the user's things in AI answers
 

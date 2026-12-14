@@ -2,7 +2,7 @@
 // its files; the drive terminal runs commands in it.
 export default {
   status: 'promise', // -> { enabled, net, state, error, progress, version, distro, running, diskBytes,
-  //    resources, limits, current, restartPending, diskSize, containers }
+  //    resources, limits, current, restartPending, diskSize, containers, ports }
   resize: 'promise', // ({ memoryMiB?, cpus?, diskGiB? }) -> status; Settings only, the disk only grows
   usage: 'promise', // -> { running, sampleMs, historyMs, cpus, history: [{ at, cpu, cpus, memoryUsedMiB,
   //    memoryTotalMiB, diskUsedMiB, diskTotalMiB }] }; Settings only

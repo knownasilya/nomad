@@ -227,10 +227,18 @@ without a docker daemon in the Linux machine".
   command, not live; run any `docker` command (`docker compose ps`) to refresh. Absolute `-v`
   sources inside the folder are rewritten to the copy, and output naming the copy's path is
   rewritten back. It refuses `/`, system folders and folders over 200 MB.
-- **Ports.** A published port listens on the computer's loopback. Inside the machine,
-  `host.docker.internal` (answered as 192.168.65.254, because unkernel's netstack answers the
-  10.0.2.2 gateway itself) reaches a port a running container published, and only those
-  (`machineNet` in `docker-command.ts`), even with the machine's internet off.
+- **Ports never take the computer's own.** Ilya asked that "the servers shouldn't clobber local
+  ports". unoci listens on the port a command publishes (`8080:80`), which would take a port the
+  user's own servers want, and on macOS a listener on 127.0.0.1:8080 can even sit in front of another
+  app's `*:8080`. So the bundle edits unoci (`bundle-unoci.js`, checked edits that stop the build if
+  unoci's source changes): every published port listens on a free port the OS picks, on loopback only
+  (a `0.0.0.0:` bind too), and records the port asked for (`asked` in each `portBindings`, which
+  Compose's state now carries as well). Inside the machine, `host.docker.internal` (answered as
+  192.168.65.254, because unkernel's netstack answers the 10.0.2.2 gateway itself) reaches a running
+  container's published port at the number the command asked for, or at the real one, and nothing
+  else (`publishedPorts`, `machineNet` in `docker-command.ts`), even with the machine's internet off.
+  The real port shows in `docker ps`, `compose up`'s output and Settings → Experimental, which links
+  each. Services in one Compose project reach each other without any of this.
 - **The internet switch covers containers.** With `linux_machine_net` off, pulls fail with a
   message saying where to turn it on and containers get no network; with it on, containers reach
   public addresses only (`netVerdict`, as the machine does). Pulls go through the computer's proxy

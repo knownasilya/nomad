@@ -5,7 +5,7 @@
 import { describe, it, expect } from 'vitest'
 import {
   HOST_ADDRESS, HOST_NAME, COMPOSE_FILES, dockerPlan, composeSub, workDir, guestPath, copyableRoot, inWork,
-  mapVolumeArgs, guestEnv, hostEnv, publishedPorts, cacheDirFor, SOCKET_ROOM, findProjectLine, tarEntries, tarPath,
+  mapVolumeArgs, guestEnv, hostEnv, publishedPorts, portList, cacheDirFor, SOCKET_ROOM, findProjectLine, tarEntries, tarPath,
   syncPlan, guestOutput,
 } from '../../app/bg/machines/docker-rules'
 
@@ -119,7 +119,26 @@ describe('reaching published ports from the machine', () => {
       { pid: 4, name: 'done', status: 'exited', ports: { 1: 1111 } },
       null, 'x',
     ]
-    expect([...publishedPorts(states, alive)].sort()).toEqual([15432, 16379, 8080])
+    expect([...publishedPorts(states, alive).keys()].sort()).toEqual([15432, 16379, 8080])
+  })
+
+  it('reaches a port at the number the command asked for, while it listens on a free one', () => {
+    const states = [
+      { pid: 1, project: 'shop', services: [
+        { name: 'web', status: 'running', ports: { 80: 54321 }, portBindings: { 80: { host: 54321, bind: '127.0.0.1', asked: 8080 } } },
+        { name: 'any', status: 'running', ports: { 3000: 54400 }, portBindings: { 3000: { host: 54400, bind: '127.0.0.1', asked: 0 } } },
+      ] },
+      { pid: 2, name: 'pg', status: 'running', portBindings: { 5432: { host: 54500, asked: 5432 } } },
+    ]
+    const map = publishedPorts(states, alive)
+    expect(map.get(8080)).toBe(54321)
+    expect(map.get(54321)).toBe(54321)
+    expect(map.get(5432)).toBe(54500)
+    expect(map.get(54400)).toBe(54400)
+    expect(map.has(80)).toBe(false)
+    expect(map.has(0)).toBe(false)
+    expect(portList(states[0].services[0])).toEqual([{ asked: 8080, port: 54321, container: 80 }])
+    expect(portList({ ports: { '6379/tcp': 16379 } })).toEqual([{ asked: 16379, port: 16379, container: 6379 }])
   })
 
   it('names the host the way Docker Desktop does', () => {

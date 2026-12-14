@@ -339,9 +339,9 @@ export function machineNet(sdk: any, cacheDir: string, inner: any | null) {
     },
     connect(info: any, ev: any) {
       if (info && info.host === HOST_ADDRESS) {
-        const port = Number(info.port);
-        if (!publishedPorts(readStates(cacheDir), isAlive).has(port))
-          return refused(ev, `${HOST_NAME}:${port}: no container published that port`);
+        const asked = Number(info.port);
+        const port = publishedPorts(readStates(cacheDir), isAlive).get(asked);
+        if (!port) return refused(ev, `${HOST_NAME}:${asked}: no container published that port`);
         return direct.connect({ ...info, host: '127.0.0.1', port }, ev);
       }
       if (inner) return inner.connect(info, ev);

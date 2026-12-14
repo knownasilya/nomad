@@ -128,6 +128,18 @@ class ExperimentalSettingsView extends LitElement {
           gap: 8px;
           margin: 10px 0 4px;
         }
+        .ports {
+          list-style: none;
+          padding: 0;
+          margin: 10px 0 2px;
+        }
+        .ports li {
+          padding: 3px 0;
+        }
+        .ports small {
+          margin-left: 6px;
+          color: var(--text-color--light);
+        }
         .how {
           color: var(--text-color--light);
           line-height: 1.5;
@@ -513,6 +525,23 @@ class ExperimentalSettingsView extends LitElement {
         disk, it can ask you to make the machine bigger. Heavy number work is much slower than on the
         computer itself.
       </p>
+      ${m.ports && m.ports.length
+        ? html`<ul class="ports">
+            ${m.ports.map(
+              (p) => html`<li>
+                <a href="http://localhost:${p.port}/" target="_blank"
+                  >localhost:${p.port}</a
+                >
+                <small
+                  >${p.service} · ${p.asked !== p.port
+                    ? html`<code>host.docker.internal:${p.asked}</code> in the
+                        machine · `
+                    : ''}port ${p.container} in the container</small
+                >
+              </li>`
+            )}
+          </ul>`
+        : ''}
       <p class="how">
         <code>docker</code> and <code>docker compose</code> work in it, with no
         Docker installed: each container runs as its own small machine beside
@@ -520,9 +549,11 @@ class ExperimentalSettingsView extends LitElement {
         linux/arm64 images it downloads while the internet is on. Run them in
         the folder with your <code>compose.yaml</code>; the folder is copied
         for each command, so a bind mount sees your files as of the last
-        docker command. A published port opens on this computer at
-        <code>localhost</code>, and inside the machine at
-        <code>host.docker.internal</code>. Containers keep running until
+        docker command. A published port never takes one of this computer’s
+        own ports: <code>8080:80</code> is
+        <code>host.docker.internal:8080</code> inside the machine, and a free
+        port on this computer, listed above and in <code>docker ps</code>.
+        Containers keep running until
         <code>docker compose down</code>, Stop, or you quit Nomad.
       </p>
     `;

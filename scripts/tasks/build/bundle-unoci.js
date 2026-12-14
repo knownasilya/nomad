@@ -10,6 +10,44 @@
 var pathUtil = require('path');
 var fs = require('fs');
 
+// A published port never takes one of the computer's own ports (ADR-0050 amendment 6): each one
+// listens on a port the OS picks, on loopback only, and records the port the command asked for, so
+// the machine still reaches it as host.docker.internal:<that port> (docker-rules.ts publishedPorts).
+// Each edit must match unoci's source exactly, or the build stops.
+var PORT_EDITS = [
+  {
+    file: 'src/container.mjs',
+    from: 'this.server.listen(this.requestedHost, this.bind, () => resolve());',
+    to: 'this.server.listen(0, "127.0.0.1", () => resolve());',
+  },
+  {
+    file: 'src/container.mjs',
+    from: 'out[gp] = { host: bridge.port, bind: bridge.bind };',
+    to: 'out[gp] = { host: bridge.port, bind: "127.0.0.1", asked: bridge.requestedHost };',
+  },
+  {
+    file: 'src/compose.mjs',
+    from: 'ports: c.ports,\n        status:',
+    to: 'ports: c.ports,\n        portBindings: c.portBindings,\n        status:',
+  },
+];
+
+function portEdits() {
+  return {
+    name: 'nomad-unoci-ports',
+    transform: function (code, id) {
+      var edits = PORT_EDITS.filter(function (e) {
+        return id.split('?')[0].endsWith('/' + e.file);
+      });
+      for (var e of edits) {
+        if (code.split(e.from).length !== 2) throw new Error('bundle-unoci: unoci changed, no single match for ' + JSON.stringify(e.from) + ' in ' + e.file);
+        code = code.replace(e.from, e.to);
+      }
+      return edits.length ? code : null;
+    },
+  };
+}
+
 module.exports = function bundleUnoci(appDir) {
   var pkgDir = pathUtil.dirname(require.resolve('@unoci/cli/package.json'));
   var pkg = JSON.parse(fs.readFileSync(pathUtil.join(pkgDir, 'package.json'), 'utf8'));
@@ -25,6 +63,7 @@ module.exports = function bundleUnoci(appDir) {
       root: pathUtil.resolve(appDir, '..'),
       logLevel: 'warn',
       configFile: false,
+      plugins: [portEdits()],
       resolve: {
         alias: [{ find: /^unkernel\/node$/, replacement: pathUtil.join(appDir, 'bg/machines/docker-unkernel.ts') }],
       },

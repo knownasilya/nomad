@@ -9,7 +9,7 @@ import { promises as fs } from 'fs';
 import os from 'os';
 import { join } from 'path';
 import { diskBytes, machinesDir } from './runtime';
-import { cacheDirFor } from './docker-rules';
+import { cacheDirFor, portList } from './docker-rules';
 import { isAlive, readStates } from './docker-command';
 
 // scripts/build.js bundles unoci's CLI here, with its package.json and unoci.wasm beside it.
@@ -52,17 +52,32 @@ export async function outsideBytes(): Promise<number> {
   return diskBytes(dir);
 }
 
+export interface PublishedPort {
+  // The Compose service or container, the port the command asked for (host.docker.internal:<asked> in
+  // the machine), the free loopback port it listens on, and the port inside the container.
+  service: string;
+  asked: number;
+  port: number;
+  container: number;
+}
+
 // What unoci runs now: a row for each Compose project and each single container still running,
-// with how many containers it has up.
-export function running(): { project?: string; name?: string; pid: number; containers: number }[] {
+// with how many containers it has up and the ports they published.
+export function running(): { project?: string; name?: string; pid: number; containers: number; ports: PublishedPort[] }[] {
   return readStates(cacheDir())
     .filter((s) => s && isAlive(Number(s.pid)) && s.status !== 'exited')
-    .map((s) => ({
-      project: s.project,
-      name: s.name,
-      pid: Number(s.pid),
-      containers: Array.isArray(s.services) ? s.services.filter((r: any) => r && r.status !== 'exited').length : 1,
-    }));
+    .map((s) => {
+      const rows = Array.isArray(s.services) ? s.services.filter((r: any) => r && r.status !== 'exited') : [s];
+      return {
+        project: s.project,
+        name: s.name,
+        pid: Number(s.pid),
+        containers: rows.length,
+        ports: rows.flatMap((r: any) =>
+          portList(r).map((p) => ({ service: String(r.name || s.name || s.project || ''), ...p })),
+        ),
+      };
+    });
 }
 
 // Stops every container unoci started: each project's and container's supervisor takes SIGTERM,

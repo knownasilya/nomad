@@ -212,23 +212,59 @@ export function hostEnv(
   return out;
 }
 
-// The published ports of what unoci runs, from its state files: { project: { ports: {"80": 8080} } }
-// rows and single containers' { ports }. A port of something no longer running doesn't count.
-export function publishedPorts(states: any[], alive: (pid: number) => boolean): Set<number> {
-  const out = new Set<number>();
-  const add = (ports: any) => {
-    for (const v of Object.values(ports || {})) {
-      const n = Number(v && typeof v === 'object' ? (v as any).host : v);
-      if (Number.isInteger(n) && n > 0 && n < 65536) out.add(n);
+// The published ports of what unoci runs, from its state files (Compose projects' `services` rows and
+// single containers), as the port the machine asks for at host.docker.internal → the loopback port it
+// listens on. A published port never takes the computer's own port of that number: the bundle has unoci
+// listen on one the OS picks (bundle-unoci.js) and record the one asked for (`asked` in portBindings).
+// So `8080:80` is host.docker.internal:8080 in the machine and some free port on the computer, which
+// answers in the machine too. A port asked for twice goes to the newest. Something no longer running
+// doesn't count.
+export function publishedPorts(states: any[], alive: (pid: number) => boolean): Map<number, number> {
+  const out = new Map<number, number>();
+  const port = (v: any) => {
+    const n = Number(v);
+    return Number.isInteger(n) && n > 0 && n < 65536 ? n : 0;
+  };
+  const add = (row: any) => {
+    const bindings = row && row.portBindings && typeof row.portBindings === 'object' ? row.portBindings : null;
+    if (bindings && Object.keys(bindings).length) {
+      for (const b of Object.values(bindings) as any[]) {
+        const real = port(b && b.host);
+        if (!real) continue;
+        out.set(real, real);
+        const asked = port(b && b.asked);
+        if (asked) out.set(asked, real);
+      }
+      return;
+    }
+    for (const v of Object.values((row && row.ports) || {})) {
+      const real = port(v && typeof v === 'object' ? (v as any).host : v);
+      if (real) out.set(real, real);
     }
   };
   for (const s of states || []) {
     if (!s || typeof s !== 'object' || !alive(Number(s.pid))) continue;
     if (Array.isArray(s.services)) {
-      for (const row of s.services) if (row && row.status !== 'exited') add(row.ports);
-    } else if (s.status !== 'exited') add(s.ports || s.portBindings);
+      for (const row of s.services) if (row && row.status !== 'exited') add(row);
+    } else if (s.status !== 'exited') add(s);
   }
   return out;
+}
+
+// What Settings lists for each published port: the port the machine uses and where it is on the computer.
+export function portList(row: any): { asked: number; port: number; container: number }[] {
+  const out: { asked: number; port: number; container: number }[] = [];
+  const bindings = row && row.portBindings && typeof row.portBindings === 'object' ? row.portBindings : {};
+  const ports = row && row.ports && typeof row.ports === 'object' ? row.ports : {};
+  const keys = new Set([...Object.keys(bindings), ...Object.keys(ports)]);
+  for (const k of keys) {
+    const b = bindings[k];
+    const port = Number(b && typeof b === 'object' ? b.host : ports[k]);
+    if (!Number.isInteger(port) || port <= 0) continue;
+    const asked = Number(b && b.asked) || port;
+    out.push({ asked, port, container: Number(String(k).replace(/\/.*$/, '')) || 0 });
+  }
+  return out.sort((a, b) => a.asked - b.asked);
 }
 
 // Where unoci keeps images, volumes and its running projects. Its control sockets sit inside, and a

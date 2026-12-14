@@ -141,6 +141,7 @@ export async function status() {
   const can = await limits();
   const wanted = bootResources(set, can);
   const running = shown === 'running' && booted;
+  const dockerRuns = enabled ? docker.running() : [];
   return {
     enabled,
     net: await netOn(),
@@ -159,7 +160,9 @@ export async function status() {
     running: runs.size,
     diskBytes: enabled || installed ? (await runtime.diskBytes()) + (await docker.outsideBytes()) : 0,
     // Containers `docker` started (docker.ts): they run beside the machine, not in it.
-    containers: enabled ? docker.running().reduce((n, r) => n + r.containers, 0) : 0,
+    containers: enabled ? dockerRuns.reduce((n, r) => n + r.containers, 0) : 0,
+    // Their published ports, each on a free port of this computer (docker-rules.ts publishedPorts).
+    ports: enabled ? dockerRuns.flatMap((r) => r.ports) : [],
   };
 }
 
