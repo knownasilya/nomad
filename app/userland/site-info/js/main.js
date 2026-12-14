@@ -16,6 +16,7 @@ import './com/identity.js';
 import './com/drive-forks.js';
 import './com/drive-editors.js';
 import './com/drive-online.js';
+import './com/drive-ai.js';
 import { aiOriginsElement } from '../../app-stdlib/js/ai-origin.js';
 import { parseInviteUrl } from '../../../../shared/drive-invites.mjs';
 
@@ -566,6 +567,13 @@ class SiteInfoApp extends LitElement {
                   Online
                 </a>
                 <a
+                  class=${classMap({ active: this.view === 'ai' })}
+                  @click=${(e) => this.onSetView(e, 'ai')}
+                >
+                  <span class="fas fa-fw fa-robot"></span>
+                  AI
+                </a>
+                <a
                   class=${classMap({ active: this.view === 'forks' })}
                   @click=${(e) => this.onSetView(e, 'forks')}
                 >
@@ -626,6 +634,9 @@ class SiteInfoApp extends LitElement {
                 @resized=${() => this.updated()}
               ></drive-online>
             `
+          : ''}
+        ${this.view === 'ai' && this.isDrive
+          ? html`<drive-ai url=${this.url} @resized=${() => this.updated()}></drive-ai>`
           : ''}
         ${this.view === 'forks'
           ? html`

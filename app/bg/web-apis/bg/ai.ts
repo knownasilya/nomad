@@ -24,6 +24,7 @@ import * as driveSearch from '../../hyper/drive-search';
 import * as driveHistory from '../../hyper/drive-history';
 import { isVaultTool, runVaultTool } from './ai-vault';
 import * as aiMemory from '../../ai/memory';
+import * as driveAi from '../../ai/drive-ai';
 import * as aiSkills from '../../ai/skills';
 import {
   createAwakeController,
@@ -1056,6 +1057,25 @@ async function runChat(messages, sender, emitter, opts: any = {}) {
     if (picked.id !== runtime?.id) {
       runtime = picked;
       model = opts.model || chosen.model || (await modelsOf(runtime).catch(() => ({ models: [] }))).models[0] || '';
+    }
+  }
+
+  // A drive's own pages run on the runtime and model the user picked for that drive in site
+  // info (#299). Only a page turn: the user's assistant keeps its own choice on any tab.
+  if (opts.stage === 'page' && driveUrl) {
+    const pick = await driveAi.getPick(driveUrl).catch(() => null);
+    if (pick) {
+      const chosen = await getRuntimeById(pick.runtime);
+      const picked: any = chosen.runtime;
+      if (!picked || picked.available === false) {
+        throw new Error(
+          `${picked?.name || 'The AI runtime picked for this drive'} isn't available on this computer now. Pick another in site info's AI tab.`
+        );
+      }
+      const changed = picked.id !== runtime?.id;
+      runtime = picked;
+      if (pick.model) model = pick.model;
+      else if (changed) model = chosen.model || (await modelsOf(runtime).catch(() => ({ models: [] }))).models[0] || '';
     }
   }
 

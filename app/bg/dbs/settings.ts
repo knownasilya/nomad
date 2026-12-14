@@ -14,6 +14,7 @@ const JSON_ENCODED_SETTINGS = [
   'cert_exceptions',
   'ai_servers',
   'ai_runtime_models',
+  'ai_drive_models',
   'ai_sidebar_prefs',
   'url_routing_rules',
   'search_sources',
@@ -39,6 +40,7 @@ const GLOBAL_SETTINGS = new Set([
   'ai_access_token',
   'ai_servers',
   'ai_runtime_models',
+  'ai_drive_models',
   'ai_active',
   'ai_share_provider',
   'ai_keep_awake',
@@ -149,6 +151,8 @@ export const setup = async function (opts: { userDataPath: string; homePath?: st
     ai_servers: [],
     // The model each runtime uses, by runtime id (#298). ai_default_model is the active one's.
     ai_runtime_models: {},
+    // The runtime and model a drive's own pages use, by drive key (bg/ai/drive-ai.ts, #299).
+    ai_drive_models: {},
     ai_active: '',
     ai_space_default: '',
     ai_share_provider: 0, // opt-in (ADR-0013 §7): off until the user shares this Device's AI

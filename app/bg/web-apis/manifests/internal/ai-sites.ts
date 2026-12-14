@@ -5,4 +5,9 @@ export default {
   extend: 'promise', // (host) -> { host, grantedAt, until }: another 3 months from now
   remove: 'promise', // (host): the next request there asks again
   watch: 'readable', // 'changed' when a site is added, extended or removed
+  // The runtime and model a drive's own pages use (#299; bg/ai/drive-ai.ts). Changes only from
+  // nomad://site-info and nomad://ai.
+  driveAi: 'promise', // (url) -> { runtime, model } | null
+  setDriveAi: 'promise', // (url, { runtime, model } | null) -> the pick
+  runtimes: 'promise', // -> { active, model, runtimes: [{ id, name, available, models, labels, model }] }
 };
