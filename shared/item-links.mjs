@@ -39,7 +39,7 @@ const ASSET_ID = /^[ap][a-z0-9]{6,14}-[a-z0-9]{4,10}$/;
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 
 // The nomad:// pages a link may open, with where they are in words (for a device that can't open them).
-const AI_VIEWS = { chats: 'Chats', memory: 'Memory', skills: 'Skills', setup: 'Setup' };
+const AI_VIEWS = { chats: 'Chats', memory: 'Memory', skills: 'Skills', packages: 'Packages', setup: 'Setup' };
 const LIBRARY_VIEWS = {
   drives: 'Drives',
   bookmarks: 'Bookmarks',
@@ -69,7 +69,7 @@ function queryValue(query, key) {
  *   { kind: 'job', id?, url, place }              My Library → Jobs, or one Job
  *   { kind: 'mod', id?, url, place }              My Library → Mods, or one Mod
  *   { kind: 'library', view, url, place }         another My Library view
- *   { kind: 'ai', view, url, place }              the AI page: chats, memory, skills, setup
+ *   { kind: 'ai', view, url, place }              the AI page: chats, memory, skills, packages, setup
  *   { kind: 'reader', url, place }                nomad://reader
  *   { kind: 'home', url, place }                  nomad://desktop, the home page
  *   { kind: 'calendar', day?, url, place }        nomad://calendar, or one day of it

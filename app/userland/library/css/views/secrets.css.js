@@ -77,6 +77,31 @@ const cssStr = css`
     cursor: pointer;
   }
 
+  .package-row {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .package-row code {
+    font-family: var(--code-font);
+    font-size: 12px;
+  }
+
+  .package-row a.icon {
+    color: var(--text-color--light);
+  }
+
+  .pkg-state {
+    font-size: 12px;
+    color: var(--text-color--light);
+  }
+
+  .pkg-state.warn {
+    color: var(--secrets-warn-text);
+  }
+
   .job-list input,
   label.check input {
     height: auto;

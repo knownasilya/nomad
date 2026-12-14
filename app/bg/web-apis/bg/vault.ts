@@ -109,6 +109,10 @@ import {
   MAX_SKILL_INSTRUCTIONS,
 } from '../../../../shared/ai-skills.mjs';
 import * as aiSkills from '../../ai/skills';
+import * as aiPackages from '../../ai/packages';
+import * as secretStore from '../../ai/secret-store';
+import { packageGrantState } from '../../ai/secrets.mjs';
+import * as pk from '../../../../shared/ai-packages.mjs';
 import {
   describeSchedule,
   nextRunAt,
@@ -893,6 +897,61 @@ export default {
 
   async deleteSkill(id) {
     await aiSkills.remove(id);
+  },
+
+  // AI packages (bg/ai/packages.ts, ADR-0058): nomad://ai/packages. The AI saves them too
+  // (savePackage, behind packagesWrite); a save here is the user's.
+  async listPackages({ query = '' } = {}) {
+    // The secrets each package's code names, and whether Jobs may use them through it (ADR-0058
+    // amendment): saved on this computer at all, and allowed for this package's code.
+    const saved = new Map<string, any>((await secretStore.list().catch(() => [])).map((s: any) => [s.name, s]));
+    return {
+      packages: pk.searchPackages(aiPackages.list(), query).map((p) => ({
+        name: p.name,
+        description: p.description,
+        by: p.by,
+        createdAt: p.createdAt,
+        updatedAt: p.updatedAt,
+        files: Object.entries(p.files).map(([file, source]) => {
+          const d = pk.describeFile(source);
+          return { file, specifier: pk.specifierFor(p.name, file), source, importNames: d.exports.join(', '), error: d.error };
+        }),
+        secrets: pk.packageSecrets(p).map((secret) => {
+          const rec = saved.get(secret);
+          return {
+            name: secret,
+            saved: !!rec,
+            hasValue: !!rec?.hasValue,
+            jobs: rec ? packageGrantState(rec, p.name, aiPackages.codeHash(p)) : null,
+          };
+        }),
+      })),
+      limits: { name: pk.MAX_PACKAGE_NAME, description: pk.MAX_PACKAGE_DESCRIPTION, files: pk.MAX_PACKAGE_FILES, source: pk.MAX_FILE_SOURCE },
+    };
+  },
+
+  async savePackage(fields) {
+    const { name, description, files, remove, rename } = fields || {};
+    if (files != null && (typeof files !== 'object' || Array.isArray(files))) throw new Error('files must be an object');
+    return aiPackages.save({
+      name,
+      description,
+      files: files || {},
+      remove: Array.isArray(remove) ? remove : [],
+      rename: typeof rename === 'string' && rename ? rename : undefined,
+      by: 'user',
+      byUserHere: true,
+    });
+  },
+
+  async deletePackage({ name, file } = {} as any) {
+    const p = aiPackages.get(pk.cleanPackageName(name));
+    if (!p) throw new Error('No package with that name');
+    if (file && Object.keys(p.files).length > 1) {
+      await aiPackages.save({ name: p.name, remove: [file], by: p.by, byUserHere: true });
+      return;
+    }
+    await aiPackages.remove(p.name);
   },
 
   // A SKILL.md's text as { name, description, instructions }, to fill the page's form; nothing is saved.

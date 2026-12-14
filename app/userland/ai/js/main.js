@@ -1,5 +1,6 @@
 // nomad://ai — the user's AI in one place: the AI Sidebar's saved chats (/chats), what the assistant
 // remembers about them (/memory, ADR-0032), the skills the user gives it (/skills, ADR-0034), the
+// code it keeps to import again (/packages, ADR-0058), the
 // sites it may send to without asking (/sites, ADR-0037 amendment), and the
 // runtime and model it uses (/setup, moved here from Settings). AI Jobs keep their page in My Library; the nav links there.
 //
@@ -10,6 +11,7 @@ import mainCSS from '../css/main.css.js';
 import './views/chats.js';
 import './views/memory.js';
 import './views/skills.js';
+import './views/packages.js';
 import './views/sites.js';
 import './views/setup.js';
 
@@ -18,6 +20,7 @@ const VIEWS = [
   ['chats', 'fas fa-comments', 'Chats', 'Search chats'],
   ['memory', 'fas fa-brain', 'Memory', 'Search memories'],
   ['skills', 'fas fa-magic', 'Skills', 'Search skills'],
+  ['packages', 'fas fa-cube', 'Packages', 'Search packages'],
   ['sites', 'fas fa-paper-plane', 'Sites', 'Search sites'],
   ['setup', 'fas fa-sliders-h', 'Setup', ''],
 ];
@@ -122,6 +125,14 @@ class AiApp extends LitElement {
         <span class="fas fa-plus"></span> New skill
       </button>`;
     }
+    if (this.view === 'packages') {
+      return html`<button
+        class="new-action-btn"
+        @click=${() => this.shadowRoot.querySelector('ai-packages-view')?.startNew()}
+      >
+        <span class="fas fa-plus"></span> New package
+      </button>`;
+    }
     return '';
   }
 
@@ -131,6 +142,8 @@ class AiApp extends LitElement {
         return html`<ai-memory-view .query=${this.query}></ai-memory-view>`;
       case 'skills':
         return html`<ai-skills-view .query=${this.query}></ai-skills-view>`;
+      case 'packages':
+        return html`<ai-packages-view .query=${this.query}></ai-packages-view>`;
       case 'sites':
         return html`<ai-sites-view .query=${this.query}></ai-sites-view>`;
       case 'setup':

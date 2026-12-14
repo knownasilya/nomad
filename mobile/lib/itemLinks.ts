@@ -37,7 +37,7 @@ export const assetTagLink = (tag: string) => `${ASSETS_LINK}?tag=${encodeURIComp
 const ASSET_ID = /^[ap][a-z0-9]{6,14}-[a-z0-9]{4,10}$/
 
 // The nomad:// pages a link may open, with where they are in words (for a device that can't open them).
-const AI_VIEWS: Record<string, string> = { chats: 'Chats', memory: 'Memory', skills: 'Skills', setup: 'Setup' }
+const AI_VIEWS: Record<string, string> = { chats: 'Chats', memory: 'Memory', skills: 'Skills', packages: 'Packages', setup: 'Setup' }
 const LIBRARY_VIEWS: Record<string, string> = {
   drives: 'Drives',
   bookmarks: 'Bookmarks',

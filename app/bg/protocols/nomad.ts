@@ -592,7 +592,7 @@ async function nomadProtocol(request: Request): Promise<Response> {
         { CSP: SEARCH_CSP, fallbackToIndexHTML: true }
       );
     }
-    // The user's AI: its chats, memory, skills, sites and setup (userland/ai). /chats, /memory, /skills,
+    // The user's AI: its chats, memory, skills, packages, sites and setup (userland/ai). /chats, /memory, /skills, /packages,
     // /sites and /setup are routes of one page.
     if (requestUrl === 'nomad://ai' || requestUrl.startsWith('nomad://ai/')) {
       return serveAppAsset(

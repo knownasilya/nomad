@@ -26,6 +26,7 @@ import { isVaultTool, runVaultTool } from './ai-vault';
 import * as aiMemory from '../../ai/memory';
 import * as driveAi from '../../ai/drive-ai';
 import * as aiSkills from '../../ai/skills';
+import * as aiPackages from '../../ai/packages';
 import {
   createAwakeController,
   readLinuxAcState,
@@ -35,6 +36,7 @@ import {
 import {
   STANDING_PROMPT,
   PERSONAL_PROMPT,
+  personaLine,
   DRAFT_PROMPT,
   PAGE_CONTROL_PROMPT,
   JOB_PROMPT,
@@ -48,7 +50,7 @@ import { readOffset, partText } from '../../ai/text-part.mjs';
 import { createScratch, readPageText, runScratchTool, scratchFor, SCRATCH_TOOLS } from '../../ai/scratch.mjs';
 import * as secretStore from '../../ai/secret-store';
 import * as sendGrants from '../../ai/send-grants';
-import { describeInject, hostAllowed, permissionFor, redact, redactResult, secretForModel } from '../../ai/secrets.mjs';
+import { describeInject, hostAllowed, packageMayUse, permissionFor, redact, redactResult, secretForModel } from '../../ai/secrets.mjs';
 import { createEgressGuard, hostsIn, requestPreview, sendPermission, userText } from '../../ai/egress.mjs';
 import { runHttpRequest, nodeTransport } from '../../ai/http-request.mjs';
 import { ASSETS_PERM, assetRequest, nameForUrl, sizeCheck } from '../../ai/save-asset.mjs';
@@ -77,6 +79,7 @@ import {
 } from '../../ai/search-execute.mjs';
 import { searchListedDrives } from '../../ai/listed-drives.mjs';
 import { executeInUtilityProcess } from '../../ai/execute-host.mjs';
+import { importsOf } from '../../../../shared/ai-packages.mjs';
 import {
   callAgentHost,
   focusedPane,
@@ -151,6 +154,7 @@ import * as pageControl from '../../ui/page-control';
 import { createJobPage } from '../../ai/job-page';
 import * as jobChat from '../../ai/job-chat';
 import * as homeLayout from '../../ui/home-layout';
+import * as personas from '../../ui/personas';
 import { HOME_LINK } from '../../../../shared/item-links.mjs';
 import {
   getActiveRuntime,
@@ -855,6 +859,8 @@ async function runJobModule(code, { jobId, jobTitle = '', params, space, notify,
     secrets: true,
     names: names.list(space).filter((r) => !r.hidden),
     scratch: true,
+    // job.js may import the user's packages (ADR-0058).
+    packages: aiPackages.list(),
   });
   const opts = {
     driveUrl: null,
@@ -874,10 +880,12 @@ async function runJobModule(code, { jobId, jobTitle = '', params, space, notify,
     origin,
   };
   // job.js loops on its own only so long (loop-guard.mjs).
+  const packages = packageSources(code, catalog);
   return guardedModule(signal, (moduleGuard, runSignal) =>
     executeInUtilityProcess({
       code,
       params,
+      packages,
       signal: runSignal,
       invoke: async (call) => {
         let value;
@@ -885,8 +893,9 @@ async function runJobModule(code, { jobId, jobTitle = '', params, space, notify,
           // A refused call counts too: code that loops on one never stops by itself.
           assertCallAllowed(call.target, call.name, catalog);
           if (call.target === 'page') throw new Error('page tools are not available in a Job');
+          // `package`: a call a package's own code made (search-execute.mjs createRuntime).
           value = await trackToolCall(emitter, { name: call.target, args: call.args }, () =>
-            executeTool(call.target, call.args || {}, sender, opts)
+            executeTool(call.target, call.args || {}, sender, { ...opts, viaPackage: call.package || null })
           );
         } catch (err) {
           moduleGuard.check(call.target, call.args, err);
@@ -980,6 +989,25 @@ export async function completeText(messages, { maxTokens = 400, timeoutMs = 60e3
 // =
 // Internal helpers
 // =
+
+// The sources of the user's packages an execute module (or job.js) imports, keyed by specifier
+// (shared/ai-packages.mjs collectSources). Only a turn whose catalog has the package domain (the
+// user's own AI) may import one; a page's own chat can't reach the user's code.
+function packageSources(code, catalog) {
+  if (!importsOf(code).length) return {};
+  if (catalog?.packages == null) throw new Error("the user's packages can't be imported here");
+  return aiPackages.sourcesFor(code);
+}
+
+// The Persona the turn's Space uses, as the UI shows it, or null.
+async function turnPersona(sender, opts: any = {}) {
+  try {
+    const key = await turnSpaceKey(sender, opts);
+    return key ? personas.viewForSpaceKey(key) : null;
+  } catch {
+    return null;
+  }
+}
 
 // The Space a turn's names come from: the one another Device sent, or the caller's own.
 async function turnSpaceKey(sender, opts: any = {}) {
@@ -1125,6 +1153,8 @@ async function runChat(messages, sender, emitter, opts: any = {}) {
     memory: memoryOn,
     // The skills the user turned on (ADR-0034): search's skill domain.
     skills: personal ? aiSkills.enabledList() : null,
+    // The user's packages (ADR-0058): search's package domain, and imports in execute.
+    packages: personal ? aiPackages.list() : null,
     // The user's own names, and those of the Space the turn is in (ADR-0029).
     names: personal ? names.list(await turnSpaceKey(sender, opts)).filter((r) => !r.hidden) : null,
     // saveScratch, readScratch, …: every chat turn has a scratch space (scratch.mjs).
@@ -1194,6 +1224,8 @@ async function runChat(messages, sender, emitter, opts: any = {}) {
     systemPrompt,
     offerTools ? STANDING_PROMPT : '',
     offerTools && personal && !job ? PERSONAL_PROMPT : '',
+    // Who the user is in this Space (#40): its Persona, read here, never asked of a page.
+    personal ? personaLine(await turnPersona(sender, opts)) : '',
     offerTools && job ? JOB_PROMPT : '',
     // Every memory, with the ids forget takes (ADR-0032).
     memoryOn ? aiMemory.memoryPromptText({ canSave: offerTools && !job }) : '',
@@ -1635,10 +1667,13 @@ async function executeToolInner(name, args, sender, opts: any = {}) {
       // Any prompt this module's calls raise says what it is for: the model's `doing`, else what
       // the code calls ("Running code to fetch a web page").
       const doing = cleanDoing(args.doing) || toolSummary('execute', { code: args.code });
+      // The package files it imports, read here: the module's process has no Vault (ADR-0058).
+      const packages = packageSources(args.code, catalog);
       const value = await whileDoing(opts.activity, doing, () => guardedModule(signal, (moduleGuard, runSignal) =>
         executeInUtilityProcess({
           code: args.code,
           params: args.params,
+          packages,
           signal: runSignal,
           invoke: async (call) => {
             const toolName = call.target === 'page' ? 'page_' + call.name : call.target;
@@ -1650,7 +1685,14 @@ async function executeToolInner(name, args, sender, opts: any = {}) {
               inner = await trackToolCall(
                 emitter,
                 { id: innerId, parentId: opts.toolCallId, name: toolName, args: call.args },
-                () => executeTool(toolName, call.args || {}, sender, { ...opts, toolCallId: innerId, loopParent: null })
+                () =>
+                  executeTool(toolName, call.args || {}, sender, {
+                    ...opts,
+                    toolCallId: innerId,
+                    loopParent: null,
+                    // A call a package's own code made (search-execute.mjs createRuntime).
+                    viaPackage: call.package || null,
+                  })
               );
             } catch (err) {
               opts.loopGuard?.inner(loopParent, toolName, call.args, err);
@@ -1770,7 +1812,10 @@ async function executeToolInner(name, args, sender, opts: any = {}) {
     case 'listSecrets': {
       if (!hasCapability(catalog, 'listSecrets')) throw new Error('Secrets are not available here');
       const usable = await usableSecrets({ job });
-      const list = (await secretStore.list()).map((s) => secretForModel(s, usable(s)));
+      // In a Job, a secret the Job may not use may still be usable through a package's own code.
+      const viaPackages = (s) =>
+        job ? (s.packages || []).filter((g) => g.hash === aiPackages.hashOf(g.name)).map((g) => g.name) : [];
+      const list = (await secretStore.list()).map((s) => secretForModel(s, usable(s), usable(s) ? [] : viaPackages(s)));
       return JSON.stringify(
         list.length
           ? list
@@ -1781,14 +1826,14 @@ async function executeToolInner(name, args, sender, opts: any = {}) {
     }
     case 'httpRequest': {
       if (!hasCapability(catalog, 'httpRequest')) throw new Error('httpRequest is not available here');
-      const usable = await usableSecrets({ job });
+      const usable = await usableSecrets({ job, viaPackage: opts.viaPackage });
       // The secrets this request names, as its prompts show them: where each goes and its hosts.
       const named = [...(Array.isArray(args?.secrets) ? args.secrets : []), ...(args?.secret ? [args.secret] : [])];
       const recs = await Promise.all(named.map((n) => secretStore.get(String(n)).catch(() => null)));
       const secretDetails = recs
         .filter(Boolean)
         .map((r) => ({ name: r.name, hosts: r.hosts || [], sentAs: describeInject(r.inject) }));
-      const preview = { ...args, kind: 'request', secretDetails };
+      const preview = { ...args, kind: 'request', secretDetails, via: opts.viaPackage || undefined };
       // A secret this turn may use: a Job's grant, or (the sidebar, the phone) the user's yes, asked
       // once a turn per secret and naming the host. Checked before any value is read.
       const mayUse = async (secretName, host) => {
@@ -1801,13 +1846,20 @@ async function executeToolInner(name, args, sender, opts: any = {}) {
         if (!usable(rec)) {
           throw new Error(
             job
-              ? `This Job may not use ${secretName}. The user allows it in My Library → Secrets.`
+              ? opts.viaPackage
+                ? `Neither this Job nor the package ${opts.viaPackage} may use ${secretName}. The user allows it in My Library → Secrets.`
+                : `This Job may not use ${secretName}. The user allows it in My Library → Secrets, for the Job or for a package that uses it.`
               : `${secretName} is only for Jobs. The user can change that in My Library → Secrets.`
           );
         }
         // A yes covers the secret's own hosts for the rest of the turn, so the prompt names them all,
         // and shows the request that asks.
-        const prompt = { secret: secretName, host: rec.hosts.join(', ') || host, request: requestPreview(preview) };
+        const prompt = {
+          secret: secretName,
+          host: rec.hosts.join(', ') || host,
+          request: requestPreview(preview),
+          ...(opts.viaPackage ? { package: opts.viaPackage } : {}),
+        };
         if (!job && !(await permit(permissionFor(secretName), sender, prompt))) {
           throw new Error(`The user didn't allow ${secretName} on this turn`);
         }
@@ -2402,10 +2454,13 @@ function hasCapability(catalog, name) {
 
 // Which secrets this turn may use (ADR-0033): a Job, the ones the user let it use on this computer;
 // the sidebar and the phone, the ones the user didn't keep for Jobs only (and each asks first).
-async function usableSecrets({ job }) {
+// `viaPackage`: the call came from that package's own code, so in a Job a secret the user let the
+// package use (for the code it has now, packageMayUse) counts too (ADR-0058 amendment).
+async function usableSecrets({ job, viaPackage = null }: { job?: any; viaPackage?: string | null }) {
   if (job) {
     const granted = new Set(job.id ? await secretStore.jobGrants(job.id) : []);
-    return (s) => granted.has(s.name);
+    const hash = viaPackage ? aiPackages.hashOf(viaPackage) : null;
+    return (s) => granted.has(s.name) || (!!viaPackage && packageMayUse(s, viaPackage, hash));
   }
   return (s) => !!s.chat;
 }
@@ -2784,6 +2839,7 @@ export async function callLocalTool(name, args, turn = null) {
     // runLinux and growLinuxMachine, while the user's Linux machine is on (ADR-0050 amendments 1, 4).
     ...((await linuxState()) ? { linux: true, linuxGrow: true } : {}),
     skills: aiSkills.enabledList(),
+    packages: aiPackages.list(),
     names: names.list(await vaultApps.spaceKey({ sender }).catch(() => null)).filter((r) => !r.hidden),
   });
   return executeTool(name, args || {}, sender, {

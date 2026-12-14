@@ -7,6 +7,9 @@
 import { EventEmitter } from 'events';
 import * as secretStore from '../../ai/secret-store';
 import * as jobs from '../../ai/jobs';
+import * as aiPackages from '../../ai/packages';
+import { packageGrantState } from '../../ai/secrets.mjs';
+import { packageSecrets } from '../../../../shared/ai-packages.mjs';
 import { runHttpRequest } from '../../ai/http-request.mjs';
 
 function assertLibrary(ctx) {
@@ -19,6 +22,21 @@ function assertTerminal(ctx) {
   if (!/^nomad:\/\/webterm\//.test(url)) throw new Error('Only the drive terminal sends requests with secrets');
 }
 
+// The packages a secret is used in (ADR-0058 amendment), for its card and editor.
+function packageUse(secret: any) {
+  const granted = new Set((secret.packages || []).map((g: any) => g.name));
+  return aiPackages
+    .list()
+    .map((p: any) => ({ p, uses: packageSecrets(p).includes(secret.name) }))
+    .filter(({ p, uses }) => uses || granted.has(p.name))
+    .map(({ p, uses }) => ({
+      name: p.name,
+      description: p.description,
+      uses,
+      jobs: packageGrantState(secret, p.name, aiPackages.codeHash(p)),
+    }));
+}
+
 export default {
   async getStatus() {
     return secretStore.encryptionStatus();
@@ -26,7 +44,9 @@ export default {
 
   async list() {
     return {
-      secrets: await secretStore.list(),
+      // Each secret with `inPackages`: the packages whose code names it, and any the user let use it
+      // whose code no longer does, each with `uses` and its Job grant (allowed, changed, or null).
+      secrets: (await secretStore.list()).map((s: any) => ({ ...s, inPackages: packageUse(s) })),
       jobs: jobs.list().map((j) => ({ id: j.id, title: j.title })),
     };
   },
@@ -54,6 +74,14 @@ export default {
     assertLibrary(this);
     if (!jobs.get(jobId)) throw new Error('No Job with that id');
     await secretStore.setJobGrant(String(name || ''), jobId, !!allowed);
+  },
+
+  // Let a package's own code use the secret in Jobs, for the code it has now; or stop it.
+  async setPackageGrant(name, pkg, allowed) {
+    assertLibrary(this);
+    const p = aiPackages.get(String(pkg || ''));
+    if (!p) throw new Error('No package with that name');
+    await secretStore.setPackageGrant(String(name || ''), p.name, allowed ? aiPackages.codeHash(p) : null);
   },
 
   // The drive terminal's `http` command (app/lib/terminal-tools.ts): one request the user typed, with
@@ -85,9 +113,11 @@ export default {
     const changed = () => emitter.emit('changed', {});
     secretStore.events.on('changed', changed);
     jobs.events.on('changed', changed);
+    aiPackages.events.on('changed', changed);
     emitter.close = () => {
       secretStore.events.removeListener('changed', changed);
       jobs.events.removeListener('changed', changed);
+      aiPackages.events.removeListener('changed', changed);
     };
     return emitter;
   },

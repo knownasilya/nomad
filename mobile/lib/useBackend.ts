@@ -395,6 +395,8 @@ export interface AiPromptRequest {
   privateData?: boolean
   url: string
   urlLength?: number
+  // A request one of the user's packages made: its name.
+  via?: string
   method: string
   headers: { name: string; value: string }[]
   body: string | null

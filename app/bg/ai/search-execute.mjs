@@ -1,6 +1,6 @@
 // search and execute: the two tools a Nomad chat turn offers the model.
 // Capabilities, guide sections, and page tools stay behind search.
-// execute runs one module whose only import is nomad:runtime.
+// execute runs one module whose imports are nomad:runtime and the user's packages (nomad:@me/…).
 //
 // No Electron imports — unit tests and the utility-process worker both load this file.
 
@@ -10,8 +10,9 @@ import { TEMPLATE_IDS } from './create-drive.mjs'
 import { genuiFullPrompt, genuiMoreSignatures, genuiHomeSignatures, genuiLivePrompt } from '../../lib/genui/library.mjs'
 import { sourcesGuide } from '../../../shared/home-live.mjs'
 import { DEFAULT_LAYOUT, MAX_CARDS, householdLayout } from '../../../shared/home-layout.mjs'
+import { splitImports, importLines, packageFactorySource, packageView, parseSpecifier } from '../../../shared/ai-packages.mjs'
 
-export const DOMAINS = ['capability', 'guide', 'page', 'drive', 'name', 'skill']
+export const DOMAINS = ['capability', 'guide', 'page', 'drive', 'name', 'skill', 'package']
 
 const GUIDE_BUDGET = 12000
 const MAX_HITS = 8
@@ -38,6 +39,7 @@ const GUIDE_IDS = [
   ['WebAssembly', 'wasm'],
   ['A Job in a drive', 'job-drive'],
   ['Secrets', 'secrets'],
+  ['Packages', 'packages'],
   ['Requests after private data', 'private-data'],
 ]
 
@@ -60,6 +62,9 @@ const DOMAIN_COPY = {
     'hyper://<name>/ opens it in a tab.',
   skill:
     'Skills the user wrote: instructions for kinds of tasks. Open one with entity skill:<name> to read its instructions.',
+  package:
+    "Modules saved to use again (the user's packages). Open one with entity package:<name> for its files, what each " +
+    "exports and its code; import from it with import { fn } from 'nomad:@me/<name>/<file>' under the nomad:runtime import.",
 }
 
 export const CAPABILITIES = [
@@ -1057,6 +1062,44 @@ export const CAPABILITIES = [
     },
     gates: { personal: true, memory: true },
   },
+  // The user's packages (shared/ai-packages.mjs, ADR-0058): modules saved to import again. Not in a
+  // Job's turn (JOB_CAPS); a Job's job.js may still import them.
+  {
+    name: 'savePackage',
+    description:
+      "Save a module to the user's packages, to import again in later execute calls and chats: " +
+      "import { fn } from 'nomad:@me/<name>/<file>'. Save one when the user asks you to keep code, or when the " +
+      'same steps keep coming back. A file is a module like execute\'s with named exports instead of a default ' +
+      "one (export async function publishPost(params) { … }); it may import { nomad } from 'nomad:runtime' and " +
+      'other package files, and starts with a // comment saying what it does. Saving a file that exists replaces ' +
+      'it; other files stay. Code that doesn\'t compile is refused. Asks permission to change the user\'s packages.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        name: { type: 'string', description: 'The package, lowercase words with hyphens ("blog-tools")' },
+        description: { type: 'string', description: 'What the package is for, one line. Needed for a new package' },
+        file: { type: 'string', description: 'Optional. The file in the package; default "index" (nomad:@me/<name>)' },
+        code: { type: 'string', description: 'The file\'s source' },
+      },
+      required: ['name', 'code'],
+    },
+    gates: { personal: true },
+  },
+  {
+    name: 'deletePackage',
+    description:
+      "Delete one of the user's packages, or one file of it. Only when the user asks. Asks permission to change the " +
+      "user's packages.",
+    inputSchema: {
+      type: 'object',
+      properties: {
+        name: { type: 'string', description: 'The package' },
+        file: { type: 'string', description: 'Optional. Delete only this file' },
+      },
+      required: ['name'],
+    },
+    gates: { personal: true },
+  },
   // The chat's scratch space (scratch.mjs): what the AI looked up, kept for later steps of the same
   // chat in memory on this computer. Every chat turn has one; the loopback MCP's other programs don't.
   {
@@ -1466,7 +1509,7 @@ export function dashboardGuide() {
 const GUIDES = [...splitGuides(API_REFERENCE), genuiPagesGuide(), genuiComponentsGuide(), dashboardGuide()]
 
 export function buildCatalog(opts) {
-  const { allowWrite, allowVision, remote, pageTools, listedDrives, personal, tab, job, secrets, memory, scratch, terminal, linux, linuxGrow, names, skills, ownerId } =
+  const { allowWrite, allowVision, remote, pageTools, listedDrives, personal, tab, job, secrets, memory, scratch, terminal, linux, linuxGrow, names, skills, packages, ownerId } =
     opts || {}
   const caps = visibleCapabilities({
     allowWrite,
@@ -1500,6 +1543,9 @@ export function buildCatalog(opts) {
     // The user's enabled skills (shared/ai-skills.mjs, ADR-0034), on a personal turn only. null hides
     // the skill domain.
     skills: !personal || skills == null ? null : skills.map(skillRecord),
+    // The user's packages (shared/ai-packages.mjs, ADR-0058), on a personal turn only. null hides the
+    // package domain, and an execute module that imports one is refused (ai.ts collects the sources).
+    packages: !personal || packages == null ? null : packages.map(packageRecord),
     // Reserved until Personas choose a home. Passed through and not read.
     ownerId,
   }
@@ -1563,6 +1609,21 @@ function skillRecord(s) {
   }
 }
 
+// A package: its name and description to search and list, its files (exports, code) to open.
+function packageRecord(p) {
+  const view = packageView(p)
+  return {
+    name: view.name,
+    title: view.name,
+    description: view.description,
+    // What a query matches beyond the name: file names and what they export.
+    instructions: view.files.map((f) => `${f.file} ${f.summary} ${f.exports.join(' ')}`).join('\n'),
+    files: view.files,
+    sources: p.files,
+    ...(view.secrets ? { secrets: view.secrets } : {}),
+  }
+}
+
 function pageRecord(tool) {
   return {
     name: String(tool.name),
@@ -1591,6 +1652,9 @@ export function search(input, catalog) {
   if (domain === 'skill' && catalog.skills == null) {
     throw new Error('skills are not available in this context')
   }
+  if (domain === 'package' && catalog.packages == null) {
+    throw new Error("the user's packages are not available in this context")
+  }
   if (entity != null) return { kind: 'detail', details: entityDetails(entity, catalog) }
   if (!query && !domain) return { kind: 'index', domains: domainIndex(catalog) }
   if (domain && !query) {
@@ -1612,6 +1676,7 @@ function domainIndex(catalog) {
     if (domain === 'drive' && catalog.listedDrives == null) continue
     if (domain === 'name' && catalog.names == null) continue
     if (domain === 'skill' && catalog.skills == null) continue
+    if (domain === 'package' && catalog.packages == null) continue
     rows.push({
       domain,
       description: DOMAIN_COPY[domain],
@@ -1636,6 +1701,7 @@ function listDomain(domain, catalog) {
   if (domain === 'drive') return catalog.listedDrives || []
   if (domain === 'name') return catalog.names || []
   if (domain === 'skill') return catalog.skills || []
+  if (domain === 'package') return catalog.packages || []
   return []
 }
 
@@ -1648,6 +1714,7 @@ function rank(query, domain, catalog) {
     if (d === 'drive' && catalog.listedDrives == null) continue
     if (d === 'name' && catalog.names == null) continue
     if (d === 'skill' && catalog.skills == null) continue
+    if (d === 'package' && catalog.packages == null) continue
     for (const item of listDomain(d, catalog)) hits.push(scoreHit(d, item, tokens))
   }
   hits.sort((a, b) => b.score - a.score || a.entity.localeCompare(b.entity))
@@ -1686,6 +1753,7 @@ function scoreHit(domain, item, tokens) {
   }
   if (domain === 'page') hit.call = { code: pageToolCode(name), inputSchema: item.inputSchema }
   if (domain === 'name') Object.assign(hit, { url: item.url, shortcut: `hyper://${name}/`, kind: item.kind })
+  if (domain === 'package') hit.imports = item.files.map((f) => f.specifier)
   return hit
 }
 
@@ -1776,6 +1844,26 @@ function openEntity(ref, catalog) {
       instructions: skill.instructions,
     }
   }
+  if (type === 'package') {
+    if (catalog.packages == null) throw new Error("the user's packages are not available in this context")
+    const pkg = catalog.packages.find((x) => x.name === id)
+    if (!pkg) throw new Error(`unknown package "${id}"`)
+    return {
+      entity: `package:${id}`,
+      type: 'package',
+      title: pkg.name,
+      summary: pkg.description,
+      files: pkg.files.map((f) => ({
+        ...f,
+        importLine: f.exports.length
+          ? `import { ${f.exports.map((sig) => sig.replace(/^(?:async\s+)?function\s*\*?\s*|^const\s+/, '').replace(/\(.*$/, '')).join(', ')} } from '${f.specifier}'`
+          : undefined,
+        code: pkg.sources[f.file].length > 12000 ? pkg.sources[f.file].slice(0, 12000) + '\n…[truncated]' : pkg.sources[f.file],
+      })),
+      // The secrets its code sends with httpRequest (guide:packages says how a Job may use them).
+      ...(pkg.secrets ? { secrets: pkg.secrets } : {}),
+    }
+  }
   if (type === 'guide') {
     const guide = catalog.guides.find((g) => g.id === id)
     if (!guide) throw new Error(`unknown guide "${id}"`)
@@ -1856,8 +1944,9 @@ export function assertCallAllowed(target, name, catalog) {
 
 /**
  * Compile a module to a factory `(nomad) => main`. The factory's body runs in a
- * vm context that cannot eval or construct functions from strings. The only
- * import allowed is `nomad:runtime`.
+ * vm context that cannot eval or construct functions from strings. It imports
+ * `nomad:runtime`, then any of the user's packages (`nomad:@me/<package>/<file>`), whose
+ * sources the host passes as `packages`.
  */
 // A module may declare helpers (functions, constants, classes) above or below its default export,
 // as in any ES module. `export` on a helper is dropped: the default export is what runs.
@@ -1865,17 +1954,16 @@ const DEFAULT_EXPORT = /(^|\n)([ \t]*)export\s+default\s+/g
 const NAMED_EXPORT = /(^|\n)([ \t]*)export\s+(?=(?:async\s+)?function\b|const\b|let\b|var\b|class\b)/g
 const DEFAULT_FUNCTION = /^((?:async\s+)?function\s*\*?\s*([A-Za-z_$][\w$]*)\s*\()/
 
-export function compileModule(code) {
+export function compileModule(code, packages = {}) {
   if (typeof code !== 'string' || !code.trim()) throw new Error('execute requires code')
   if (code.length > MAX_CODE) throw new Error('execute code is too long')
-  let rest = code.trim()
-  const imported = rest.match(RUNTIME_IMPORT)
-  if (!imported || imported.index !== 0) {
+  const trimmed = code.trim()
+  if (!RUNTIME_IMPORT.test(trimmed)) {
     throw new Error("module must start with import { nomad } from 'nomad:runtime'")
   }
-  rest = rest.slice(imported[0].length).trim()
-  if (/\bimport\s*\(|(?:^|\n)\s*import\s+/.test(rest)) throw new Error('only the nomad:runtime import is allowed')
-  if (/\brequire\s*\(/.test(rest)) throw new Error('require is not available')
+  // After nomad:runtime, the user's packages (shared/ai-packages.mjs, ADR-0058); nothing else.
+  const head = splitImports(trimmed, { requireRuntime: true })
+  let rest = head.body
   const defaults = rest.match(DEFAULT_EXPORT) || []
   if (defaults.length === 0) throw new Error('module must default-export a function')
   if (defaults.length > 1) throw new Error('only one default export is allowed')
@@ -1888,33 +1976,69 @@ export function compileModule(code) {
   let body
   let result = '__default'
   const at = rest.search(/(^|\n)[ \t]*export\s+default\s+/)
-  const head = rest.slice(0, at)
+  const before = rest.slice(0, at)
   const tail = rest.slice(at).replace(/^\n?[ \t]*export\s+default\s+/, '')
   const named = tail.match(DEFAULT_FUNCTION)
   if (named) {
-    body = `${head}\n${tail}`
+    body = `${before}\n${tail}`
     result = named[2]
   } else {
-    body = `${head}\n__default = ${tail}`
+    body = `${before}\n__default = ${tail}`
   }
-  const wrapped = `(function (nomad) {\n"use strict";\nlet __default;\n${body}\n;return ${result};\n})`
-  let script
-  try {
-    script = new vm.Script(wrapped, { filename: 'execute-module.js' })
-  } catch (err) {
-    throw new Error(`module failed to parse: ${err.message}`)
+  const wrapped = `(function (nomad, __import) {\n"use strict";\n${importLines(head.imports)}let __default;\n${body}\n;return ${result};\n})`
+  const script = parseScript(wrapped, 'execute-module.js', 'module failed to parse')
+  // Each package file the module reaches, compiled once (the host sent its source).
+  const files = new Map()
+  for (const [spec, source] of Object.entries(packages || {})) {
+    files.set(spec, parseScript(packageFactorySource(source, spec), spec, `${spec} failed to parse`))
   }
-  return function create(nomad) {
+  // `nomadFor(name)`: the nomad a package's own code gets, one per package (createRuntime with its
+  // name); without it every file shares the module's.
+  return function create(nomad, nomadFor = null) {
+    const own = new Map()
+    const nomadOf = (spec) => {
+      if (!nomadFor) return nomad
+      const name = parseSpecifier(spec)?.name
+      if (!name) return nomad
+      if (!own.has(name)) own.set(name, nomadFor(name))
+      return own.get(name)
+    }
     const context = vm.createContext(safeGlobals(), {
       // No eval or new Function, but WebAssembly may compile: a module can run a .wasm it read with
       // readDriveFile `base64`. The module still has no imports of its own and runs in its own
       // utility process, which is killed on the idle timeout.
       codeGeneration: { strings: false, wasm: true },
     })
+    // A package file runs once per execute, the first time something imports it, in the same
+    // context and with the same nomad as the module: it can do only what the turn can.
+    const loaded = new Map()
+    const loading = new Set()
+    const importer = (spec) => {
+      if (loaded.has(spec)) return loaded.get(spec)
+      const file = files.get(spec)
+      if (!file) throw new Error(`${spec} isn't available here`)
+      if (loading.has(spec)) throw new Error(`${spec} imports itself (an import cycle)`)
+      loading.add(spec)
+      try {
+        const exportsOf = file.runInContext(context)(nomadOf(spec), importer)
+        loaded.set(spec, exportsOf)
+        return exportsOf
+      } finally {
+        loading.delete(spec)
+      }
+    }
     const factory = script.runInContext(context)
-    const main = factory(nomad)
+    const main = factory(nomad, importer)
     if (typeof main !== 'function') throw new Error('default export must be a function')
     return main
+  }
+}
+
+function parseScript(source, filename, what) {
+  try {
+    return new vm.Script(source, { filename })
+  } catch (err) {
+    throw new Error(`${what}: ${err.message}`)
   }
 }
 
@@ -1987,16 +2111,20 @@ const MODULE_JSON = Object.freeze({
   [Symbol.toStringTag]: 'JSON',
 })
 
-export function createRuntime(invoke) {
+// `pkg`: the package whose own code holds this nomad (ADR-0058 amendment). Every call it makes says
+// so (`package`), from here, outside the sandbox, so module code can't claim to be a package: a
+// secret the user let that package use in Jobs is checked against it in ai.ts.
+export function createRuntime(invoke, pkg = null) {
+  const tag = pkg ? { package: pkg } : {}
   const call = (target, args) =>
-    Promise.resolve(invoke({ target, args: args === undefined ? {} : args })).then((v) => moduleValue(target, v))
+    Promise.resolve(invoke({ target, args: args === undefined ? {} : args, ...tag })).then((v) => moduleValue(target, v))
   const page = new Proxy(
     {},
     {
       get(_target, prop) {
         if (typeof prop !== 'string' || prop === 'then') return undefined
         return (args) =>
-          Promise.resolve(invoke({ target: 'page', name: prop, args: args === undefined ? {} : args })).then((v) =>
+          Promise.resolve(invoke({ target: 'page', name: prop, args: args === undefined ? {} : args, ...tag })).then((v) =>
             moduleValue('page', v)
           )
       },
@@ -2007,9 +2135,11 @@ export function createRuntime(invoke) {
   return nomad
 }
 
-export async function runModule(code, params, invoke) {
-  const create = compileModule(code)
-  const main = create(createRuntime(invoke))
+// `packages` is { specifier: source } for every package file the module reaches (ai.ts collects
+// them with shared/ai-packages.mjs collectSources).
+export async function runModule(code, params, invoke, packages = {}) {
+  const create = compileModule(code, packages)
+  const main = create(createRuntime(invoke), (name) => createRuntime(invoke, name))
   const value = await main(params == null ? {} : params)
   return capResult(value)
 }
@@ -2036,9 +2166,9 @@ export const MODEL_TOOLS = [
     function: {
       name: 'search',
       description:
-        "Find a capability, a guide section, a page tool, a drive listed for public search, or one of the user's skills. " +
+        "Find a capability, a guide section, a page tool, a drive listed for public search, or one of the user's skills or packages. " +
         '{} lists domains. {query} ranks. {domain} lists one domain. {entity} opens one or more refs ' +
-        '(capability:<name>, guide:<id>, page:<name>, drive:<key>, skill:<name>).',
+        '(capability:<name>, guide:<id>, page:<name>, drive:<key>, skill:<name>, package:<name>).',
       parameters: {
         type: 'object',
         properties: {
@@ -2058,7 +2188,9 @@ export const MODEL_TOOLS = [
       name: 'execute',
       description:
         "Run one module. It must import { nomad } from 'nomad:runtime' and default-export " +
-        'async function main(params). Helper functions and constants may sit above or below main. Pass varying ' +
+        "async function main(params). Below that import it may import the user's packages " +
+        "(import { fn } from 'nomad:@me/<package>/<file>'; search domain package). " +
+        'Helper functions and constants may sit above or below main. Pass varying ' +
         'arguments as params. Page tools are nomad.page.<name>(params). Every nomad.* call resolves to a ready ' +
         'value: objects and arrays arrive parsed (no JSON.parse); readDriveFile, fetchUrl and readCurrentPage give ' +
         "a string. What main returns is this tool's result.",

@@ -198,6 +198,42 @@ export function dropJob(jobId) {
   });
 }
 
+// Let a package's own code use a secret in Jobs on this computer, for the code it has now (`hash`,
+// packages.ts codeHash), or stop it (hash null).
+export function setPackageGrant(name, pkg, hash) {
+  return serial(async () => {
+    const s = secrets.get(name);
+    if (!s) throw new Error(`No secret called ${name}`);
+    const others = (s.rec.packages || []).filter((g) => g.name !== pkg);
+    s.rec = { ...s.rec, packages: rules.packageGrants(hash ? [...others, { name: pkg, hash }] : others) };
+    await persist();
+    events.emit('changed');
+  });
+}
+
+// The user saved or renamed a package on this computer: grants that held for its old code hold for
+// the new code. `to` null: the package was deleted, so its grants go.
+export function movePackageGrants(from, to, oldHash, newHash) {
+  return serial(async () => {
+    let changed = false;
+    for (const s of secrets.values()) {
+      const before = s.rec.packages || [];
+      if (!before.some((g) => g.name === from)) continue;
+      const after = to
+        ? rules.rehashGrants(before, from, to, oldHash, newHash)
+        : before.filter((g) => g.name !== from);
+      if (JSON.stringify(after) !== JSON.stringify(before)) {
+        s.rec = { ...s.rec, packages: after };
+        changed = true;
+      }
+    }
+    if (changed) {
+      await persist();
+      events.emit('changed');
+    }
+  });
+}
+
 // The names a Job may use here.
 export async function jobGrants(jobId) {
   await load();

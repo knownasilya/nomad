@@ -17,7 +17,12 @@ import {
   redactResult,
   redirectAllowed,
   secretForModel,
+  packageGrants,
+  packageMayUse,
+  packageGrantState,
+  rehashGrants,
 } from '../../app/bg/ai/secrets.mjs'
+import { requestPreview } from '../../app/bg/ai/egress.mjs'
 import { guardAddress, nodeTransport, runHttpRequest } from '../../app/bg/ai/http-request.mjs'
 import { buildCatalog, JOB_CAPS } from '../../app/bg/ai/search-execute.mjs'
 import { askOncePerTurn } from '../../app/bg/ai/vault-tools.mjs'
@@ -120,6 +125,49 @@ describe('secrets: records', () => {
     expect(JSON.stringify(shown)).not.toContain(TOKEN)
     expect(shown).toMatchObject({ name: 'GITHUB_TOKEN', hosts: ['api.github.com'], hasValue: true, usable: true })
     expect(permissionFor('GITHUB_TOKEN')).toBe('aiSecretUse:GITHUB_TOKEN')
+  })
+})
+
+describe('secrets: packages that may use one (ADR-0058 amendment)', () => {
+  const A = 'a'.repeat(64)
+  const B = 'b'.repeat(64)
+
+  it('keeps well-formed grants, one per package, and carries them on edits', () => {
+    expect(packageGrants([{ name: 'gh', hash: A }, { name: 'gh', hash: B }, { name: 'Bad Name', hash: A }, { name: 'x', hash: 'short' }])).toEqual([
+      { name: 'gh', hash: B },
+    ])
+    const s = makeSecret({ name: 'GITHUB_TOKEN', hosts: ['api.github.com'], packages: [{ name: 'gh', hash: A }] })
+    expect(s.packages).toEqual([{ name: 'gh', hash: A }])
+    expect(makeSecret({ note: 'x' }, s).packages).toEqual([{ name: 'gh', hash: A }])
+    expect(makeSecret({ name: 'NEW_ONE', hosts: ['example.com'] }).packages).toEqual([])
+  })
+
+  it('holds only for the code the user allowed', () => {
+    const s = { packages: [{ name: 'gh', hash: A }] }
+    expect(packageMayUse(s, 'gh', A)).toBe(true)
+    expect(packageMayUse(s, 'gh', B)).toBe(false)
+    expect(packageMayUse(s, 'other', A)).toBe(false)
+    expect(packageMayUse(s, null, A)).toBe(false)
+    expect(packageGrantState(s, 'gh', A)).toBe('allowed')
+    expect(packageGrantState(s, 'gh', B)).toBe('changed')
+    expect(packageGrantState(s, 'other', A)).toBe(null)
+  })
+
+  it('moves a grant that held to the user’s new code and name, and leaves a lapsed one lapsed', () => {
+    const C = 'c'.repeat(64)
+    expect(rehashGrants([{ name: 'gh', hash: A }], 'gh', 'github', A, B)).toEqual([{ name: 'github', hash: B }])
+    expect(rehashGrants([{ name: 'gh', hash: C }], 'gh', 'gh', A, B)).toEqual([{ name: 'gh', hash: C }])
+  })
+
+  it('tells a Job’s model which packages can use a secret it can’t', () => {
+    const s = makeSecret({ name: 'GITHUB_TOKEN', hosts: ['api.github.com'] })
+    expect(secretForModel(s, false, ['gh']).usableThroughPackages).toEqual(['gh'])
+    expect(secretForModel(s, true).usableThroughPackages).toBeUndefined()
+  })
+
+  it('names the package in the request a prompt shows', () => {
+    expect(requestPreview({ kind: 'request', url: 'https://api.github.com/x', via: 'gh' }).via).toBe('gh')
+    expect(requestPreview({ kind: 'request', url: 'https://api.github.com/x' }).via).toBeUndefined()
   })
 })
 
