@@ -22,7 +22,19 @@ import { cleanFileName, cleanPackageName, packageView, specifierFor } from '../.
 import * as calendar from './calendar';
 import * as householdContacts from './household-contacts';
 import * as assetsBg from './assets';
-import { assetForModel, findAsset, listForModel, MAX_READ_BYTES, tooBig } from '../../ai/asset-tools';
+import {
+  ASSETS_DELETE,
+  assetForModel,
+  deletePromptOpts,
+  deleteResult,
+  deleteTargets,
+  editRequest,
+  editResult,
+  findAsset,
+  listForModel,
+  MAX_READ_BYTES,
+  tooBig,
+} from '../../ai/asset-tools';
 import { driveTitle, readJobSource, resolveJobWrites } from './job-source';
 import * as vault from '../../hyper/vault';
 import { readOffset, textPart, partFields, isPartial } from '../../ai/text-part.mjs';
@@ -102,6 +114,10 @@ export async function runVaultTool(
   const permission = VAULT_TOOL_PERMS[name];
   if (name === 'highlightText') assertCanHighlight(ctx.sender, args);
   const readerSpace = async () => (apps.isSpaceKey(space) ? space : vaultApps.spaceKey(ctx));
+  // Changing or removing Assets: the prompt names the Space, and a removal its files.
+  if (name === 'updateAsset' || name === 'deleteAsset') {
+    return runAssetChange(name, args, { ctx, space: await readerSpace().catch(() => null), permit, origin });
+  }
   // The home page's Space: the one the call names (`space`, a name or key: the sidebar or another
   // program over the loopback MCP may work on any of the user's Spaces), else the turn's.
   const homeSpace = async () =>
@@ -609,4 +625,39 @@ async function deviceNamer(): Promise<(key: string) => string> {
   ]);
   const names = new Map<string, string>((devices || []).map((d: any) => [d.key, d.name]));
   return (key) => (key === own ? 'this computer' : names.get(key) || 'another device');
+}
+
+// A removal asks every time, numbered so no answer stands for the next one (askOncePerTurn passes
+// it through; auto mode doesn't answer it).
+let deleteAsks = 0;
+
+// updateAsset and deleteAsset (asset-tools.ts): the user's AI changing or removing the current
+// Space's Assets (ADR-0044 amendment, Dec 2026). A change asks `assetsEdit` once a turn; a removal
+// asks `assetsDelete:<n>` on every call, naming the files, auto mode or not. A Job may change them
+// with its `assets` grant (shared/jobs.mjs) and never removes them.
+async function runAssetChange(name, args, { ctx, space, permit, origin }) {
+  const place = await assetsBg.placeFor(space);
+  const where = { shared: place.shared, space: vaultApps.spaceNameOf(space) || '' };
+  if (!place.writable) throw new Error('The user can only view this Space, so its Assets can’t be changed');
+  const { assets } = await assetsBg.listForAi(space);
+  const json = (v) => JSON.stringify(v, null, 2);
+  if (name === 'updateAsset') {
+    const edit = editRequest(args);
+    const rec = findAsset(assets, args, 'updateAsset');
+    if (!(await permit(VAULT_TOOL_PERMS.updateAsset, ctx.sender, where))) throw new Error("The user didn't allow changing Assets");
+    const { before, rec: after } = await assetsBg.updateForAi(space, rec.id, edit, { origin });
+    return json(editResult(after, before, { content: !!edit.content }));
+  }
+  const targets = deleteTargets(assets, args);
+  // In a shared Space a file someone else added can't be removed: say so before anyone is asked.
+  const theirs = targets.filter((a) => a.canDelete === false);
+  const mine = targets.filter((a) => a.canDelete !== false);
+  if (!mine.length) return json(deleteResult([], theirs));
+  const allowed = await permit(`${ASSETS_DELETE}:${++deleteAsks}`, ctx.sender, deletePromptOpts(mine, where));
+  if (!allowed) {
+    throw new Error("The user didn't let you remove those files. Don't try again; ask what they want done with them.");
+  }
+  const res = await assetsBg.deleteForAi(space, mine.map((a) => a.id));
+  const byId = (ids: string[]) => ids.map((id) => mine.find((a) => a.id === id)).filter(Boolean);
+  return json(deleteResult(byId(res.removed), [...theirs, ...byId(res.refused)], byId(res.gone)));
 }

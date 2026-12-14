@@ -41,6 +41,11 @@ const PURPOSES = {
   deleteJob: 'delete a Job',
   notify: 'notify your phone',
   setJobCard: 'draw its card on your home page',
+  listAssets: 'look through your Assets',
+  readAsset: 'read a file in Assets',
+  saveAsset: 'save a file to Assets',
+  updateAsset: 'change a file in Assets',
+  deleteAsset: 'remove files from Assets',
   listSecrets: 'look at your secrets',
   httpRequest: 'send a request',
   remember: 'remember something about you',
@@ -168,6 +173,23 @@ export function toolSummary(name, args) {
       return a.title ? `Notifying your phone: ${quote(a.title)}` : 'Notifying your phone';
     case 'setJobCard':
       return a.remove ? 'Taking its card off your home page' : 'Drawing its card on your home page';
+    case 'listAssets':
+      return a.query ? `Looking in your Assets for ${quote(a.query)}` : 'Listing your Assets';
+    case 'readAsset':
+      if (a.offset > 0) return a.name ? `Reading more of ${quote(a.name)} in Assets` : 'Reading more of a file in Assets';
+      return a.name ? `Reading ${quote(a.name)} in Assets` : 'Reading a file in Assets';
+    case 'saveAsset': {
+      const what = a.name || a.title;
+      return what ? `Saving ${quote(what)} to Assets` : 'Saving a file to Assets';
+    }
+    case 'updateAsset':
+      return assetEditSummary(a);
+    case 'deleteAsset': {
+      const names = [a.name, ...(Array.isArray(a.names) ? a.names : [])].filter((n) => typeof n === 'string' && n);
+      const n = names.length + (a.id ? 1 : 0) + (Array.isArray(a.ids) ? a.ids.length : 0);
+      if (names.length === 1 && n === 1) return `Removing ${quote(names[0])} from Assets`;
+      return n > 1 ? `Removing ${n} files from Assets` : 'Removing a file from Assets';
+    }
     case 'remember':
       return a.text ? `Remembering ${quote(a.text)}` : 'Remembering something about you';
     case 'forget':
@@ -271,4 +293,14 @@ function httpSummary(a) {
   const target = a.url ? String(a.url).slice(0, 120) : names.length ? 'a saved URL' : 'a request'
   const verb = method === 'GET' ? 'Requesting' : `Sending ${method} to`
   return `${verb} ${target}${names.length ? ` with ${names.join(', ')}` : ''}`
+}
+
+// "Moving budget.json to Finance", "Changing notes.md in Assets": the main thing an updateAsset does.
+function assetEditSummary(a) {
+  const what = a.name ? quote(a.name) : 'a file';
+  if (typeof a.text === 'string' || typeof a.base64 === 'string') return `Changing ${what} in Assets`;
+  if (typeof a.rename === 'string' && a.rename) return `Renaming ${what} to ${quote(a.rename)}`;
+  if (typeof a.folder === 'string') return a.folder ? `Moving ${what} to ${quote(a.folder)}` : `Moving ${what} to the top of Assets`;
+  if (a.tags || a.addTags || a.removeTags) return `Tagging ${what} in Assets`;
+  return `Changing ${what} in Assets`;
 }

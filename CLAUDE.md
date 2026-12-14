@@ -602,6 +602,12 @@ user's AI saves files there with `saveAsset` (personal turns, `assetsWrite`, onc
 `nomad://assets/?id=` (`assetLink`). It reads them with `listAssets` and `readAsset` (`assetsRead`, Jobs too; by id or
 name, text in parts, `base64` for other files; pure parts `app/bg/ai/asset-tools.ts`, I/O `assets.ts`
 `listForAi`/`bytesForAi`). Assets aren't a drive, and the guide and the drive tools' errors say so.
+It changes one in place with `updateAsset` (new `text`/`base64` content keeping its id, `rename`, `folder`, tags,
+caption; `assetsEdit`, once a turn, allowed in auto mode) and removes them with `deleteAsset` (`assetsDelete:<n>`, asked
+every call with the names, never in auto mode or Jobs); in a shared Space new content, like a removal, is only the
+adder's or the owner's. I/O `assets.ts` `updateForAi`/`deleteForAi`, run by `ai-vault.ts` `runAssetChange`. A Job's
+`assets` write grant gives it `saveAsset` and `updateAsset`. The phone shows both prompts and says so with
+`assetsPrompt` (gate `assetsChange`).
 
 Pictures, videos, PDFs (first page) and e-books (cover) get a THUMB_SIDE JPEG thumbnail (ADR-0044
 amendment, 2026-11-14): when added, or later from whichever Device can write the Space and has the file

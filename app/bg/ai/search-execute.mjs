@@ -687,8 +687,8 @@ export const CAPABILITIES = [
     },
     gates: { personal: true },
   },
-  // Assets (ADR-0044): the user's files in the current Space, on nomad://assets. The AI lists, reads
-  // and adds them (asset-tools.ts); it never changes or removes one. They aren't a drive.
+  // Assets (ADR-0044): the user's files in the current Space, on nomad://assets. The AI lists, reads,
+  // adds, changes and removes them (asset-tools.ts). They aren't a drive.
   {
     name: 'listAssets',
     description:
@@ -762,6 +762,58 @@ export const CAPABILITIES = [
       required: [],
     },
     gates: { personal: true },
+  },
+  {
+    name: 'updateAsset',
+    description:
+      "Change one of the user's Assets in place, found by `id` (from listAssets) or `name` (\"budget.json\", or " +
+      '"Finance/budget.json"). Pass any of: `text` (the whole new text of a text file: JSON, CSV, Markdown, code, ' +
+      'HTML) or `base64` (new bytes for any file), which replace its content and keep its id, name and links; ' +
+      '`rename` (a new file name with its extension); `folder` (move it, e.g. "Taxes/2026"; "" is the top of ' +
+      'Assets; a new folder is made); `tags` (the whole new list) or `addTags`/`removeTags`; `caption`. To edit a ' +
+      'file, readAsset it, change the text in your code and pass all of it as `text`. Returns { id, name, folder, ' +
+      'tags, kind, url, changed }: link `url`. In a shared Space only whoever added a file, or the owner, can change ' +
+      "its content (listAssets marks the others canDelete: false); anyone who can edit renames, moves and tags. " +
+      'Asks permission to change Assets.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        id: { type: 'string', description: 'The Asset\'s id, from listAssets' },
+        name: { type: 'string', description: 'Or its current file name, e.g. "budget.json" (never the new name: that is `rename`)' },
+        text: { type: 'string', description: 'Optional. The whole new text of the file' },
+        base64: { type: 'string', description: 'Optional. Or the file\'s whole new bytes as base64' },
+        mime: { type: 'string', description: 'Optional. The new content\'s type, when its name doesn\'t say' },
+        rename: { type: 'string', description: 'Optional. A new file name, with its extension' },
+        folder: { type: 'string', description: 'Optional. The folder to move it to; "" for the top of Assets' },
+        tags: { type: 'array', items: { type: 'string' }, description: 'Optional. Its whole new list of tags' },
+        addTags: { type: 'array', items: { type: 'string' }, description: 'Optional. Tags to add' },
+        removeTags: { type: 'array', items: { type: 'string' }, description: 'Optional. Tags to take off' },
+        caption: { type: 'string', description: 'Optional. A new line about it; "" removes it' },
+      },
+      required: [],
+    },
+    gates: { personal: true, assetsChange: true },
+  },
+  {
+    name: 'deleteAsset',
+    description:
+      "Remove files from the user's Assets: `id` or `ids` (from listAssets), or `name` or `names`, up to 30 at a " +
+      'time. Nothing can bring them back, so remove only what the user asked you to remove, and list the files ' +
+      'first when they described them ("the old drafts"). Every call asks the user, with the files\' names; a no ' +
+      'means leave them. In a shared Space only whoever added a file, or the owner, removes it: those come back ' +
+      'as `refused`. Returns { removed, refused?, alreadyGone? }. To replace a file, change it with updateAsset ' +
+      'instead.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        id: { type: 'string', description: 'An Asset\'s id, from listAssets' },
+        ids: { type: 'array', items: { type: 'string' }, description: 'Or several ids' },
+        name: { type: 'string', description: 'Or a file name, e.g. "draft.md" or "Old/draft.md"' },
+        names: { type: 'array', items: { type: 'string' }, description: 'Or several file names' },
+      },
+      required: [],
+    },
+    gates: { personal: true, assetsChange: true },
   },
   // The calendar (ADR-0042): the user's events, the Space's, and the iCal feeds they follow.
   {
@@ -1012,12 +1064,13 @@ export const CAPABILITIES = [
           type: ['object', 'null'],
           description:
             'Optional. What the Job may change; without it a Job only reads. { "drives": [{ "url": "hyper://<key>/" or a ' +
-            'name, "draft": false }], "notes": true, "reader": true, "newDrives": true, "home": true, ' +
+            'name, "draft": false }], "notes": true, "reader": true, "newDrives": true, "home": true, "assets": true, ' +
             '"pages": [{ "site": "example.com", "control": true }] }. A drive lets it write files there with writeDriveFile ' +
             '(to update a site, say); "draft": true stages its writes in the drive\'s Draft for the user to publish. "notes" ' +
             'lets it write Notes; "reader" lets it follow, unfollow and mark posts read; "newDrives" lets it make drives ' +
             'with createDrive and write files into the ones it makes; "home" lets each run draw the Job\'s own card on ' +
-            'the home page with setJobCard (a morning briefing, a price it watches). "pages" are sites it may open with ' +
+            'the home page with setJobCard (a morning briefing, a price it watches); "assets" lets it save files to ' +
+            'Assets and change, rename, move or tag them (saveAsset, updateAsset; it never removes one). "pages" are sites it may open with ' +
             'openPage, signed in as the user, and with "control" click and type on; the user can also give them on a run ' +
             'they watch (Run with me in My Library → Jobs), which asks for each site the Job reaches. Give only what the ' +
             'task needs. Adding any of these asks the user. The whole object replaces the old one; null takes them all away.',
@@ -1035,6 +1088,7 @@ export const CAPABILITIES = [
             reader: { type: 'boolean' },
             newDrives: { type: 'boolean' },
             home: { type: 'boolean' },
+            assets: { type: 'boolean' },
             pages: {
               type: 'array',
               items: {
@@ -1350,7 +1404,9 @@ const TAB_DRIVE_ARG = {
 // ADR-0050 amendment 1). It adds runLinux.
 // `linuxGrow`: the machine is on and the turn may ask to make it bigger (ai/linux-run.ts
 // linuxGrowTurn, ADR-0050 amendment 4). It adds growLinuxMachine.
-/** @param {{ allowWrite?: boolean, allowVision?: boolean, remote?: boolean, personal?: boolean, tab?: boolean, job?: false | { extra?: string[], pages?: boolean }, secrets?: boolean, memory?: boolean, scratch?: boolean, terminal?: boolean, linux?: boolean, linuxGrow?: boolean }} [opts] */
+// `assetsChange`: the turn can show the prompts to change and remove Assets: every turn but a phone
+// too old to know them. It adds updateAsset and deleteAsset.
+/** @param {{ allowWrite?: boolean, allowVision?: boolean, remote?: boolean, personal?: boolean, tab?: boolean, job?: false | { extra?: string[], pages?: boolean }, secrets?: boolean, memory?: boolean, scratch?: boolean, terminal?: boolean, linux?: boolean, linuxGrow?: boolean, assetsChange?: boolean }} [opts] */
 export function visibleCapabilities({
   allowWrite = true,
   allowVision = false,
@@ -1364,6 +1420,7 @@ export function visibleCapabilities({
   terminal = false,
   linux = false,
   linuxGrow = false,
+  assetsChange = true,
 } = {}) {
   const jobExtra = job && Array.isArray(job.extra) ? job.extra : []
   return CAPABILITIES.filter((cap) => {
@@ -1381,6 +1438,7 @@ export function visibleCapabilities({
     if (cap.gates?.terminal && (!terminal || job)) return false
     if (cap.gates?.linux && (!linux || job)) return false
     if (cap.gates?.linuxGrow && (!linuxGrow || job)) return false
+    if (cap.gates?.assetsChange && !assetsChange) return false
     if (job && (cap.gates?.personal || cap.gates?.job) && !JOB_CAPS.has(cap.name) && !jobExtra.includes(cap.name)) {
       return false
     }
@@ -1557,7 +1615,7 @@ export function dashboardGuide() {
 const GUIDES = [...splitGuides(API_REFERENCE), genuiPagesGuide(), genuiComponentsGuide(), dashboardGuide()]
 
 export function buildCatalog(opts) {
-  const { allowWrite, allowVision, remote, pageTools, listedDrives, personal, tab, job, secrets, memory, scratch, terminal, linux, linuxGrow, names, skills, packages, ownerId } =
+  const { allowWrite, allowVision, remote, pageTools, listedDrives, personal, tab, job, secrets, memory, scratch, terminal, linux, linuxGrow, assetsChange, names, skills, packages, ownerId } =
     opts || {}
   const caps = visibleCapabilities({
     allowWrite,
@@ -1575,6 +1633,8 @@ export function buildCatalog(opts) {
     linux: !!personal && !!linux,
     // …and may ask to make it bigger (ai/linux-run.ts linuxGrowTurn): growLinuxMachine.
     linuxGrow: !!personal && !!linuxGrow,
+    // updateAsset and deleteAsset, unless the turn says it can't show their prompts.
+    assetsChange: assetsChange !== false,
   })
   return {
     capabilities: caps,

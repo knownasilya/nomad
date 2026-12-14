@@ -48,7 +48,10 @@
 // and whether it may write Notes and change Reader (follow, unfollow, mark read). Nothing else:
 // the runner offers only those write capabilities, and its permission check grants only those.
 //
-//   writes: { drives: [{ url: 'hyper://<key>/', draft }], notes, reader, newDrives?, home?, pages }
+//   writes: { drives: [{ url: 'hyper://<key>/', draft }], notes, reader, newDrives?, home?, assets?, pages }
+//
+// `assets` lets it save files to the Assets of its Space and change them in place, rename, move and
+// tag them (saveAsset, updateAsset). A Job never removes one: that asks the user every time.
 //
 // `home` lets the Job keep one card of its own on the home page of its Space (ADR-0048 amendment):
 // each run may draw it again with setJobCard (shared/home-layout.mjs makeJobCard). Taking the grant
@@ -951,13 +954,14 @@ export const WRITE_CAPS = {
   reader: ['followFeed', 'unfollowFeed', 'markPostsRead'],
   newDrives: ['createDrive'],
   home: ['setJobCard'],
+  assets: ['saveAsset', 'updateAsset'],
 };
 
 // A Job's `writes` as a form or the AI gives it, tidied: drives as hyper://<key>/ (names resolved
 // first), each with `draft`. Null when it grants nothing. Throws for a bad drive.
 export function normalizeWrites(input) {
   if (!input) return null;
-  if (typeof input !== 'object') throw new Error('writes is { drives?, notes?, reader?, newDrives?, home?, pages? }');
+  if (typeof input !== 'object') throw new Error('writes is { drives?, notes?, reader?, newDrives?, home?, assets?, pages? }');
   const drives = [];
   for (const d of Array.isArray(input.drives) ? input.drives : []) {
     const raw = typeof d === 'string' ? { url: d } : d || {};
@@ -976,8 +980,9 @@ export function normalizeWrites(input) {
   // Only when granted, so a Job saved before this grant existed keeps the same record.
   if (input.newDrives) out.newDrives = true;
   if (input.home) out.home = true;
+  if (input.assets) out.assets = true;
   if (pages.length) out.pages = pages;
-  return drives.length || out.notes || out.reader || out.newDrives || out.home || pages.length ? out : null;
+  return drives.length || out.notes || out.reader || out.newDrives || out.home || out.assets || pages.length ? out : null;
 }
 
 // The capabilities a Job's writes add to its turn, besides writeDriveFile (which a drive grant
@@ -989,17 +994,19 @@ export function writeCaps(writes) {
     ...(writes.reader ? WRITE_CAPS.reader : []),
     ...(writes.newDrives ? WRITE_CAPS.newDrives : []),
     ...(writes.home ? WRITE_CAPS.home : []),
+    ...(writes.assets ? WRITE_CAPS.assets : []),
   ];
 }
 
 // The permissions a Job's writes grant its runs: notesWrite, readerWrite, aiCreateDrive,
-// modifyDrive:<key>. A drive the run makes is its to write for the rest of the run (ai.ts createDrive).
+// assetsWrite and assetsEdit, modifyDrive:<key>. A drive the run makes is its to write for the rest of the run (ai.ts createDrive).
 export function writePermissions(writes) {
   if (!writes) return [];
   return [
     ...(writes.notes ? ['notesWrite'] : []),
     ...(writes.reader ? ['readerWrite'] : []),
     ...(writes.newDrives ? ['aiCreateDrive'] : []),
+    ...(writes.assets ? ['assetsWrite', 'assetsEdit'] : []),
     ...(writes.drives || []).map((d) => 'modifyDrive:' + d.url.slice(8, -1)),
   ];
 }
@@ -1021,6 +1028,7 @@ export function addedWrites(prev, next) {
     reader: next.reader && !prev?.reader,
     newDrives: next.newDrives && !prev?.newDrives,
     home: next.home && !prev?.home,
+    assets: next.assets && !prev?.assets,
     pages: addedPages(prev?.pages, next.pages),
   });
 }
@@ -1033,6 +1041,7 @@ export function describeWrites(writes, driveName = null) {
     ...(writes.reader ? ['your Reader (follow, unfollow, mark read)'] : []),
     ...(writes.newDrives ? ['new drives it makes'] : []),
     ...(writes.home ? ['a card on your home page'] : []),
+    ...(writes.assets ? ['your Assets (save, change, rename, move and tag files; never remove them)'] : []),
     ...(writes.drives || []).map(
       (d) =>
         `${(driveName && driveName(d.url)) || d.url.slice(0, 16) + '…/'}${d.draft ? ' (in a Draft)' : ''}`

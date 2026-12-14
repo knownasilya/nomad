@@ -827,7 +827,7 @@ function jobGrants(job) {
 
 // An emitter for a Job's turn that keeps what it changed: each file written, and each Note or
 // Reader change that finished.
-const RECORDED_WRITES = new Set(['writeNote', 'followFeed', 'unfollowFeed', 'markPostsRead', 'setJobCard']);
+const RECORDED_WRITES = new Set(['writeNote', 'followFeed', 'unfollowFeed', 'markPostsRead', 'setJobCard', 'saveAsset', 'updateAsset']);
 function jobEmitter(changes = []) {
   const emitter = new EventEmitter();
   const started = new Map();
@@ -954,6 +954,7 @@ function jobContext(job) {
     ...(w?.reader ? ['their Reader (followFeed, unfollowFeed, markPostsRead)'] : []),
     ...(w?.newDrives ? ['new drives (createDrive), and the files in the drives it makes (writeDriveFile, live)'] : []),
     ...(w?.home ? ['its own card on the user’s home page (setJobCard, the whole card each time; guide:dashboard)'] : []),
+    ...(w?.assets ? ['the files in the user’s Assets: save new ones (saveAsset) and change, rename, move or tag them (updateAsset); never remove one'] : []),
     ...(drives.length ? [`these drives with writeDriveFile, naming the drive: ${drives.join(', ')}`] : []),
   ];
   const change = may.length
@@ -1167,6 +1168,9 @@ async function runChat(messages, sender, emitter, opts: any = {}) {
     linux: !!linux && linuxTurnHere,
     // growLinuxMachine, the same, and in the drive terminal.
     linuxGrow: !!linux && linuxGrowHere,
+    // updateAsset and deleteAsset: everywhere but a phone too old to show their prompts, which
+    // would show them as a drive edit (mobile/lib/aiPrompts.ts, `assetsPrompt`).
+    assetsChange: opts.stage !== 'phone' || opts.assetsPrompt === true,
     ownerId: opts.ownerId,
   });
   // What the AI saves to use again in this chat: the store the caller passes (a Job's run), the
