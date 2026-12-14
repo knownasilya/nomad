@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+## [1.72.0](https://github.com/knownasilya/nomad/compare/v1.71.0...v1.72.0) (2026-12-14)
+
+
+### Features
+
+* **ai:** let the assistant change, move and remove Assets ([cc86268](https://github.com/knownasilya/nomad/commit/cc862685f33c172e9b770269d1fcb10ccc80575c))
+
 ## [1.71.0](https://github.com/knownasilya/nomad/compare/v1.70.0...v1.71.0) (2026-12-14)
 
 
