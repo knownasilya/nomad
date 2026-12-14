@@ -10,7 +10,8 @@ import { TEMPLATE_IDS } from './create-drive.mjs'
 import { genuiFullPrompt, genuiMoreSignatures, genuiHomeSignatures, genuiLivePrompt } from '../../lib/genui/library.mjs'
 import { sourcesGuide } from '../../../shared/home-live.mjs'
 import { DEFAULT_LAYOUT, MAX_CARDS, householdLayout } from '../../../shared/home-layout.mjs'
-import { splitImports, importLines, packageFactorySource, packageView, parseSpecifier } from '../../../shared/ai-packages.mjs'
+import { splitImports, importLines, packageFactorySource, packageView, parseSpecifier, stripLeadingComments } from '../../../shared/ai-packages.mjs'
+import { MODULE_EXAMPLE, shapeError, normalizeExports, declaresMain } from './module-shape'
 
 export const DOMAINS = ['capability', 'guide', 'page', 'drive', 'name', 'skill', 'package']
 
@@ -1246,8 +1247,6 @@ export const JOB_CAPS = new Set([
   'httpRequest',
 ])
 
-const RUNTIME_IMPORT = /^import\s+\{\s*nomad\s*\}\s+from\s+['"]nomad:runtime['"]\s*;?/
-
 export function capabilityCode(name) {
   return (
     `import { nomad } from 'nomad:runtime'\n\n` +
@@ -1957,33 +1956,45 @@ const DEFAULT_FUNCTION = /^((?:async\s+)?function\s*\*?\s*([A-Za-z_$][\w$]*)\s*\
 export function compileModule(code, packages = {}) {
   if (typeof code !== 'string' || !code.trim()) throw new Error('execute requires code')
   if (code.length > MAX_CODE) throw new Error('execute code is too long')
-  const trimmed = code.trim()
-  if (!RUNTIME_IMPORT.test(trimmed)) {
-    throw new Error("module must start with import { nomad } from 'nomad:runtime'")
-  }
+  // Comments may sit above the imports. The nomad:runtime import is how the prompt teaches it, but
+  // `nomad` is passed in either way, so a module that leaves it out still runs.
+  const trimmed = stripLeadingComments(code)
+  if (!trimmed) throw new Error('execute requires code')
   // After nomad:runtime, the user's packages (shared/ai-packages.mjs, ADR-0058); nothing else.
-  const head = splitImports(trimmed, { requireRuntime: true })
-  let rest = head.body
+  let head
+  try {
+    head = splitImports(trimmed)
+  } catch (err) {
+    throw shapeError(err.message)
+  }
+  let rest = normalizeExports(head.body)
   const defaults = rest.match(DEFAULT_EXPORT) || []
-  if (defaults.length === 0) throw new Error('module must default-export a function')
-  if (defaults.length > 1) throw new Error('only one default export is allowed')
+  if (defaults.length > 1) throw shapeError('only one default export is allowed')
   rest = rest.replace(NAMED_EXPORT, '$1$2')
   if (/(^|\n)\s*export\s+/.test(rest.replace(DEFAULT_EXPORT, '$1$2'))) {
-    throw new Error('only the default export is used: declare helpers without export')
+    throw shapeError('only the default export is used: declare helpers without export')
   }
-  // A named function declaration stays a declaration, so it is hoisted like the helpers around it.
-  // Anything else (an arrow, an anonymous function, a name declared elsewhere) is assigned in place.
   let body
   let result = '__default'
-  const at = rest.search(/(^|\n)[ \t]*export\s+default\s+/)
-  const before = rest.slice(0, at)
-  const tail = rest.slice(at).replace(/^\n?[ \t]*export\s+default\s+/, '')
-  const named = tail.match(DEFAULT_FUNCTION)
-  if (named) {
-    body = `${before}\n${tail}`
-    result = named[2]
+  if (defaults.length === 0) {
+    // No default export: the module's own top-level main (`async function main(params)`, or
+    // `export async function main`, whose export was dropped above) is the entry.
+    if (!declaresMain(rest)) throw shapeError('module must default-export its main function (export default async function main(params) { … })')
+    body = rest
+    result = "typeof main === 'function' ? main : undefined"
   } else {
-    body = `${before}\n__default = ${tail}`
+    // A named function declaration stays a declaration, so it is hoisted like the helpers around it.
+    // Anything else (an arrow, an anonymous function, a name declared elsewhere) is assigned in place.
+    const at = rest.search(/(^|\n)[ \t]*export\s+default\s+/)
+    const before = rest.slice(0, at)
+    const tail = rest.slice(at).replace(/^\n?[ \t]*export\s+default\s+/, '')
+    const named = tail.match(DEFAULT_FUNCTION)
+    if (named) {
+      body = `${before}\n${tail}`
+      result = named[2]
+    } else {
+      body = `${before}\n__default = ${tail}`
+    }
   }
   const wrapped = `(function (nomad, __import) {\n"use strict";\n${importLines(head.imports)}let __default;\n${body}\n;return ${result};\n})`
   const script = parseScript(wrapped, 'execute-module.js', 'module failed to parse')
@@ -2029,7 +2040,7 @@ export function compileModule(code, packages = {}) {
     }
     const factory = script.runInContext(context)
     const main = factory(nomad, importer)
-    if (typeof main !== 'function') throw new Error('default export must be a function')
+    if (typeof main !== 'function') throw shapeError('the default export must be a function')
     return main
   }
 }
@@ -2187,18 +2198,20 @@ export const MODEL_TOOLS = [
     function: {
       name: 'execute',
       description:
-        "Run one module. It must import { nomad } from 'nomad:runtime' and default-export " +
-        "async function main(params). Below that import it may import the user's packages " +
+        'Run one module, shaped like this:\n\n' +
+        MODULE_EXAMPLE +
+        "\n\nThe first line is always that nomad:runtime import, and main is the default export (keep `export default`). " +
+        "Below that import it may import the user's packages " +
         "(import { fn } from 'nomad:@me/<package>/<file>'; search domain package). " +
         'Helper functions and constants may sit above or below main. Pass varying ' +
-        'arguments as params. Page tools are nomad.page.<name>(params). Every nomad.* call resolves to a ready ' +
+        'arguments as params: they are main\'s argument. Page tools are nomad.page.<name>(params). Every nomad.* call resolves to a ready ' +
         'value: objects and arrays arrive parsed (no JSON.parse); readDriveFile, fetchUrl and readCurrentPage give ' +
         "a string. What main returns is this tool's result.",
       parameters: {
         type: 'object',
         properties: {
           code: { type: 'string', description: 'The module source' },
-          params: { type: 'object', description: 'First argument to the default export' },
+          params: { type: 'object', description: 'The argument main(params) gets' },
           doing: {
             type: 'string',
             description:

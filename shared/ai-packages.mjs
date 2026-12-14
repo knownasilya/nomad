@@ -146,7 +146,7 @@ export function splitImports(code, { requireRuntime = false } = {}) {
 // The specifiers a module imports, or [] when it doesn't parse (the compiler says why later).
 export function importsOf(code) {
   try {
-    return splitImports(code).imports.map((i) => i.specifier);
+    return splitImports(stripLeadingComments(code)).imports.map((i) => i.specifier);
   } catch {
     return [];
   }
@@ -231,9 +231,10 @@ export function packageSecrets(p) {
   return [...all].sort();
 }
 
-// Leading comments are allowed above the runtime import in a package file.
+// Leading comments (and blank lines between them) are allowed above the imports, in a package file
+// and in an execute module.
 export function stripLeadingComments(code) {
-  return String(code ?? '').replace(/^\s*(?:\/\/[^\n]*(?:\n|$)|\/\*[\s\S]*?\*\/)+/, '').trim();
+  return String(code ?? '').replace(/^(?:\s*(?:\/\/[^\n]*|\/\*[\s\S]*?\*\/))+/, '').trim();
 }
 
 // Compiling (the sandbox side lives in search-execute.mjs)

@@ -15,7 +15,16 @@ search:
 
 The drive domain is Nomad's public search: drives their owners listed, found by topic or words. To find sites, blogs, or apps on the network, search with { "query": "...", "domain": "drive" }. A drive hit is not something to execute; give the user its hyper:// URL.
 
-execute runs the module from that hit. Pass { code, params, doing }. \`doing\` is a few plain words on what the step does for the user ("Checking tomorrow's weather in Lisbon", not "Calling fetchUrl"): the user sees it as the step, and on any permission prompt it raises. The module starts with import { nomad } from 'nomad:runtime' and default-exports async function main(params). Helper functions and constants can go above or below main, as in any module. Put varying arguments in params. Page tools are nomad.page.<name>(params). A page tool named search is nomad.page.search, not the search tool.
+execute runs the module from that hit. Pass { code, params, doing }. \`doing\` is a few plain words on what the step does for the user ("Checking tomorrow's weather in Lisbon", not "Calling fetchUrl"): the user sees it as the step, and on any permission prompt it raises. Every module has this shape, with \`export default\` on main:
+
+import { nomad } from 'nomad:runtime'
+
+export default async function main(params) {
+  const { notes } = await nomad.listNotes({})
+  return notes.length
+}
+
+Helper functions and constants can go above or below main, as in any module. Put varying arguments in params. Page tools are nomad.page.<name>(params). A page tool named search is nomad.page.search, not the search tool.
 
 Every nomad.* call in a module resolves to a value you can use directly. Objects and arrays arrive already parsed, in the shape the capability's description gives, so never JSON.parse them. readDriveFile, fetchUrl and readCurrentPage return the text itself as a string, and httpRequest's \`body\` is the response text. readDriveFile with \`base64: true\` returns a file's bytes as base64 (decode with atob), so a module can run a .wasm file with WebAssembly.instantiate. Writes and other actions return a short confirmation string. Whatever main returns becomes the execute result you read.
 
