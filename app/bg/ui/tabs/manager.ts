@@ -1983,7 +1983,24 @@ export async function createSpace(opts, { waitForDrive = false } = {}) {
 
 // The Spaces, each with `shared` (shared with other people, ADR-0029: it is left, not deleted) and
 // `role`, for the Spaces menu's Edit form.
-async function listSpacesWithShare() {
+// Rename or recolor a Space ({ name?, color? }): the Spaces menu and My Library's Space page.
+export async function updateSpace(id, opts: { name?: string; color?: string } = {}) {
+  const edit: { name?: string; color?: string } = {};
+  if (opts.name !== undefined) edit.name = opts.name;
+  if (opts.color !== undefined) edit.color = opts.color;
+  const err = spaceEditError(edit);
+  if (err) throw new Error(err);
+  const prev = await spacesDb.get(Number(id));
+  if (!prev) throw new Error('That Space isn’t on this device');
+  const { name, color } = editSpaceRecord({ name: prev.name, color: prev.color }, edit);
+  const space = await spacesDb.update(Number(id), { name, color });
+  // Keep the Vault's copy (name, icon, color) in step for the user's other Devices.
+  vault.publishSpace(space).catch(() => {});
+  emitReplaceStateAllWindows();
+  return space;
+}
+
+export async function listSpacesWithShare() {
   const list = await spacesDb.list();
   const recs = await vault.listSpaces().catch(() => []);
   const byKey = new Map(recs.filter((r) => r && !r.movedTo).map((r) => [r.rootDriveKey, r]));
@@ -2741,19 +2758,7 @@ rpc.exportAPI('background-process-spaces', spacesRPCManifest, {
 
   // Rename or recolor a Space ({ name?, color? }). The other fields are setup's, not the user's.
   async update(id, opts: { name?: string; color?: string } = {}) {
-    const edit: { name?: string; color?: string } = {};
-    if (opts.name !== undefined) edit.name = opts.name;
-    if (opts.color !== undefined) edit.color = opts.color;
-    const err = spaceEditError(edit);
-    if (err) throw new Error(err);
-    const prev = await spacesDb.get(Number(id));
-    if (!prev) throw new Error('That Space isn’t on this device');
-    const { name, color } = editSpaceRecord({ name: prev.name, color: prev.color }, edit);
-    const space = await spacesDb.update(Number(id), { name, color });
-    // Keep the Vault's copy (name, icon, color) in step for the user's other Devices.
-    vault.publishSpace(space).catch(() => {});
-    emitReplaceStateAllWindows();
-    return space;
+    return updateSpace(id, opts);
   },
 
   // Delete a Space from all the user's Devices. A shared one is left instead (leave below).

@@ -11,6 +11,8 @@ export default {
   getSetting: 'promise',
   setSetting: 'promise',
   getSpaces: 'promise',
+  getCurrentSpace: 'promise',
+  updateCurrentSpace: 'promise',
   updateAdblocker: 'promise',
   updateSetupState: 'promise',
   migrate08to09: 'promise',

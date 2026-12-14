@@ -2161,12 +2161,10 @@ export default function Browser () {
             { label: 'Reader', icon: 'rss', onPress: () => openScreen({ name: 'reader' }) },
             { label: 'Notes', icon: 'sticky-note', onPress: () => openScreen({ name: 'notes' }) },
             { label: 'Calendar', icon: 'calendar-alt', onPress: () => openScreen({ name: 'calendar' }) },
-            { label: 'Contacts', icon: 'address-book', onPress: () => openScreen({ name: 'contacts' }) },
             { label: 'Assets', icon: 'folder-open', onPress: () => openScreen({ name: 'assets' }) },
             { label: 'Messages', icon: 'comments', onPress: () => openScreen({ name: 'messages' }) },
-            { label: 'Chat', icon: 'hashtag', onPress: () => openScreen({ name: 'chat' }) },
-            { label: 'AI Jobs', icon: 'clock', onPress: () => openScreen({ name: 'jobs' }) },
-            { label: 'Personas', icon: 'id-badge', onPress: () => openScreen({ name: 'personas' }) }
+            { label: 'Chat', icon: 'hashtag', onPress: () => openScreen({ name: 'chat' }) }
+            // Personas, Contacts, AI Jobs and Devices are on My Library's More page (#295).
           ],
           [
             // Only for a drive this phone owns, and hosting only for one it doesn't.
@@ -2282,6 +2280,7 @@ export default function Browser () {
         onOpen={openFromLibrary}
         onCreateDrive={createDrive}
         onEditDrive={(d) => openExplorer(d)}
+        onOpenScreen={(name) => openScreen({ name })}
         onRemoveDrive={persist.removeDrive}
         onRemoveBookmark={(url) => persist.toggleBookmark(url, '')}
         onClearHistory={persist.clearHistory}

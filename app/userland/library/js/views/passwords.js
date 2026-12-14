@@ -97,7 +97,7 @@ export class PasswordsView extends LitElement {
       ${this.never.length && !this.site
         ? html`
             <div class="group">
-              <div class="group-head"><span class="site">Never saved for</span></div>
+              <div class="group-head"><span class="label">Never saved for</span></div>
               ${this.never.map(
                 (origin) => html`
                   <div class="card">

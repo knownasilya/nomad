@@ -7,7 +7,8 @@ import { findParent } from 'nomad://app-stdlib/js/dom.js';
 import { EditBookmarkPopup } from 'nomad://app-stdlib/js/com/popups/edit-bookmark.js';
 import { AddContactPopup } from './com/add-contact-popup.js';
 import mainCSS from '../css/main.css.js';
-import { PAGES, DEFAULT_PAGE, pageTitle, ITEM_TITLE_EVENT } from './lib/page-title.js';
+import { SECTIONS, DEFAULT_PAGE, pageTitle, ITEM_TITLE_EVENT } from './lib/page-title.js';
+import './views/space.js';
 import './views/drives.js';
 import './views/listings.js';
 import './views/names.js';
@@ -115,7 +116,7 @@ export class LibraryApp extends LitElement {
           <img src="asset:favicon:nomad://library/" />
           My Library
         </div>
-        <div class="search-ctrl">
+        <div class="search-ctrl" style=${this.view === 'space' ? 'visibility:hidden' : ''}>
           <span class="fas fa-search"></span>
           <input
             placeholder="Search ${this.view.replace('-', ' ')}"
@@ -132,16 +133,22 @@ export class LibraryApp extends LitElement {
       <div class="layout">
         <nav>
           <div class="page-nav">
-            ${PAGES.map(
-              ([id, label, icon]) => pageNav(
-                id,
-                html`<span class="${icon}"></span>
-                  <span class="label">${label}</span>`
-              )
+            ${SECTIONS.map(
+              ([heading, pages]) => html`
+                <div class="nav-heading">${heading}</div>
+                ${pages.map(([id, label, icon]) =>
+                  pageNav(
+                    id,
+                    html`<span class="${icon}"></span>
+                      <span class="label">${label}</span>`
+                  )
+                )}
+              `
             )}
           </div>
         </nav>
         <main>
+          ${this.view === 'space' ? html`<space-view class="full-size"></space-view>` : ''}
           ${this.view === 'drives'
             ? html`
                 <drives-view

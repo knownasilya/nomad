@@ -34,6 +34,7 @@ import {
   shouldShowMenuItem as shouldShowContextMenuItem,
 } from './ui/context-menu';
 import * as tabManager from './ui/tabs/manager';
+import * as personas from './ui/personas';
 import * as terminal from './ui/terminal';
 import { updateSetupState } from './ui/setup-flow';
 import * as modals from './ui/subwindows/modals';
@@ -287,6 +288,37 @@ export const WEBAPI = {
   async getSpaces() {
     const spaces = await spacesDb.list();
     return spaces.map((s) => ({ id: s.id, name: s.name, icon: s.icon, color: s.color }));
+  },
+  // The Space the calling tab is in, for My Library's Space page (#295): its name and color,
+  // whether it is shared and the user's role there, and its Persona.
+  async getCurrentSpace() {
+    const id = senderSpaceId(this.sender) || 1;
+    const space = (await tabManager.listSpacesWithShare()).find((s) => s.id === id);
+    if (!space) return null;
+    const st = personas.state();
+    const sp = st.spaces.find((x) => x.id === id);
+    return {
+      id: space.id,
+      name: space.name,
+      color: space.color,
+      personal: space.id === 1,
+      shared: !!space.shared,
+      role: space.role || null,
+      personaId: sp?.personaId || null,
+      resolvedPersonaId: sp?.resolvedId || null,
+      defaultPersonaId: st.defaultId || null,
+      personas: st.personas.map((p) => ({ id: p.id, label: p.label, title: p.title, state: p.state })),
+    };
+  },
+  // Rename or recolor that Space, or set its Persona (null: the default). Only My Library.
+  async updateCurrentSpace(opts: { name?: string; color?: string; personaId?: string | null } = {}) {
+    if (!/^nomad:\/\/library\//.test(this.sender.getURL())) throw new Error('Only My Library can change the Space');
+    const id = senderSpaceId(this.sender) || 1;
+    if (opts.name !== undefined || opts.color !== undefined) {
+      await tabManager.updateSpace(id, { name: opts.name, color: opts.color });
+    }
+    if (opts.personaId !== undefined) await personas.setSpacePersona(id, opts.personaId || null);
+    return true;
   },
   updateAdblocker,
   updateSetupState,

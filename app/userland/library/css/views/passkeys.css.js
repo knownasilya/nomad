@@ -3,6 +3,12 @@ import { css } from 'nomad://app-stdlib/vendor/lit-element/lit-element.js';
 // Passkeys reuse the Mods view's groups, cards and buttons (mods.css.js, applied first) and the
 // Secrets view's notice (secrets.css.js); this adds the site's icon and the account's key.
 const cssStr = css`
+  .group-head .label {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text-color--light);
+  }
+
   .group-head img {
     width: 16px;
     height: 16px;

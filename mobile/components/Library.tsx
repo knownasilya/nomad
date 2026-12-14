@@ -20,13 +20,42 @@ import { folderView, folderTrail, parentFolder } from '../lib/bookmarkFolders'
 import ToastHost from './ToastHost'
 import { toast } from '../lib/toast'
 
-export type Page = 'drives' | 'bookmarks' | 'history' | 'downloads'
+export type Page = 'drives' | 'bookmarks' | 'history' | 'downloads' | 'more'
 
+// Downloads is a row on More (#295): five tabs don't fit a phone's width.
 const PAGES: { key: Page; label: string }[] = [
   { key: 'drives', label: 'Drives' },
   { key: 'bookmarks', label: 'Bookmarks' },
   { key: 'history', label: 'History' },
-  { key: 'downloads', label: 'Downloads' }
+  { key: 'more', label: 'More' }
+]
+
+// The screens More lists, grouped like desktop's My Library sidebar (#295). They left the browser
+// menu, which keeps only the apps.
+export type LibraryScreen = 'personas' | 'contacts' | 'jobs' | 'devices' | 'settings'
+const MORE: { title: string; rows: { key: LibraryScreen | 'downloads'; label: string; subtitle: string; icon: IconName }[] }[] = [
+  {
+    title: 'People',
+    rows: [
+      { key: 'personas', label: 'Personas', subtitle: 'Who you are on sites, and your Messages', icon: 'id-badge' },
+      { key: 'contacts', label: 'Contacts', subtitle: 'This Space’s address book', icon: 'address-book' }
+    ]
+  },
+  {
+    title: 'Automation',
+    rows: [{ key: 'jobs', label: 'AI Jobs', subtitle: 'Prompts your AI runs by itself', icon: 'clock' }]
+  },
+  {
+    title: 'Activity',
+    rows: [{ key: 'downloads', label: 'Downloads', subtitle: 'Files you saved', icon: 'download' }]
+  },
+  {
+    title: 'This phone',
+    rows: [
+      { key: 'devices', label: 'Devices', subtitle: 'Your computers, phones and Peers', icon: 'laptop' },
+      { key: 'settings', label: 'Settings', subtitle: 'Browser, AI, updates and more', icon: 'cog' }
+    ]
+  }
 ]
 
 interface Props {
@@ -56,6 +85,8 @@ interface Props {
   // text files of the drives listed here (backend/lib/drive-search.mjs).
   onDriveHistory?: (drive: SavedDrive) => void
   searchDrives?: (query: string, drives: SavedDrive[]) => Promise<DriveSearch | null>
+  // Opens one of the screens on More (it opens on top of My Library).
+  onOpenScreen?: (name: LibraryScreen) => void
 }
 
 export interface FamilyState { on: boolean; canChange: boolean; reason: string | null; shared: boolean; words: string }
@@ -81,6 +112,7 @@ export default function Library (props: Props) {
   }, [visible, props.initialPage])
   const back = () => {
     if (page === 'bookmarks' && folder) setFolder(parentFolder(folder))
+    else if (page === 'downloads') setPage('more')
     else onClose()
   }
   const [target, setTarget] = useState<Target | null>(null)
@@ -194,7 +226,7 @@ export default function Library (props: Props) {
       <SafeAreaView style={s.root} edges={['top', 'bottom']}>
         <ScreenHeader title='My Library' onBack={back} />
 
-        <Tabs tabs={PAGES} value={page} onChange={setPage} />
+        <Tabs tabs={PAGES} value={page === 'downloads' ? 'more' : page} onChange={setPage} />
 
         {page === 'drives' && <DrivesPage {...props} s={s} t={t} onMore={(drive) => openActions({ kind: 'drive', drive })} />}
         {page === 'bookmarks' && (
@@ -219,6 +251,25 @@ export default function Library (props: Props) {
             onMore={(site) => openActions({ kind: 'history', site })}
             action={props.history.length ? { label: 'Clear', onPress: clearHistory } : undefined}
           />
+        )}
+        {page === 'more' && (
+          <ScrollView contentContainerStyle={s.page}>
+            {MORE.map((group) => (
+              <ListSection key={group.title} title={group.title}>
+                {group.rows.map((row, i) => (
+                  <ListRow
+                    key={row.key}
+                    title={row.label}
+                    subtitle={row.subtitle}
+                    icon={row.icon}
+                    chevron
+                    divider={i > 0}
+                    onPress={() => row.key === 'downloads' ? setPage('downloads') : props.onOpenScreen?.(row.key)}
+                  />
+                ))}
+              </ListSection>
+            ))}
+          </ScrollView>
         )}
         {page === 'downloads' && (
           <View style={s.emptyPage}>
