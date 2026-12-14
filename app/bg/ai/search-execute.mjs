@@ -687,7 +687,54 @@ export const CAPABILITIES = [
     },
     gates: { personal: true },
   },
-  // Assets (ADR-0044): the user's files in the current Space, on nomad://assets. The AI only adds.
+  // Assets (ADR-0044): the user's files in the current Space, on nomad://assets. The AI lists, reads
+  // and adds them (asset-tools.ts); it never changes or removes one. They aren't a drive.
+  {
+    name: 'listAssets',
+    description:
+      "List the files in the user's Assets (nomad://assets), the current Space's files: photos, PDFs, " +
+      'spreadsheets, JSON, Markdown, code and anything else the user added. Assets are not a drive: ' +
+      "readDriveFile and listDriveFiles can't see them. `query` keeps the ones with every word in their name, " +
+      'folder, caption or tags; `folder`, `tag` and `kind` narrow it. Returns { assets: [{ id, name, kind, ' +
+      'folder, tags, bytes, readable, url }], total, folders }, newest first. Then readAsset({ id }) reads ' +
+      'one. Asks permission to read Assets.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        query: { type: 'string', description: 'Optional. Words to find, e.g. "budget" or "budget.json"' },
+        folder: { type: 'string', description: 'Optional. Only this folder and the ones in it, e.g. "Taxes/2026"' },
+        tag: { type: 'string', description: 'Optional. Only the files with this tag' },
+        kind: {
+          type: 'string',
+          enum: ['image', 'video', 'audio', 'pdf', 'book', 'model', 'markdown', 'html', 'code', 'data', 'text', 'document', 'archive', 'other'],
+          description: 'Optional. Only this kind; `data` is JSON and CSV',
+        },
+        limit: { type: 'number', description: 'Optional. How many, up to 200 (default 50)' },
+      },
+      required: [],
+    },
+    gates: { personal: true },
+  },
+  {
+    name: 'readAsset',
+    description:
+      "Read one of the user's Assets by `id` (from listAssets) or `name` (its file name, e.g. \"budget.json\", " +
+      'or with its folder, "Taxes/budget.json"). A text file (JSON, CSV, Markdown, code, HTML, plain text) comes ' +
+      'back as `text`, in parts of 20,000 characters: call again with `offset` set to `nextOffset` to read on. ' +
+      'JSON comes as text: JSON.parse it in your code. Pictures, PDFs, videos and other binary files have no ' +
+      'text; `base64: true` gives any file\'s bytes (up to 8 MB) for code. Asks permission to read Assets.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        id: { type: 'string', description: 'The Asset\'s id, from listAssets' },
+        name: { type: 'string', description: 'Or its file name, e.g. "budget.json"' },
+        offset: { type: 'number', description: 'Optional. Where to start reading, the nextOffset a read gave' },
+        base64: { type: 'boolean', description: 'Optional. The file\'s bytes as base64 instead of its text' },
+      },
+      required: [],
+    },
+    gates: { personal: true },
+  },
   {
     name: 'saveAsset',
     description:
@@ -1240,6 +1287,8 @@ export const JOB_CAPS = new Set([
   'readReaderPost',
   'listCalendarEvents',
   'listContacts',
+  'listAssets',
+  'readAsset',
   'searchDrives',
   'driveHistory',
   'notify',

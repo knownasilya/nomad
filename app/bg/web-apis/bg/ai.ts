@@ -95,6 +95,7 @@ import { isSessionId } from '../../../../shared/ai-chats.mjs';
 import { streamAgent } from '../../ai/agent-cli.mjs';
 import { newToolCallId, trackToolCall } from '../../ai/tool-events.mjs';
 import { createTextToolCallFilter, resolveTextToolCall } from '../../ai/text-tool-calls';
+import { withAssetsHint } from '../../ai/asset-tools';
 import {
   createLoopGuard,
   createModuleGuard,
@@ -1582,7 +1583,7 @@ async function executeToolInner(name, args, sender, opts: any = {}) {
       personal: !!catalog?.personal,
       hasTab: !!currentTab,
       own: currentTab ? tab?.drive?.url || null : driveUrl || sender.getURL(),
-      resolve: (input) => names.resolveDrive(input, nameSpace),
+      resolve: withAssetsHint((input) => names.resolveDrive(input, nameSpace)),
     });
     return { ...picked, base: driveBaseUrl(picked.url) };
   };

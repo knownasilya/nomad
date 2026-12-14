@@ -599,7 +599,9 @@ that can write the Space Library moves them the first time it lists them (`legac
 then they are read where they are. In a shared Space only the adder or the owner removes one. The
 user's AI saves files there with `saveAsset` (personal turns, `assetsWrite`, once a turn; pure parts
 `app/bg/ai/save-asset.mjs`, run in `ai.ts`, written by `assets.ts` `saveForAi`; up to `MAX_AI_BYTES`, 100 MB), and links
-`nomad://assets/?id=` (`assetLink`).
+`nomad://assets/?id=` (`assetLink`). It reads them with `listAssets` and `readAsset` (`assetsRead`, Jobs too; by id or
+name, text in parts, `base64` for other files; pure parts `app/bg/ai/asset-tools.ts`, I/O `assets.ts`
+`listForAi`/`bytesForAi`). Assets aren't a drive, and the guide and the drive tools' errors say so.
 
 Pictures, videos, PDFs (first page) and e-books (cover) get a THUMB_SIDE JPEG thumbnail (ADR-0044
 amendment, 2026-11-14): when added, or later from whichever Device can write the Space and has the file

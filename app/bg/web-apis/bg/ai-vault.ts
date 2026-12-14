@@ -21,6 +21,8 @@ import { packageMayUse } from '../../ai/secrets.mjs';
 import { cleanFileName, cleanPackageName, packageView, specifierFor } from '../../../../shared/ai-packages.mjs';
 import * as calendar from './calendar';
 import * as householdContacts from './household-contacts';
+import * as assetsBg from './assets';
+import { assetForModel, findAsset, listForModel, MAX_READ_BYTES, tooBig } from '../../ai/asset-tools';
 import { driveTitle, readJobSource, resolveJobWrites } from './job-source';
 import * as vault from '../../hyper/vault';
 import { readOffset, textPart, partFields, isPartial } from '../../ai/text-part.mjs';
@@ -271,6 +273,22 @@ export async function runVaultTool(
       const space = await readerSpace().catch(() => null);
       const text = await householdContacts.contactsText(space, typeof args.query === 'string' ? args.query.trim() : '');
       return `${text}\n\nLink: ${CONTACTS_LINK}`;
+    }
+
+    // The current Space's Assets (ADR-0044 amendment): listed, then read by id or name.
+    case 'listAssets': {
+      const { assets, folders } = await assetsBg.listForAi(await readerSpace().catch(() => null));
+      return json(listForModel(assets, args, folders));
+    }
+
+    case 'readAsset': {
+      const space = await readerSpace().catch(() => null);
+      const { assets } = await assetsBg.listForAi(space);
+      const rec = findAsset(assets, args);
+      const got = await assetsBg.bytesForAi(space, rec.id, MAX_READ_BYTES);
+      if (!got) throw new Error(`${rec.name} hasn't reached this computer yet. Try again in a moment, or ask the user to open it in Assets.`);
+      if (!got.bytes) throw tooBig(rec, got.size);
+      return json(assetForModel(rec, got.bytes, args, readOffset(args)));
     }
 
     // The home page (ADR-0048). One per Space, so a Space with none (a window between Spaces) has

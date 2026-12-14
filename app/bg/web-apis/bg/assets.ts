@@ -509,3 +509,22 @@ export async function saveForAi(space, { name, mime, bytes, caption, sourceUrl, 
     url: assetLink(rec.id),
   };
 }
+
+// The AI's listAssets (asset-tools.ts listForModel): Space `space`'s Assets and folders.
+export async function listForAi(space) {
+  const place = await placeFor(space);
+  const list = await items(place);
+  return { assets: list.map(forPage(place)), folders: as.allFolders(list, await keptFolders(place)) };
+}
+
+// The AI's readAsset: an Asset's bytes, up to `max`. { size } alone when it is bigger, null while the
+// file hasn't replicated here yet.
+export async function bytesForAi(space, id, max: number): Promise<{ size: number; bytes?: Uint8Array } | null> {
+  const place = await placeFor(space);
+  const at = await fileNode(place, id, false);
+  if (!at) return null;
+  const size = autobases.recordByteLength(at.node);
+  if (size > max) return { size };
+  const bytes = await readBytes(place, id, false);
+  return bytes ? { size, bytes } : null;
+}

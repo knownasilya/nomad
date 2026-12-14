@@ -32,6 +32,7 @@ const AUTO_ALLOWS = new Set([
   'readerWrite',
   'calendarRead',
   'contactsRead',
+  'assetsRead',
   'assetsWrite',
   'dashboardRead',
   'dashboardWrite',

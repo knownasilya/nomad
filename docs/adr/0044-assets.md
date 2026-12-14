@@ -192,3 +192,28 @@ supported yet and say so; meshopt is.
 a light backdrop, square, made like a PDF's (desktop as the tile shows or the file opens, the phone
 from the viewer page with `thumb=1`).
 
+
+## Amendment: the AI reads Assets (2026-12-14)
+
+A Qwen model asked to work with a budget.json the user had in Assets looked for it in a drive named
+"budget": the guide only said "you can't read Assets", and the drive tools were the nearest thing.
+So the user's AI now reads them, still without changing or removing any:
+
+- `listAssets({ query, folder, tag, kind, limit })` lists the turn's Space's Assets (newest first, 50
+  by default, 200 at most) with each one's `id`, `name`, `folder`, `kind`, `tags`, `caption`, `bytes`,
+  `readable` and `url`, plus the Space's folders.
+- `readAsset({ id } | { name }, offset?, base64?)` reads one. `name` is the file name in any case,
+  or `Folder/name` when two folders have one; an ambiguous name lists the ids, a missing one lists
+  close names. A text file (the text kinds, HTML and SVG) comes as `text` in 20,000-character parts
+  (`text-part.mjs`, like `readNote`); anything else says it has no text and offers `base64: true`,
+  which gives the bytes to code. Files up to 8 MB (`MAX_READ_BYTES`); one whose bytes haven't
+  reached this computer says so.
+- Both ask `assetsRead` once a turn (personal turns and Jobs; auto mode allows it, since the files
+  stay on the user's Devices). Both are private reads (`PRIVATE_READS`), so a request afterwards to
+  a site the user didn't name asks first, and a Job's is limited as after any private read.
+- The guide says Assets aren't a drive, with `JSON.parse` of `readAsset`'s `text` as the example, and a
+  drive tool's "No drive is named …" error says where to look for an Asset (`withAssetsHint`).
+
+Pure parts are `app/bg/ai/asset-tools.ts` (tests `tests/unit/asset-tools.test.js`); the records and
+bytes come from `assets.ts` `listForAi`/`bytesForAi`. The phone's AI panel reads them through its
+computer. Pages still can't read Assets.
