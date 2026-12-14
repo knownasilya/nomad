@@ -16,6 +16,7 @@ import * as filesystem from '../filesystem/index';
 import * as spacesDb from '../dbs/spaces';
 import * as logLib from '../logger';
 import * as sp from '../../../shared/pins.mjs';
+import { cleanFolder } from '../../../shared/bookmark-folders.mjs';
 
 const logger = logLib.get().child({ category: 'browser', subcategory: 'space-pins' });
 
@@ -245,4 +246,35 @@ export function pinAll(spaceId: number, pages: { url: string; title?: string }[]
   const hrefs = Object.keys(titles);
   if (!hrefs.length) return Promise.resolve();
   return write(spaceId, (pins) => hrefs.reduce((list, h) => sp.withPin(list, h), pins), titles);
+}
+
+// Bookmark pages in a Space's drive (the Arc import's folders, arc-import.js), in the record the
+// phone and the new tab page read, with the `folder` they came from. A page the Space already has
+// a bookmark for is left as it is. `pages`: [{ href, title, folder? }]. -> how many were added.
+export async function addBookmarks(
+  spaceId: number,
+  pages: { href: string; title?: string; folder?: string }[]
+): Promise<number> {
+  const d = await driveOf(spaceId);
+  if (!d) throw new Error('No such Space');
+  if (!d.writable) throw new Error('You can view this Space, but not change it');
+  const have = new Set((await readBookmarks(d.sess)).map((b) => sp.normalizePinUrl(b.href)));
+  let added = 0;
+  for (const p of pages || []) {
+    const href = sp.normalizePinUrl(p?.href);
+    if (!sp.isPinnable(href) || have.has(href)) continue;
+    have.add(href);
+    const slug = bookmarkSlug(href);
+    const rec: BookmarkRecord = {
+      type: 'nomad/bookmark',
+      href,
+      title: String(p.title || '').trim() || sp.fallbackTitle(href),
+      createdAt: new Date().toISOString(),
+    };
+    const folder = cleanFolder(p.folder);
+    if (folder) rec.folder = folder;
+    await autobases.putInline(d.sess, `${sp.BOOKMARKS_PREFIX}${slug}.json`, JSON.stringify(rec));
+    added++;
+  }
+  return added;
 }

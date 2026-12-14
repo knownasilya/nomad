@@ -7,8 +7,6 @@ import {
   matchSpace,
   summarize,
   planSpace,
-  groupName,
-  tabsToOpen,
 } from '../../shared/arc-import.mjs';
 
 // A StorableSidebar.json shaped like a recent Arc's (1.7x): alternating id/object lists, a newer
@@ -205,66 +203,49 @@ describe('matchSpace and summarize', () => {
 
 describe('planSpace', () => {
   const { spaces } = parseArcSidebar(sample());
-  it('opens the pinned tabs as tabs, each folder a tab group, with no pins or bookmarks', () => {
+  it('bookmarks the pinned tabs in their folders and pins nothing', () => {
     const plan = planSpace(spaces[0], [{ id: 4, name: 'Work' }]);
     expect(plan.spaceId).toBe(4);
-    expect(plan).not.toHaveProperty('pins');
-    expect(plan).not.toHaveProperty('bookmarks');
-    expect(plan.tabs.map((t) => [t.title, t.group])).toEqual([
+    expect(plan.pins).toEqual([]);
+    expect(plan.bookmarks.map((b) => [b.title, b.folder])).toEqual([
       ['Nomad repo', ''],
       ['Pulls', ''],
       ['Doc A', 'Docs'],
-      ['Spec', 'Docs / Specs'],
+      ['Spec', 'Docs/Specs'],
       ['Left', ''],
       ['Right', ''],
     ]);
   });
-  it('keeps a group’s tabs together, where its first tab is', () => {
-    const space = {
-      arcId: 'x',
-      title: 'X',
-      pinned: [
-        { kind: 'folder', title: 'Read', children: [{ kind: 'tab', url: 'https://a.com/', title: 'A' }] },
-        { kind: 'tab', url: 'https://top.com/', title: 'Top' },
-        { kind: 'folder', title: 'Read', children: [{ kind: 'tab', url: 'https://b.com/', title: 'B' }] },
-      ],
-    };
-    expect(planSpace(space).tabs.map((t) => t.title)).toEqual(['A', 'B', 'Top']);
+  it('pins the top-level tabs too when asked', () => {
+    const plan = planSpace(spaces[0], [], { pinTabs: true });
+    expect(plan.pins.map((p) => p.title)).toEqual(['Nomad repo', 'Pulls', 'Left', 'Right']);
+    expect(plan.bookmarks).toEqual([
+      { href: 'https://docs.example.com/a', title: 'Doc A', folder: 'Docs' },
+      { href: 'https://specs.example.com/', title: 'Spec', folder: 'Docs/Specs' },
+    ]);
   });
-  it('doesn’t open a page twice', () => {
-    const space = {
-      arcId: 'x',
-      title: 'X',
-      pinned: [
-        { kind: 'tab', url: 'https://A.com', title: 'A' },
-        { kind: 'folder', title: 'F', children: [{ kind: 'tab', url: 'https://a.com/', title: 'A again' }] },
-      ],
-    };
-    expect(planSpace(space).tabs).toEqual([{ url: 'https://A.com', title: 'A', group: '' }]);
-  });
-  it('makes a new Space when none has the name', () => {
-    const plan = planSpace(spaces[2], []);
+  it('bookmarks the top level when pinTabs is off', () => {
+    const plan = planSpace(spaces[0], [], { pinTabs: false });
     expect(plan.spaceId).toBe(null);
-    expect(plan.tabs).toEqual([]);
+    expect(plan.pins).toEqual([]);
+    expect(plan.bookmarks.map((b) => b.title)).toEqual(['Nomad repo', 'Pulls', 'Doc A', 'Spec', 'Left', 'Right']);
+  });
+  it('doesn’t pin or bookmark a page twice', () => {
+    const plan = planSpace(spaces[1], [], { pinTabs: true });
+    expect(plan.pins.map((p) => p.url)).toEqual([
+      'https://www.youtube.com/',
+      'https://mail.google.com/mail/u/0/',
+    ]);
+    expect(plan.bookmarks).toEqual([]);
+  });
+  it('bookmarks what the pin cap leaves out', () => {
+    const many = {
+      ...spaces[2],
+      pinned: Array.from({ length: 105 }, (_, i) => ({ kind: 'tab', url: `https://a${i}.com/`, title: `A${i}` })),
+    };
+    const plan = planSpace(many, [], { pinTabs: true });
+    expect(plan.pins).toHaveLength(100);
+    expect(plan.bookmarks).toHaveLength(5);
     expect(plan.color).toBe('#6c6cff');
-  });
-});
-
-describe('groupName', () => {
-  it('names a folder in a folder with both', () => {
-    expect(groupName('Work/Docs')).toBe('Work / Docs');
-    expect(groupName('Work')).toBe('Work');
-    expect(groupName('')).toBe('');
-  });
-});
-
-describe('tabsToOpen', () => {
-  it('leaves out the pages the Space has open', () => {
-    const tabs = [
-      { url: 'https://a.com', title: 'A', group: '' },
-      { url: 'https://b.com/', title: 'B', group: 'F' },
-    ];
-    expect(tabsToOpen(tabs, ['https://A.com/', 'nomad://desktop/'])).toEqual([tabs[1]]);
-    expect(tabsToOpen(tabs, [])).toEqual(tabs);
   });
 });

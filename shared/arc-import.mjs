@@ -18,24 +18,24 @@
 //   data.splitView     {…}                          tabs side by side: we keep the tabs
 //   data.itemContainer {…}                          a container itself (its childrenIds give order)
 //   anything else      (easels, notes, …)           skipped
-// The top apps containers hold the Favorites, one row per Arc profile shared by all its Spaces.
+// The top apps containers hold the Favorites, one icon row per Arc profile, shared by all its
+// Spaces. No Space names them, so they're never read.
 //
 // How it maps (My Library → Import, app/bg/web-apis/bg/browser-import.ts):
 //   Arc Space                → a Nomad Space with the same name (an existing one is reused), its
 //                              color the nearest of SPACE_COLORS
-//   pinned tabs              → tabs in that Space's sidebar, in Arc's order, each Arc folder a tab
-//                              group ("Work / Docs" for a folder in a folder). They load when first
-//                              shown, like a restored session (tabs/manager.ts `openInSpace`).
 //   Favorites                → left out: the icon row is Arc's, not a Space's (Ilya, 2026-12-14)
+//   pinned tabs              → that Space's bookmarks, in their Arc folders (`folder` "Work/Docs",
+//                              shared/bookmark-folders.mjs); or, by choice, the top-level ones pinned
 //   Today (unpinned) tabs    → left out: Arc archives them itself
 //
-// Pure: no imports but the shared palette and pins' URL form. Tests: tests/unit/arc-import.test.js.
+// Pure: no imports but the shared palette. Tests: tests/unit/arc-import.test.js.
 
 import { SPACE_COLORS, cleanSpaceName } from './space-records.mjs';
-import { normalizePinUrl } from './pins.mjs';
 
 export const ARC_FILE = 'StorableSidebar.json';
 export const MAX_FILE_BYTES = 50 * 1024 * 1024;
+const MAX_PINS = 100; // pins.mjs keeps at most this many
 const MAX_TITLE = 300;
 const MAX_DEPTH = 20;
 
@@ -163,8 +163,7 @@ export function nearestSpaceColor(rgb) {
 //   { spaces: [{ arcId, title, color, pinned: Node[], today }], skipped }
 // where Node is { kind: 'tab', url, title } | { kind: 'folder', title, children: Node[] }, `today`
 // counts the Space's unpinned tabs, and `skipped` counts the pinned items that couldn't come
-// across (easels, notes, arc:// pages). The Favorites aren't read: they sit in the top apps
-// containers, which no Space names. Throws when the file isn't Arc's sidebar.
+// across (easels, notes, arc:// pages). Throws when the file isn't Arc's sidebar.
 export function parseArcSidebar(input) {
   let data = input;
   if (typeof input === 'string') {
@@ -308,51 +307,39 @@ export function summarize(parsed, existing = []) {
   });
 }
 
-// The tab group a folder path becomes: "Work/Docs" → "Work / Docs" ('' for none).
-export function groupName(folder) {
-  return String(folder || '')
-    .split('/')
-    .filter(Boolean)
-    .join(' / ');
-}
-
-// What importing one Arc Space does:
+// What importing one Arc Space writes:
 //   { arcId, name, color, spaceId (an existing Space, or null to make one),
-//     tabs: [{ url, title, group }] }
-// `tabs` are the Space's pinned tabs in Arc's order, each with its tab group's name ('' for a tab
-// at the top level). A group's tabs sit together, where its first tab is, since the sidebar draws
-// a group from its run of tabs. A page Arc pins twice comes once.
-export function planSpace(space, existing = []) {
+//     pins: [{ url, title }], bookmarks: [{ href, title, folder }] }
+// `opts.pinTabs` (default false) pins the top-level pinned tabs. Every other pinned tab is
+// bookmarked, in its Arc folder (an Arc Space often has 40 to 70 pinned tabs: too many tiles). Pins
+// past the cap become bookmarks too. Arc's Favorites never come across.
+export function planSpace(space, existing = [], opts = {}) {
+  const { pinTabs = false } = opts;
   const into = matchSpace(space.title, existing);
-  const slots = []; // a tab, or a group's name
-  const groups = new Map(); // name -> tabs
-  const seen = new Set();
-  for (const t of flattenTabs(space.pinned)) {
-    const key = normalizePinUrl(t.url) || t.url;
-    if (seen.has(key)) continue;
-    seen.add(key);
-    const group = groupName(t.folder);
-    const tab = { url: t.url, title: t.title, group };
-    if (!group) slots.push(tab);
-    else if (groups.has(group)) groups.get(group).push(tab);
-    else {
-      groups.set(group, [tab]);
-      slots.push(group);
-    }
+  const tabs = flattenTabs(space.pinned);
+  const pins = [];
+  const bookmarks = [];
+  const pinned = new Set();
+  const pin = (t) => {
+    if (pinned.has(t.url)) return true;
+    if (pins.length >= MAX_PINS) return false;
+    pinned.add(t.url);
+    pins.push({ url: t.url, title: t.title });
+    return true;
+  };
+  const marked = new Set();
+  for (const t of tabs) {
+    if (!t.folder && pinTabs && pin(t)) continue;
+    if (pinned.has(t.url) || marked.has(t.url)) continue;
+    marked.add(t.url);
+    bookmarks.push({ href: t.url, title: t.title, folder: t.folder });
   }
-  const tabs = slots.flatMap((s) => (typeof s === 'string' ? groups.get(s) : [s]));
   return {
     arcId: space.arcId,
     name: space.title,
     color: space.color || SPACE_COLORS[0],
     spaceId: into ? into.id : null,
-    tabs,
+    pins,
+    bookmarks,
   };
-}
-
-// The planned tabs a Space doesn't have open yet (`openUrls`: its tabs' addresses), so importing
-// again adds only what's new.
-export function tabsToOpen(tabs, openUrls = []) {
-  const open = new Set((openUrls || []).map((u) => normalizePinUrl(u) || u));
-  return (tabs || []).filter((t) => !open.has(normalizePinUrl(t.url) || t.url));
 }

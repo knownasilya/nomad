@@ -9,8 +9,8 @@ import importCSS from '../../css/views/import.css.js';
 
 // My Library → Import: bring Arc's Spaces in (nomad.browserImport, bg/web-apis/bg/browser-import.ts;
 // the mapping is shared/arc-import.mjs). Each Arc Space goes into a Nomad Space with its name, made
-// if there's none, and its pinned tabs open there as tabs, its folders as tab groups. Arc's
-// Favorites stay in Arc.
+// if there's none, and its pinned tabs are bookmarked there in their folders
+// (shared/bookmark-folders.mjs). Arc's Favorites stay in Arc.
 
 const plural = (n, one, many = one + 's') => `${n} ${n === 1 ? one : many}`;
 
@@ -20,6 +20,7 @@ export class ImportView extends LitElement {
       file: { type: String },
       preview: { type: Object },
       selected: { type: Object },
+      pinTabs: { type: Boolean },
       state: { type: String }, // 'looking' | 'missing' | 'ready' | 'importing' | 'done'
       error: { type: String },
       results: { type: Array },
@@ -35,6 +36,7 @@ export class ImportView extends LitElement {
     this.file = null;
     this.preview = null;
     this.selected = new Set();
+    this.pinTabs = false;
     this.state = 'looking';
     this.error = '';
     this.results = [];
@@ -72,9 +74,9 @@ export class ImportView extends LitElement {
       <link rel="stylesheet" href="nomad://app-stdlib/css/fontawesome.css" />
       <div class="intro">
         Bring your Arc browser’s Spaces into Nomad. Each Arc Space becomes a Nomad Space with the same
-        name, or goes into the one you already have. Its pinned tabs open as tabs in that Space, in
-        the same order, and each folder becomes a tab group. They load when you first open them.
-        Arc’s Favorites and Today’s tabs stay in Arc. Importing again adds only tabs that aren’t open.
+        name, or goes into the one you already have. Its pinned tabs become bookmarks in that Space, in
+        the same folders. Arc’s Favorites and Today’s tabs stay in Arc. Importing again adds only
+        what’s new.
       </div>
       ${this.state === 'looking' ? html`<div class="empty">Looking for Arc…</div>` : ''}
       ${this.state === 'missing' ? this.renderMissing() : ''}
@@ -127,6 +129,13 @@ export class ImportView extends LitElement {
         : html`
             <div class="group-head"><span class="site">Spaces</span></div>
             ${repeat(spaces, (s) => s.arcId, (s) => this.renderSpace(s, busy))}
+            <div class="options">
+              <label class="check">
+                <input type="checkbox" .checked=${this.pinTabs} ?disabled=${busy}
+                  @change=${(e) => (this.pinTabs = e.target.checked)} />
+                Also pin the pinned tabs that aren’t in a folder, as tiles at the top of the sidebar
+              </label>
+            </div>
             <div class="buttons">
               <button class="primary" ?disabled=${busy || !count} @click=${this.onImport}>
                 ${busy ? 'Importing…' : count === 1 ? 'Import 1 Space' : `Import ${count} Spaces`}
@@ -148,7 +157,7 @@ export class ImportView extends LitElement {
     const parts = [];
     if (s.pinned) parts.push(plural(s.pinned, 'pinned tab'));
     if (s.inFolders) parts.push(`${plural(s.inFolders, 'tab')} in ${plural(s.folders, 'folder')}`);
-    if (!parts.length) parts.push('No pinned tabs');
+    if (!parts.length) parts.push('Nothing pinned');
     return html`
       <label class="card space ${on ? '' : 'off'}">
         <div class="row-head">
@@ -225,6 +234,7 @@ export class ImportView extends LitElement {
     try {
       const { results } = await nomad.browserImport.importArc(this.file, {
         spaces: [...this.selected],
+        pinTabs: this.pinTabs,
       });
       this.results = results;
       const failed = results.filter((r) => r.error).length;
@@ -252,9 +262,9 @@ export class ImportView extends LitElement {
 
 function resultSummary(r) {
   const parts = [r.created ? 'New Space' : 'Existing Space'];
-  if (r.tabs) parts.push(plural(r.tabs, 'tab') + ' added');
-  if (r.groups) parts.push(plural(r.groups, 'tab group'));
-  if (!r.tabs && !r.error) parts.push('nothing new');
+  if (r.pins) parts.push(plural(r.pins, 'page') + ' pinned');
+  if (r.bookmarks) parts.push(plural(r.bookmarks, 'bookmark') + ' added');
+  if (!r.pins && !r.bookmarks && !r.error) parts.push('nothing new');
   return parts.join(' · ');
 }
 

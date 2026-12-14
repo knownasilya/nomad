@@ -1,14 +1,14 @@
 // Internal web API: nomad.browserImport — My Library → Import. Reads Arc's sidebar file on this
-// computer and brings its Spaces in, their pinned tabs as tabs (the mapping is
-// shared/arc-import.mjs). The page names a file only by a path this API gave it (the one it found,
-// or one the user picked), so no nomad:// page can make it read anything else; only
-// nomad://library can import.
+// computer and brings its Spaces in (the mapping is shared/arc-import.mjs). The page names a file
+// only by a path this API gave it (the one it found, or one the user picked), so no nomad:// page
+// can make it read anything else; only nomad://library can import.
 
 import fs from 'fs';
 import path from 'path';
 import { app, dialog } from 'electron';
 import { findWebContentsParentWindow } from '../../lib/electron';
 import * as tabManager from '../../ui/tabs/manager';
+import * as spacePins from '../../ui/space-pins';
 import * as spacesDb from '../../dbs/spaces';
 import * as arc from '../../../../shared/arc-import.mjs';
 
@@ -80,20 +80,17 @@ export default {
     return { path: file, spaces: arc.summarize(parsed, await existingSpaces()), skipped: parsed.skipped };
   },
 
-  // Opens each chosen Arc Space's pinned tabs in the Nomad Space it goes into, in the window
-  // My Library is in (they load when first shown). Favorites stay in Arc.
   async importArc(file, opts: any = {}) {
     assertLibrary(this);
     const parsed = await readArc(String(file || ''));
     const want = new Set(Array.isArray(opts?.spaces) ? opts.spaces.map(String) : []);
-    const win = this?.sender ? findWebContentsParentWindow(this.sender) : null;
-    if (!win) throw new Error('Open My Library in a window to import');
+    const planOpts = { pinTabs: opts?.pinTabs === true };
     const existing = await existingSpaces();
     const results = [];
     for (const space of parsed.spaces) {
       if (!want.has(space.arcId)) continue;
-      const plan = arc.planSpace(space, existing);
-      const out: any = { arcId: plan.arcId, name: plan.name, spaceId: plan.spaceId, created: false, tabs: 0, groups: 0 };
+      const plan = arc.planSpace(space, existing, planOpts);
+      const out: any = { arcId: plan.arcId, name: plan.name, spaceId: plan.spaceId, created: false, pins: 0, bookmarks: 0 };
       try {
         if (!out.spaceId) {
           const made = await tabManager.createSpace({ name: plan.name, color: plan.color }, { waitForDrive: true });
@@ -102,8 +99,11 @@ export default {
           // A second Arc Space with the same name goes into this one.
           existing.push({ id: made.id, name: made.name });
         }
-        const pages = arc.tabsToOpen(plan.tabs, tabManager.openUrlsInSpace(win, out.spaceId));
-        Object.assign(out, tabManager.openInSpace(win, out.spaceId, pages));
+        if (plan.pins.length) {
+          await spacePins.pinAll(out.spaceId, plan.pins);
+          out.pins = plan.pins.length;
+        }
+        if (plan.bookmarks.length) out.bookmarks = await spacePins.addBookmarks(out.spaceId, plan.bookmarks);
       } catch (err) {
         out.error = err?.message || String(err);
       }

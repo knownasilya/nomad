@@ -1,7 +1,7 @@
 import { css } from 'nomad://app-stdlib/vendor/lit-element/lit-element.js';
 
 // Import reuses the Mods view's cards, switch, buttons and hints (mods.css.js, applied first); this
-// adds the source card's badge, and each Space's color dot and destination.
+// adds the source card's badge, each Space's color dot and destination, and the options.
 const cssStr = css`
   :host {
     --import-dot: var(--border-color--light);
@@ -97,8 +97,28 @@ const cssStr = css`
     font-weight: 600;
   }
 
+  .options {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin: 14px 6px;
+    font-size: 13px;
+    color: var(--text-color--default);
+  }
+
+  .check {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    cursor: pointer;
+  }
+
+  .check input {
+    margin: 0;
+  }
+
   .buttons {
-    margin: 14px 6px 16px;
+    margin: 0 6px 16px;
   }
 
   button:disabled {
