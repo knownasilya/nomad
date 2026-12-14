@@ -7,6 +7,8 @@ import {
   matchSpace,
   summarize,
   planSpace,
+  groupName,
+  tabsToOpen,
 } from '../../shared/arc-import.mjs';
 
 // A StorableSidebar.json shaped like a recent Arc's (1.7x): alternating id/object lists, a newer
@@ -99,7 +101,7 @@ function sample() {
 }
 
 describe('parseArcSidebar', () => {
-  it('reads Spaces, folders, split views and Favorites per profile', () => {
+  it('reads Spaces, folders and split views, and leaves the Favorites out', () => {
     const { spaces, skipped } = parseArcSidebar(JSON.stringify(sample()));
     expect(spaces.map((s) => s.title)).toEqual(['Work', 'Home', 'Space 1']);
     const work = spaces[0];
@@ -118,8 +120,7 @@ describe('parseArcSidebar', () => {
       { kind: 'tab', url: 'https://right.example.com/', title: 'Right' },
     ]);
     expect(work.today).toBe(2);
-    expect(work.favorites.map((f) => f.title)).toEqual(['Gmail', 'Calendar']);
-    expect(spaces[1].favorites.map((f) => f.title)).toEqual(['Outlook']);
+    expect(work).not.toHaveProperty('favorites');
     expect(spaces[1].pinned.map((t) => t.title)).toEqual(['YouTube', 'Gmail']);
     expect(spaces[2].pinned).toEqual([]);
     expect(skipped).toBe(2); // the easel and arc://settings
@@ -132,12 +133,11 @@ describe('parseArcSidebar', () => {
     expect(spaces[2].color).toBe(null);
   });
 
-  it('finds Favorites by their container when there is no topAppsContainerIDs', () => {
-    const data = sample();
-    delete data.sidebar.containers[1].topAppsContainerIDs;
-    const { spaces } = parseArcSidebar(data);
-    expect(spaces[0].favorites.map((f) => f.title)).toEqual(['Gmail', 'Calendar']);
-    expect(spaces[1].favorites.map((f) => f.title)).toEqual(['Outlook']);
+  it('never takes a Favorite as a pinned tab', () => {
+    const { spaces } = parseArcSidebar(sample());
+    const urls = spaces.flatMap((s) => flattenTabs(s.pinned).map((t) => t.url));
+    expect(urls).not.toContain('https://calendar.google.com/');
+    expect(urls).not.toContain('https://outlook.office.com/');
   });
 
   it('refuses a file that isn’t the sidebar', () => {
@@ -197,57 +197,74 @@ describe('matchSpace and summarize', () => {
   });
   it('counts what each Space brings', () => {
     const [work, home] = summarize(parseArcSidebar(sample()), existing);
-    expect(work).toMatchObject({ title: 'Work', favorites: 2, pinned: 4, inFolders: 2, folders: 2, today: 2, into: { id: 4 } });
-    expect(home).toMatchObject({ title: 'Home', favorites: 1, pinned: 2, inFolders: 0, into: null });
+    expect(work).toMatchObject({ title: 'Work', pinned: 4, inFolders: 2, folders: 2, today: 2, into: { id: 4 } });
+    expect(home).toMatchObject({ title: 'Home', pinned: 2, inFolders: 0, into: null });
+    expect(work).not.toHaveProperty('favorites');
   });
 });
 
 describe('planSpace', () => {
   const { spaces } = parseArcSidebar(sample());
-  it('pins Favorites and bookmarks the pinned tabs in their folders', () => {
+  it('opens the pinned tabs as tabs, each folder a tab group, with no pins or bookmarks', () => {
     const plan = planSpace(spaces[0], [{ id: 4, name: 'Work' }]);
     expect(plan.spaceId).toBe(4);
-    expect(plan.pins.map((p) => p.title)).toEqual(['Gmail', 'Calendar']);
-    expect(plan.bookmarks.map((b) => [b.title, b.folder])).toEqual([
+    expect(plan).not.toHaveProperty('pins');
+    expect(plan).not.toHaveProperty('bookmarks');
+    expect(plan.tabs.map((t) => [t.title, t.group])).toEqual([
       ['Nomad repo', ''],
       ['Pulls', ''],
       ['Doc A', 'Docs'],
-      ['Spec', 'Docs/Specs'],
+      ['Spec', 'Docs / Specs'],
       ['Left', ''],
       ['Right', ''],
     ]);
   });
-  it('pins the top-level tabs too when asked', () => {
-    const plan = planSpace(spaces[0], [], { pinTabs: true });
-    expect(plan.pins.map((p) => p.title)).toEqual(['Gmail', 'Calendar', 'Nomad repo', 'Pulls', 'Left', 'Right']);
-    expect(plan.bookmarks).toEqual([
-      { href: 'https://docs.example.com/a', title: 'Doc A', folder: 'Docs' },
-      { href: 'https://specs.example.com/', title: 'Spec', folder: 'Docs/Specs' },
-    ]);
-  });
-  it('bookmarks the top level when pinTabs is off', () => {
-    const plan = planSpace(spaces[0], [], { pinTabs: false, favorites: false });
-    expect(plan.spaceId).toBe(null);
-    expect(plan.pins).toEqual([]);
-    expect(plan.bookmarks.map((b) => b.title)).toEqual(['Nomad repo', 'Pulls', 'Doc A', 'Spec', 'Left', 'Right']);
-  });
-  it('doesn’t pin or bookmark a page twice', () => {
-    const plan = planSpace(spaces[1], [], { pinTabs: true });
-    expect(plan.pins.map((p) => p.url)).toEqual([
-      'https://outlook.office.com/',
-      'https://www.youtube.com/',
-      'https://mail.google.com/mail/u/0/',
-    ]);
-    expect(plan.bookmarks).toEqual([]);
-  });
-  it('bookmarks what the pin cap leaves out', () => {
-    const many = {
-      ...spaces[2],
-      pinned: Array.from({ length: 105 }, (_, i) => ({ kind: 'tab', url: `https://a${i}.com/`, title: `A${i}` })),
+  it('keeps a group’s tabs together, where its first tab is', () => {
+    const space = {
+      arcId: 'x',
+      title: 'X',
+      pinned: [
+        { kind: 'folder', title: 'Read', children: [{ kind: 'tab', url: 'https://a.com/', title: 'A' }] },
+        { kind: 'tab', url: 'https://top.com/', title: 'Top' },
+        { kind: 'folder', title: 'Read', children: [{ kind: 'tab', url: 'https://b.com/', title: 'B' }] },
+      ],
     };
-    const plan = planSpace(many, [], { favorites: false, pinTabs: true });
-    expect(plan.pins).toHaveLength(100);
-    expect(plan.bookmarks).toHaveLength(5);
+    expect(planSpace(space).tabs.map((t) => t.title)).toEqual(['A', 'B', 'Top']);
+  });
+  it('doesn’t open a page twice', () => {
+    const space = {
+      arcId: 'x',
+      title: 'X',
+      pinned: [
+        { kind: 'tab', url: 'https://A.com', title: 'A' },
+        { kind: 'folder', title: 'F', children: [{ kind: 'tab', url: 'https://a.com/', title: 'A again' }] },
+      ],
+    };
+    expect(planSpace(space).tabs).toEqual([{ url: 'https://A.com', title: 'A', group: '' }]);
+  });
+  it('makes a new Space when none has the name', () => {
+    const plan = planSpace(spaces[2], []);
+    expect(plan.spaceId).toBe(null);
+    expect(plan.tabs).toEqual([]);
     expect(plan.color).toBe('#6c6cff');
+  });
+});
+
+describe('groupName', () => {
+  it('names a folder in a folder with both', () => {
+    expect(groupName('Work/Docs')).toBe('Work / Docs');
+    expect(groupName('Work')).toBe('Work');
+    expect(groupName('')).toBe('');
+  });
+});
+
+describe('tabsToOpen', () => {
+  it('leaves out the pages the Space has open', () => {
+    const tabs = [
+      { url: 'https://a.com', title: 'A', group: '' },
+      { url: 'https://b.com/', title: 'B', group: 'F' },
+    ];
+    expect(tabsToOpen(tabs, ['https://A.com/', 'nomad://desktop/'])).toEqual([tabs[1]]);
+    expect(tabsToOpen(tabs, [])).toEqual(tabs);
   });
 });

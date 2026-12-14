@@ -1864,6 +1864,60 @@ export function findOrCreateTabGroup(win, nameOrId) {
   );
 }
 
+// Open pages as tabs in a Space, whether or not the window shows it (the Arc import,
+// web-apis/bg/browser-import.ts). They go at the top of the Space's tabs, under its pinned ones,
+// in the order given, and load when first shown, like a restored session. A page's `group` names
+// one of the Space's tab groups (any case), made if there's none; '' leaves it out of a group.
+// The caller leaves out pages the Space has open (`openUrlsInSpace`). -> what it added.
+export function openInSpace(
+  win: BrowserWindow,
+  spaceId: number,
+  pages: { url: string; title?: string; group?: string }[]
+): { tabs: number; groups: number } {
+  win = getTopWindow(win);
+  const groupIds = new Map<string, string>();
+  let groups = 0;
+  const groupFor = (name: string) => {
+    const key = name.toLowerCase();
+    if (groupIds.has(key)) return groupIds.get(key);
+    let group = getTabGroups(win, spaceId).find((g) => g.name.toLowerCase() === key);
+    if (!group) {
+      group = createTabGroup(win, name, undefined, spaceId);
+      groups++;
+    }
+    groupIds.set(key, group.id);
+    return group.id;
+  };
+  let at = indexOfLastPinnedTabInSpace(win, spaceId);
+  let tabs = 0;
+  for (const page of pages || []) {
+    const tab = create(win, page.url, {
+      spaceId,
+      tabIndex: at,
+      deferLoad: true,
+      quietLoad: true,
+      fromSnapshot: {
+        spaceId,
+        groupId: page.group ? groupFor(page.group) : null,
+        stacks: [{ panes: [{ url: page.url, title: page.title || undefined }] }],
+      },
+    });
+    if (!tab) continue;
+    at = getAll(win).indexOf(tab) + 1;
+    tabs++;
+  }
+  emitReplaceState(win);
+  return { tabs, groups };
+}
+
+// The addresses of a Space's tabs in a window (a tab not loaded yet gives the one it will load).
+export function openUrlsInSpace(win: BrowserWindow, spaceId: number): string[] {
+  return getAll(win)
+    .filter((t) => t.spaceId === spaceId)
+    .map((t) => t.url)
+    .filter(Boolean);
+}
+
 // Next / Previous Tab, Tab 1–8 and Last Tab move among the tabs of the Space the window shows,
 // never into another Space's tabs (which the tab list doesn't show).
 export function changeActiveBy(win, offset) {
@@ -2905,16 +2959,16 @@ function assignGroupSpaces(win) {
   assignSpacesToGroups(tabGroups[win.id] || [], getAll(win), getWindowActiveSpaceId(win));
 }
 
-function createTabGroup(win, name?: string, color?: string) {
+function createTabGroup(win, name?: string, color?: string, spaceId = getWindowActiveSpaceId(win)) {
   win = getTopWindow(win);
   tabGroups[win.id] = tabGroups[win.id] || [];
-  const existing = getTabGroups(win);
+  const existing = getTabGroups(win, spaceId);
   const usedColors = existing.map((g) => g.color);
   const autoColor = GROUP_COLORS.find((c) => !usedColors.includes(c)) || GROUP_COLORS[0];
   const autoName = name || `Group ${existing.length + 1}`;
   const group = {
     id: `grp-${Date.now()}-${Math.random().toString(36).slice(2)}`,
-    spaceId: getWindowActiveSpaceId(win),
+    spaceId,
     name: autoName,
     color: color || autoColor,
   };

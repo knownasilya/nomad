@@ -728,9 +728,11 @@ Spaces menu) reads Arc's `StorableSidebar.json` through internal `nomad.browserI
 (`bg/web-apis/bg/browser-import.ts`, which reads only the file it found or the user picked). The
 format and the mapping are `shared/arc-import.mjs` (tests `tests/unit/arc-import.test.js`): each Arc
 Space goes into the Nomad Space with its name (made if there's none, color the nearest of
-`SPACE_COLORS`), Favorites become its pins (`spacePins.pinAll`), and every pinned tab becomes a bookmark
-in the same Arc folders (`folder` path, `spacePins.addBookmarks`). `pinTabs` (a box on the page) also
-pins the top-level pinned tabs; it is off because an Arc Space often has dozens. Today tabs stay in Arc.
+`SPACE_COLORS`), and its pinned tabs open there as tabs in Arc's order, each Arc folder a tab group
+(`Work / Docs` for a folder in a folder), loading when first shown (`tabManager.openInSpace`, in the
+window My Library is in; a tab the Space has open already is left out, `tabsToOpen`). Nothing becomes a
+pin or a bookmark. Arc's Favorites (one icon row per Arc profile, shared by its Spaces) and Today tabs
+stay in Arc.
 
 **Bookmark folders.** A bookmark record's `folder` is a path (`Dev/Docs`); a folder exists while a
 bookmark is in it (no folder records). Rules are `shared/bookmark-folders.mjs` (`cleanFolder`,
