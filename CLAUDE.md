@@ -185,6 +185,13 @@ explicit `{ draft:false }` when their own Draft Mode is off so a preview flag ca
 published reads. Publish re-homes staged blobs into the base Drive's writer and is gated to
 Devices that can write the Drive. Overlay semantics are locked by `tests/unit/drafts-overlay.test.js`.
 
+**Paths that skip the Draft** (#292): a Drive can list files and folders that save live even in Draft
+Mode (a data file an app writes, a counter). The list is device-private, kept beside the Draft mode
+record (`drafts.getLivePaths`/`setLivePaths`, internal `nomad.drives.draftLivePaths`/`setDraftLivePaths`),
+rules `shared/draft-rules.mjs` (`skipsDraft`, `toggleLivePath`, tests `tests/unit/draft-rules.test.js`).
+`fs.ts` `_wantsDraft(…, path)` and the phone's `draftOn` honor it; the editor's files panel toggles it
+from the right-click menu and marks such a file "Saves live".
+
 ### The Autobase wire format (`FS_FORMAT_VERSION 1`)
 
 The Autobase view is a Hyperbee (`valueEncoding: 'json'`) of path → `{ metadata:{mtime,ctime,executable?},
@@ -749,6 +756,23 @@ shared Space reads stale data. UI: My Library → Sharing (`library/js/views/sha
 Spaces, the user's other shared Spaces with Open (`nomad.vault.openSpace`), Set up a home and Join), **Ask to
 edit** in site-info, **Join a shared space** in the phone's Space switcher.
 
+### Who edits each app in a shared Space (ADR-0057)
+
+Each drive in a shared Space has a level for the people who can edit the Space: `edit`, `approve`
+(their changes are a Draft sent for approval) or `view`, for everyone and per person; owners always
+edit and viewers of the Space only view. Records `/.space/apps/<driveKey>.json`, proposals
+`/.space/proposals/<id>.json` with their files under `/.space/proposal-files/<id>`; rules
+`shared/space-apps.mjs` (tests `tests/unit/space-apps.test.js`), I/O `app/bg/hyper/space-apps.ts`. It is
+enforced by grants: `space-library.ts` `sync` passes `levelLookup` as `appLevel` to `writersToGrant`/
+`writersToRevoke`, and an editor's Device doesn't ask for a key below `edit`. For an `approve` drive,
+`draftStatus` says `approval`, the editor opens it editable in Draft Mode, and Publish (editor, explorer,
+the tab's Draft menu, `fs.publishDraft` from a trusted page only) calls `spaceApps.propose`. Reviewing is
+My Library → Sharing (`views/space-apps.js`: Who edits each app, Changes waiting for approval, Changes
+you sent; internal `nomad.vault.listAppAccess`/`setAppAccess`/`listProposals`/`proposalFile`/
+`answerProposal`/`withdrawProposal`/`reopenProposal`) and the home page's Needs you (`proposal` kind in
+`shared/home-dashboard.mjs`). Site info's Editors tab shows the level and links there. Not on the
+phone yet.
+
 ### Chat in a shared Space (ADR-0051)
 
 A shared Space can have a **Space Chat**: its own Autobase on the Drive reducer, named by the Space
@@ -955,6 +979,14 @@ rest, Customize and a card's menu open the AI Sidebar with a **draft** in its in
 needs a widget in the library (`HOME_WIDGETS` there and in `shared/home-layout.mjs`), a case in the
 page's `renderPage`, and a line in the guide. The phone's home tab doesn't draw layouts or cards yet.
 
+### A drive's own AI runtime and model (#299)
+
+A drive can pick which of this computer's AI runtimes and models its pages' `nomad.ai.chat()` uses
+(site info's AI tab, internal `nomad.aiSites.driveAi`/`setDriveAi`/`runtimes`). The choice is the
+`ai_drive_models` setting ({ driveKey: { runtimeId, model } }, this computer only), rules
+`app/bg/ai/drive-ai.ts` (tests `tests/unit/drive-ai.test.js`); `runChat` honors it on the `page` stage
+only, never for the user's own sidebar or phone turns.
+
 ### The AI page, chats and memory (ADR-0032)
 
 `nomad://ai` (`app/userland/ai/`, in the browser menu) is the AI's own page: `/chats`, `/memory`,
@@ -1010,6 +1042,18 @@ TextEncoder so the phone can use it later. Keys are P-256, on this computer only
 `safeStorage` in `<userData>/passkeys.json` (`bg/passkeys/store.js`), never in the Vault; no API
 returns one. My Library → Passkeys lists and deletes them (internal `nomad.passkeys`). Tests:
 `tests/unit/passkeys.test.js`. Keep the AI and Jobs away from them.
+
+### Saved passwords (ADR-0056)
+
+Nomad offers to save a password when a sign-in form is sent and fills or suggests one from the
+password field's right-click menu. Rules (origins, which login fits, `passwordrules`/`minlength`/
+`pattern`, the generator) are `app/lib/passwords.ts` (tests `tests/unit/passwords.test.js`); the store is
+`app/bg/passwords/store.ts` (`safeStorage`, `<userData>/passwords.json`, this computer only, never the
+Vault); `app/bg/ui/passwords.ts` takes the origin from the IPC's `senderFrame`, opens the
+`save-password` modal and builds the menu items; the preload is `app/fg/webview-preload/passwords.ts`
+(isolated world, `window.__nomadPasswords`). My Library → Passwords lists them (internal
+`nomad.passwords`, writes only from nomad://library); `passwords_offer_save` turns the offer off. No API
+returns a password to a page, the AI or Jobs.
 
 ### Sending private data to a site asks first (ADR-0037)
 
@@ -1171,6 +1215,11 @@ Every new or changed screen must work in light **and** dark, and look like its n
   hand-built icon-only Pressable needs `accessibilityLabel` and `onLongPress={() => showLabel(…)}`
   (`mobile/lib/tooltip.ts`). `scripts/check-icon-buttons.mjs` (`npm run check:icons`, and
   `tests/unit/icon-button-labels.test.js`) fails on one that doesn't.
+- **My Library is grouped** (#295): desktop's sidebar has sections (`SECTIONS` in
+  `library/js/lib/page-title.js`) and starts with the Space page (`views/space.js`: name, color,
+  Persona, the Space's own browsing settings, its home page; internal
+  `nomad.browser.getCurrentSpace`/`updateCurrentSpace`). The phone's menu lists only the apps; Personas,
+  Contacts, AI Jobs, Downloads, Devices and Settings are on My Library's More tab (`Library.tsx` `MORE`).
 - **Toasts on the phone** are the app's own (`toast()` in `mobile/lib/toast.ts`, drawn by
   `components/ToastHost.tsx`; a tap or a swipe to the side takes one away), never `ToastAndroid`.
   A Modal is its own window, so every `<Modal>` ends with a `<ToastHost />` (the newest host shows it).
@@ -1360,6 +1409,17 @@ A web tab never hands a web page to another browser.
   `overscroll-behavior`, `touch-action` or `preventDefault` of its own, not in a text field), and
   `components/PullIndicator.tsx` draws the circle over the content area. List screens use
   `useRefreshControl` (`components/PullRefresh.tsx`). Tests `tests/unit/mobile-pull-to-refresh.test.js`.
+- **Swipe to go back and forward** (#281), on both apps: desktop reads two-finger horizontal wheel
+  scrolls in the webview preload (`fg/webview-preload/swipe-nav.ts`, rules `app/lib/swipe-nav.ts`: only a
+  sideways gesture the page doesn't scroll, past `SWIPE_TRIGGER`), draws the arrow in a closed shadow root
+  and asks bg over `nomad-swipe-nav:can`/`:go` (handled in `bg/ui/tabs/manager.ts`). The phone injects
+  `SWIPE_NAV_JS` (`mobile/lib/swipeNav.ts`) and draws `components/SwipeIndicator.tsx`; Settings → Browser
+  turns it off (`hb:swipe-nav`). Tests `tests/unit/swipe-nav.test.js`, `mobile-swipe-nav.test.js`.
+- **Editing a drive's files** (#309): the file explorer edits text in a CodeMirror 6 WebView page
+  (`components/CodeEditor.tsx`, toolbar below it) from `mobile/lib/codeEditorHtml.ts` (committed), which
+  **`npm run build:code-editor`** bundles from `app/userland/editor/js/phone.js`: rerun it after changing
+  that page. The explorer honors Draft Mode (stage, Publish, Discard from its pen-nib action), and the
+  menu's "Edit this page" opens the page's file (`lib/driveEditor.ts`).
 - **Menu:** Share…, Find in page (`mobile/lib/findInPage.ts`, a script *string* because Hermes keeps no
   function source; matches drawn with the CSS Custom Highlight API), Desktop site (`desktopUserAgent`).
   A swipe along the address bar switches to the tab beside this one; the tab grid offers Undo after a
