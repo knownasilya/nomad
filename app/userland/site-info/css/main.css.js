@@ -89,12 +89,86 @@ ${toastCSS}
   }
 
   .site-info {
-    padding: 12px 16px 10px;
+    padding: 10px 10px 10px 16px;
     border-bottom: 1px solid var(--border-color--default);
   }
 
   .site-info .details {
     word-break: break-word;
+  }
+
+  /* Title and name on the left, Copy URL and More on the right. */
+  .head {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+  }
+  .head-text {
+    flex: 1;
+    min-width: 0;
+  }
+  .head .title {
+    font-size: 15px;
+    font-weight: 600;
+    line-height: 28px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .head .name-row {
+    margin-top: 0;
+  }
+  .head-actions {
+    flex: none;
+    display: flex;
+    gap: 2px;
+  }
+
+  /* Icon-only buttons (each has a title and an aria-label). */
+  button.icon-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 28px;
+    height: 28px;
+    padding: 0;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    box-shadow: none;
+    color: var(--text-color--verifier);
+    font-size: 13px;
+  }
+  button.icon-btn.small {
+    width: 22px;
+    height: 22px;
+    border-radius: 4px;
+    font-size: 10px;
+  }
+  button.icon-btn:hover {
+    background: var(--bg-color--nav--selected);
+    color: var(--text-color--default);
+  }
+  button.link-btn {
+    padding: 2px 0;
+    border: 0;
+    background: transparent;
+    box-shadow: none;
+    color: var(--text-color--verifier);
+    font-size: 11px;
+  }
+  button.link-btn:hover {
+    color: var(--text-color--default);
+    text-decoration: underline;
+  }
+  button.icon-btn:focus-visible,
+  button.link-btn:focus-visible,
+  .nav .tab:focus-visible {
+    outline: 2px solid #5289f7;
+    outline-offset: -2px;
+  }
+  .muted {
+    color: var(--text-color--verifier);
   }
 
   /* The page's name (hyper://<name>/). */
@@ -137,35 +211,53 @@ ${toastCSS}
     color: #cc1010;
   }
 
+  /* The tabs: an icon over its label, sharing the row, so all of them fit (at most six). */
   .nav {
     display: flex;
-    align-items: center;
-    padding: 8px 6px;
+    gap: 2px;
+    padding: 6px;
     border-bottom: 1px solid var(--border-color--default);
   }
-
-  .nav .tabs {
+  .nav .tab {
+    flex: 1 1 auto;
+    min-width: 0;
+    max-width: 88px;
     display: flex;
-  }
-  .nav .tabs a {
-    text-align: center; /* for when stacking occurs in narrow views */
-    border-radius: 16px;
+    flex-direction: column;
+    align-items: center;
+    gap: 3px;
+    padding: 6px 4px 5px;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    box-shadow: none;
+    color: var(--text-color--verifier);
     font-size: 11px;
-    padding: 6px 10px;
+    line-height: 1;
+  }
+  .nav .tab .tab-icon {
+    font-size: 13px;
+  }
+  .nav .tab .tab-label {
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
     white-space: nowrap;
-    cursor: pointer;
-    margin-left: 2px;
   }
-  .nav .tabs a.active {
+  .nav .tab:hover {
     background: var(--bg-color--nav--selected);
+    color: var(--text-color--default);
   }
-  .nav .tabs a:not(.active):hover {
+  .nav .tab.active {
     background: var(--bg-color--nav--selected);
+    color: var(--text-color--default);
+    font-weight: 500;
   }
 
   /* The site's Session (ADR-0031) */
   .session {
     padding: 10px 14px 12px;
+    border-bottom: 1px solid var(--border-color--default);
   }
   .session-who {
     display: flex;
@@ -196,12 +288,15 @@ ${toastCSS}
     color: var(--text-color--light);
   }
   .session-can {
-    margin-top: 10px;
+    margin: 10px 0 6px;
     font-size: 10px;
     font-weight: 600;
     text-transform: uppercase;
     letter-spacing: 0.04em;
     color: var(--text-color--light);
+  }
+  .session > .session-can:first-child {
+    margin-top: 0;
   }
   .session-perms {
     list-style: none;

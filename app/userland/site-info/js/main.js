@@ -19,6 +19,7 @@ import './com/drive-online.js';
 import './com/drive-ai.js';
 import { aiOriginsElement } from '../../app-stdlib/js/ai-origin.js';
 import { parseInviteUrl } from '../../../../shared/drive-invites.mjs';
+import { siteInfoTabs, tabForView, tabAfterKey, siteTitle, libraryAction } from '../../../lib/site-info';
 
 const isHyperHashRegex = /^[a-z0-9]{64}/i;
 
@@ -68,6 +69,10 @@ class SiteInfoApp extends LitElement {
 
   get drive() {
     return nomad.fs.drive(this.url);
+  }
+
+  get tabs() {
+    return siteInfoTabs({ isDrive: !!this.isDrive, collaborative: this.info?.collaborative });
   }
 
   get origin() {
@@ -177,10 +182,11 @@ class SiteInfoApp extends LitElement {
         // Opened on an invite link to edit this drive: start where it's accepted.
         this.view = this.isDrive && !this.info?.writable && parseInviteUrl(this.url) ? 'editors' : 'identity';
       }
+      // The old `session` view is the top of Permissions; a tab this site doesn't have opens Identity.
+      this.view = tabForView(this.view, this.tabs);
 
       // Who the user is on this site (ADR-0031): its Session in the window's Space.
       this.session = await nomad.personas.getSiteSession(this.url).catch(() => null);
-      if (this.view === 'session' && !this.session) this.view = 'identity';
 
       // The AI chats that made this drive or wrote this page of it (ADR-0047).
       this.aiOrigins = this.isDrive ? await nomad.aiChats.driveOrigins(this.url, this.pathname).catch(() => []) : [];
@@ -259,52 +265,42 @@ class SiteInfoApp extends LitElement {
     `;
   }
 
+  // The top of the popup: what this is (its title), its name, and the two actions every page has,
+  // Copy URL and, on a drive, the More menu (library, fork, folder sync, history, objects, properties).
+  // Below them, a line only when there's something to say: editing on this device, the AI chat that made it.
   renderSiteInfo() {
-    var writable = this.info ? this.info.writable : false;
-    var isSaved = this.driveCfg ? this.driveCfg.saved : false;
-    var isInternal = this.driveCfg ? this.driveCfg.ident.internal : false;
     return html`
       <div class="site-info">
-        <div class="details">
-          <p class="buttons">
-            <button @click=${this.onCopyUrl}>
-              <span class="fas fa-fw fa-link"></span> Copy URL
+        <div class="head">
+          <div class="head-text">
+            <h1 class="title" title=${siteTitle(this.url, this.info)}>${siteTitle(this.url, this.info)}</h1>
+            ${this.renderName()}
+          </div>
+          <div class="head-actions">
+            <button
+              class="icon-btn"
+              title="Copy URL"
+              aria-label="Copy URL"
+              @click=${this.onCopyUrl}
+            >
+              <span class="fas fa-fw fa-link" aria-hidden="true"></span>
             </button>
-            ${this.isDrive && !isInternal
-              ? html`
-                  ${writable
-                    ? html`
-                        <button @click=${this.onToggleSaveDrive}>
-                          ${isSaved
-                            ? html`<span class="fas fa-fw fa-trash"></span>
-                                Remove From Library`
-                            : html`<span
-                                  class="fas fa-fw fa-trash-restore"
-                                ></span>
-                                Readd To Library`}
-                        </button>
-                      `
-                    : html`
-                        <button @click=${this.onToggleSaveDrive}>
-                          ${isSaved
-                            ? html`<span class="fas fa-fw fa-times"></span> Stop
-                                Hosting`
-                            : html`<span class="fas fa-fw fa-share-alt"></span>
-                                Host This Site`}
-                        </button>
-                      `}
-                `
-              : ''}
             ${this.isDrive
               ? html`
-                  <button @click=${this.onClickDriveTools}>
-                    Tools <span class="fa-fw fa fa-caret-down"></span>
+                  <button
+                    class="icon-btn"
+                    title="More"
+                    aria-label="More"
+                    aria-haspopup="menu"
+                    @click=${this.onClickMore}
+                  >
+                    <span class="fas fa-fw fa-ellipsis-h" aria-hidden="true"></span>
                   </button>
                 `
               : ''}
-          </p>
-          ${this.renderName()} ${this.renderEdit()} ${this.renderAiOrigins()}
+          </div>
         </div>
+        ${this.renderEdit()} ${this.renderAiOrigins()}
       </div>
     `;
   }
@@ -333,23 +329,43 @@ class SiteInfoApp extends LitElement {
     }
     const [named] = this.names || [];
     if (named) {
+      const hint = [
+        named.auto ? 'Named by the AI, as you visit often' : '',
+        named.space ? 'Only in this Space' : '',
+      ].filter(Boolean).join(' · ');
       return html`
         <div class="name-row">
-          <span class="fas fa-fw fa-tag"></span>
-          <code class="name-chip">hyper://${named.name}/</code>
-          <button @click=${() => this.onStartName(named.name, !!named.space)}>Rename</button>
-          <button @click=${() => this.onRemoveName(named.name, !!named.space)}>Remove</button>
-          ${named.auto ? html`<span class="name-hint">Named by the AI, as you visit often</span>` : ''}
-          ${named.space ? html`<span class="name-hint">Only in this Space</span>` : ''}
+          <span class="fas fa-fw fa-tag muted" aria-hidden="true"></span>
+          <code class="name-chip" title="Type this in the URL bar to come here">hyper://${named.name}/</code>
+          <button
+            class="icon-btn small"
+            title="Rename"
+            aria-label="Rename"
+            @click=${() => this.onStartName(named.name, !!named.space)}
+          >
+            <span class="fas fa-fw fa-pen" aria-hidden="true"></span>
+          </button>
+          <button
+            class="icon-btn small"
+            title="Remove the name"
+            aria-label="Remove the name"
+            @click=${() => this.onRemoveName(named.name, !!named.space)}
+          >
+            <span class="fas fa-fw fa-times" aria-hidden="true"></span>
+          </button>
+          ${hint ? html`<span class="name-hint">${hint}</span>` : ''}
         </div>
       `;
     }
     return html`
       <div class="name-row">
-        <button @click=${() => this.onStartName('')}>
-          <span class="fas fa-fw fa-tag"></span> Give it a name
+        <button
+          class="link-btn"
+          title="Then type the name in the URL bar, or ask the AI to use it"
+          @click=${() => this.onStartName('')}
+        >
+          <span class="fas fa-fw fa-tag" aria-hidden="true"></span> Give it a name
         </button>
-        <span class="name-hint">Then type the name in the URL bar, or ask the AI to use it.</span>
       </div>
     `;
   }
@@ -521,81 +537,42 @@ class SiteInfoApp extends LitElement {
     }
   }
 
+  // Every tab fits: an icon over its label, sharing the row (app/lib/site-info.ts keeps them to six).
   renderNav() {
+    const tabs = this.tabs;
     return html`
-      <div class="nav">
-        <div class="tabs">
-          <a
-            class=${classMap({ active: this.view === 'identity' })}
-            @click=${(e) => this.onSetView(e, 'identity')}
-          >
-            <span class="fas fa-fw fa-user"></span>
-            Identity
-          </a>
-          <a
-            class=${classMap({ active: this.view === 'permissions' })}
-            @click=${(e) => this.onSetView(e, 'permissions')}
-          >
-            <span class="fas fa-fw fa-key"></span>
-            Permissions
-          </a>
-          ${this.session
-            ? html`<a
-                class=${classMap({ active: this.view === 'session' })}
-                @click=${(e) => this.onSetView(e, 'session')}
-              >
-                <span class="fas fa-fw fa-id-badge"></span>
-                Logged in
-              </a>`
-            : ''}
-          ${this.isDrive
-            ? html`
-                ${this.info?.collaborative !== undefined
-                  ? html`<a
-                      class=${classMap({ active: this.view === 'editors' })}
-                      @click=${(e) => this.onSetView(e, 'editors')}
-                    >
-                      <span class="fas fa-fw fa-user-friends"></span>
-                      Editors
-                    </a>`
-                  : ''}
-                <a
-                  class=${classMap({ active: this.view === 'online' })}
-                  @click=${(e) => this.onSetView(e, 'online')}
-                >
-                  <span class="fas fa-fw fa-cloud"></span>
-                  Online
-                </a>
-                <a
-                  class=${classMap({ active: this.view === 'ai' })}
-                  @click=${(e) => this.onSetView(e, 'ai')}
-                >
-                  <span class="fas fa-fw fa-robot"></span>
-                  AI
-                </a>
-                <a
-                  class=${classMap({ active: this.view === 'forks' })}
-                  @click=${(e) => this.onSetView(e, 'forks')}
-                >
-                  <span class="fas fa-fw fa-code-branch"></span>
-                  Forks
-                </a>
-                ${
-                  '' /* TODO <a class=${classMap({active: this.view === 'peers'})} @click=${e => this.onSetView(e, 'peers')}>
-              <span class="fas fa-fw fa-share-alt"></span>
-              ${this.info.peers} ${pluralize(this.info.peers, 'peer')}
-            </a>*/
-                }
-              `
-            : ''}
-        </div>
+      <div class="nav" role="tablist" aria-label="Site info" @keydown=${this.onTabKey}>
+        ${tabs.map(
+          (t) => html`
+            <button
+              role="tab"
+              id="tab-${t.id}"
+              class=${classMap({ tab: true, active: this.view === t.id })}
+              aria-selected=${this.view === t.id ? 'true' : 'false'}
+              tabindex=${this.view === t.id ? '0' : '-1'}
+              title=${t.tip}
+              @click=${(e) => this.onSetView(e, t.id)}
+            >
+              <span class="${t.icon} tab-icon" aria-hidden="true"></span>
+              <span class="tab-label">${t.label}</span>
+            </button>
+          `
+        )}
       </div>
     `;
   }
 
+  onTabKey(e) {
+    const next = tabAfterKey(e.key, this.view, this.tabs);
+    if (!next) return;
+    e.preventDefault();
+    this.view = next;
+    this.updateComplete.then(() => this.shadowRoot.getElementById(`tab-${next}`)?.focus());
+  }
+
   renderView() {
     return html`
-      <div class="inner">
+      <div class="inner" role="tabpanel" aria-labelledby="tab-${this.view}">
         ${this.view === 'identity'
           ? html`
               <identity-signals
@@ -607,6 +584,7 @@ class SiteInfoApp extends LitElement {
           : ''}
         ${this.view === 'permissions'
           ? html`
+              ${this.session ? this.renderSession() : ''}
               <site-perms
                 origin=${this.origin}
                 .requestedPerms=${this.requestedPerms}
@@ -614,7 +592,6 @@ class SiteInfoApp extends LitElement {
               <shared-files origin=${this.origin}></shared-files>
             `
           : ''}
-        ${this.view === 'session' && this.session ? this.renderSession() : ''}
         ${this.view === 'editors' && this.isDrive
           ? html`
               <drive-editors
@@ -687,6 +664,7 @@ class SiteInfoApp extends LitElement {
     };
     return html`
       <div class="session">
+        <div class="session-can">Logged in as</div>
         <div class="session-who">
           ${p?.thumbUrl
             ? html`<img class="session-avatar" src=${p.thumbUrl} alt="" />`
@@ -714,7 +692,6 @@ class SiteInfoApp extends LitElement {
     try {
       await nomad.personas.endSiteSession(this.url);
       this.session = null;
-      this.view = 'identity';
       toast.create('Logged out of this site', 'success');
     } catch (err) {
       toast.create(err.message || String(err), 'error');
@@ -755,11 +732,6 @@ class SiteInfoApp extends LitElement {
     toast.create('URL Copied', '', 2e3);
   }
 
-  async onClickDriveProperties(e) {
-    await nomad.shell.drivePropertiesDialog(this.url);
-    this.load();
-  }
-
   async onToggleSaveDrive(e) {
     if (this.driveCfg && this.driveCfg.saved) {
       await nomad.drives.remove(this.origin);
@@ -769,10 +741,15 @@ class SiteInfoApp extends LitElement {
     this.load();
   }
 
-  async onClickDriveTools(e) {
+  async onClickMore(e) {
     e.preventDefault();
     e.stopPropagation();
     let rect = e.currentTarget.getClientRects()[0];
+    const library = libraryAction({
+      writable: this.info?.writable,
+      saved: this.driveCfg?.saved,
+      internal: this.driveCfg?.ident?.internal,
+    });
     // An Autobase drive's durable objects (/objects/<name>.js) open in the Objects Inspector.
     const objectNames = this.info?.collaborative !== undefined
       ? await Promise.race([
@@ -780,7 +757,7 @@ class SiteInfoApp extends LitElement {
           new Promise((resolve) => setTimeout(() => resolve([]), 1500)),
         ])
       : [];
-    return contextMenu.create({
+    const menu = contextMenu.create({
       x: rect.right,
       y: rect.bottom,
       right: true,
@@ -789,9 +766,11 @@ class SiteInfoApp extends LitElement {
       fontAwesomeCSSUrl: 'nomad://assets/font-awesome.css',
       style: `padding: 4px 0`,
       items: [
+        library ? { icon: library.icon, label: library.label, click: () => this.onToggleSaveDrive() } : undefined,
+        library ? '-' : undefined,
         {
           icon: 'fas fa-fw fa-code-branch',
-          label: 'Fork Drive',
+          label: 'Fork drive',
           click: () => this.onForkDrive(),
         },
         this.info && this.info.writable
@@ -824,11 +803,25 @@ class SiteInfoApp extends LitElement {
           : undefined,
         {
           icon: 'far fa-fw fa-list-alt',
-          label: 'Hyperdrive Properties',
+          label: 'Drive properties',
           click: () => this.onDriveProps(),
         },
       ].filter(Boolean),
     });
+    this.fitMenu(menu);
+    return menu;
+  }
+
+  // The popup's view is only as tall as its content, so a menu that hangs below it would be cut off:
+  // grow the view to the menu while it's open, and back when it closes.
+  fitMenu(menu) {
+    requestAnimationFrame(() => {
+      const items = document.querySelector('nomad-context-menu')?.shadowRoot?.querySelector('.dropdown-items');
+      const content = this.shadowRoot.querySelector('div')?.clientHeight || 0;
+      const bottom = items ? Math.ceil(items.getBoundingClientRect().bottom) + 4 : 0;
+      if (bottom > content) nomad.browser.resizeSiteInfo({ height: bottom });
+    });
+    menu.then(() => this.updated());
   }
 
   async onForkDrive() {

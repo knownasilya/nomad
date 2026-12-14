@@ -827,7 +827,7 @@ Page API `bg/web-apis/bg/objects.ts`. Never change a message's fields or `SIG_CO
 `VERSION`. Devtools are `nomad://objects` (`app/userland/objects/`, the Objects Inspector, internal
 `nomad.objectsDevtools`, `bg/web-apis/bg/objects-devtools.ts`; ADR-0052 amendment 1): raw state, the
 message log with outcomes, the state right after any message (`runtime.ts` `inspect(upTo)`, a separate
-fold), alarms with Fire now (`fireAlarm`), code, and a call by hand. Site info's Tools menu opens it.
+fold), alarms with Fire now (`fireAlarm`), code, and a call by hand. Site info's More menu (…) opens it.
 
 The runtime, sandbox and channel are `shared/objects-runtime.mjs`, `objects-sandbox.mjs` and
 `objects-channel.mjs` (dependencies passed in); desktop's `runtime.ts`, `sandbox.ts` and `channel.ts` wrap
@@ -1140,8 +1140,8 @@ with the `email` permission, which stands apart from `profile` (ADR-0031 amendme
 permission engine (`bg/ui/permissions.ts`) counts a live Session's tokens (`profile`, and
 `modifyDrive:<the Persona's own drive>`) as granted; nothing else reads Sessions. A Persona logs in
 only while its Profile Drive's writers are the user's own Devices (`profileState`), and
-`fs.approveRequest`/`createInvite` on that drive warn first. UI: My Library → Personas, site-info's
-"Logged in" tab, the Persona icon in the location bar, the Persona on the Spaces button and in the
+`fs.approveRequest`/`createInvite` on that drive warn first. UI: My Library → Personas, the top of
+site-info's Permissions tab ("Logged in as"), the Persona icon in the location bar, the Persona on the Spaces button and in the
 Spaces menu; the phone's Personas screen (`mobile/components/Personas.tsx`, `RPC_APPS`
 `personas`) picks the default and the Space's Persona, logs sites out, and makes, edits and deletes
 Personas (`NewPersona.tsx`, `createPersona`/`updatePersona` in `backend.mjs`). Every one of the user's
@@ -1309,7 +1309,7 @@ is no separate store. A restore appends ordinary puts and deletes (reusing the o
 syncs like any edit and can itself be undone. Writer and invite records are hidden and never restored.
 Rules are `shared/drive-history.mjs` (tests `tests/unit/drive-history.test.js`); the I/O is
 `app/bg/hyper/drive-history.js`, behind internal `nomad.drives.history`/`fileAt`/`restoreFile`/
-`restorePreview`/`restoreDrive`. Opened from site-info's Tools menu and My Library's drive menu. Old
+`restorePreview`/`restoreDrive`. Opened from site-info's More menu (…) and My Library's drive menu. Old
 Hyperdrives answer null (no history).
 
 **Search in your drives**: nomad://search's "In your drives" and the AI's `searchDrives` look inside
