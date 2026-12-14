@@ -20,6 +20,7 @@ import * as family from '../../hyper/family';
 import * as names from '../../hyper/names';
 import * as driveWriters from '../../hyper/drive-writers';
 import * as spaceLibrary from '../../hyper/space-library';
+import * as spaceApps from '../../hyper/space-apps';
 import * as invites from '../../hyper/invites';
 import * as filesystem from '../../filesystem/index';
 import * as spacesDb from '../../dbs/spaces';
@@ -500,6 +501,48 @@ export default {
 
   async answerSpaceRequest(opts: any = {}) {
     return spaceLibrary.answerRequest(await vaultApps.spaceKey(this), opts.drive, opts.writerKey, !!opts.approve);
+  },
+
+  // Who edits each app in a shared Space, and changes sent for approval (#302, bg/hyper/space-apps.ts).
+  async appAccess(url) {
+    const key = driveKeyOf(url);
+    if (!key) throw new Error('Not a drive');
+    return spaceApps.getAccess(key);
+  },
+
+  async listAppAccess() {
+    const key = await vaultApps.spaceKey(this).catch(() => null);
+    return key ? spaceApps.listApps(key) : null;
+  },
+
+  async setAppAccess(url, opts: any = {}) {
+    const key = driveKeyOf(url);
+    if (!key) throw new Error('Not a drive');
+    return spaceApps.setAccess(key, { everyone: opts?.everyone, members: opts?.members || {} });
+  },
+
+  async listProposals() {
+    const key = await vaultApps.spaceKey(this).catch(() => null);
+    return key ? spaceApps.list(key) : { incoming: [], mine: [] };
+  },
+
+  async proposalFile(id, path) {
+    return spaceApps.file(await vaultApps.spaceKey(this), String(id || ''), String(path || ''));
+  },
+
+  async answerProposal(id, opts: any = {}) {
+    return spaceApps.answer(await vaultApps.spaceKey(this), String(id || ''), {
+      approve: !!opts?.approve,
+      reason: String(opts?.reason || ''),
+    });
+  },
+
+  async withdrawProposal(id) {
+    return spaceApps.withdraw(await vaultApps.spaceKey(this), String(id || ''));
+  },
+
+  async reopenProposal(id) {
+    return spaceApps.reopen(await vaultApps.spaceKey(this), String(id || ''));
   },
 
   // Leave the caller's shared Space: close its tabs, drop it here and from the Vault.
@@ -1090,7 +1133,7 @@ export default {
     const now = isDateTime(opts?.now) ? String(opts.now).slice(0, 16) : localWallTime();
     const today = now.slice(0, 10);
     const space = await callerSpace(this);
-    const [notes, assetList, cal, notices, share, mail, devices, driveRequests, dismissed, page]: any[] = await Promise.all([
+    const [notes, assetList, cal, notices, share, mail, devices, driveRequests, dismissed, page, proposals]: any[] = await Promise.all([
       settle(vaultApps.listNotes(this)),
       settle(assets.listAssets(this)),
       settle(calendar.listCalendar(this, { from: today, to: homeDash.addDays(today, homeDash.EVENT_DAYS) })),
@@ -1101,6 +1144,7 @@ export default {
       settle(waitingDriveRequests()),
       settle(vault.readAppRecord(homeDash.DISMISSED_PATH)),
       settle(homeLayout.get(space)),
+      space ? settle(spaceApps.list(space)) : null,
     ]);
     const names = new Map((devices || []).map((d) => [d.key, d.name]));
     const own = await jobs.ownKey().catch(() => null);
@@ -1124,6 +1168,7 @@ export default {
           prompts: permissions.waitingPrompts(),
           driveRequests: driveRequests || [],
           spaceRequests: share?.shared ? share.requests || [] : [],
+          proposals: proposals?.incoming || [],
           joins: share?.shared ? share.joins || [] : [],
           devices: pairing.listPendingRequests(),
           dismissed,

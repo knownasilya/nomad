@@ -8,6 +8,7 @@ import * as settingsDb from '../dbs/settings';
 import { runDrivePropertiesFlow } from './util';
 import { isHyperOrPearUrl } from '../../lib/urls';
 import * as highlights from './highlights';
+import * as passwords from './passwords';
 import * as mods from './mods';
 import * as saveToReader from './save-to-reader';
 import * as terminal from './terminal';
@@ -281,6 +282,13 @@ export default function registerContextMenu() {
       const marks: { copyLink?: any; items: any[] } = isShell
         ? { items: [] }
         : await highlights.menuItems(webContents, props);
+
+      // saved passwords in a sign-in form (./passwords.ts)
+      const pwItems = isShell ? [] : await passwords.menuItems(webContents, props);
+      if (pwItems.length) {
+        menuItems.push(...pwItems);
+        menuItems.push({ type: 'separator' });
+      }
 
       // clipboard
       if (props.isEditable) {

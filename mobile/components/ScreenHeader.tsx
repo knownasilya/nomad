@@ -11,6 +11,7 @@ export interface HeaderAction {
   disabled?: boolean
   busy?: boolean // a spinner in its place, e.g. while Reader refreshes
   color?: string
+  active?: boolean // tinted with the accent, for a mode that is on
 }
 
 interface Props {
@@ -38,7 +39,7 @@ export default function ScreenHeader ({ title, subtitle, onBack, backLabel = 'Ba
       </View>
       {actions?.map((a) => a.busy
         ? <View key={a.label} style={s.busy}><ActivityIndicator color={t.textDim} /></View>
-        : <IconButton key={a.label} icon={a.icon} label={a.label} onPress={a.onPress} disabled={a.disabled} color={a.color ?? t.text} />)}
+        : <IconButton key={a.label} icon={a.icon} label={a.label} onPress={a.onPress} disabled={a.disabled} active={a.active} color={a.color ?? t.text} />)}
       {right}
     </View>
   )

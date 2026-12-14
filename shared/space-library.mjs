@@ -188,12 +188,18 @@ export function markWriterGranted(rec, by, now = new Date().toISOString()) {
 // The grants a Device makes with no prompt, not granted yet, for a Drive this Device writes
 // (`canWrite`): an editor's, from a member who can still edit; and a member's key on the Space Chat
 // (`chat`, its key), from anyone still in the Space.
-/** @param {(drive: string) => boolean} [canWrite] @param {string|null} [chat] */
-export function writersToGrant(records, members, canWrite = () => false, chat = null) {
+// `appLevel` (shared/space-apps.mjs levelLookup) says who edits each app (#302): an editor's grant
+// waits while their level on that drive is below 'edit'.
+/**
+ * @param {(drive: string) => boolean} [canWrite] @param {string|null} [chat]
+ * @param {((drive: string, memberId: string) => string)|null} [appLevel]
+ */
+export function writersToGrant(records, members, canWrite = () => false, chat = null, appLevel = null) {
   const role = roleMap(members);
   return (records || []).filter((r) => {
     if (!isSpaceWriter(r) || r.grantedBy || !canWrite(r.drive)) return false;
-    if (r.kind === 'editor') return canEdit(role.get(r.memberId));
+    if (r.kind === 'editor')
+      return canEdit(role.get(r.memberId)) && (!appLevel || appLevel(r.drive, r.memberId) === 'edit');
     if (r.kind === 'member') return !!chat && r.drive === chat && role.has(r.memberId);
     return false;
   });
@@ -208,13 +214,18 @@ export function pendingRequests(records, members) {
 // The grants to take off a Drive this Device writes: a member who left or was removed, or an
 // editor's grant once they can only view. A viewer's approved ask, and a member's key on the Space
 // Chat, stay while they are a member.
-/** @param {(drive: string) => boolean} [canWrite] */
-export function writersToRevoke(records, members, canWrite = () => false) {
+// With `appLevel`, an editor's grant also goes once their level on that app is below 'edit' (#302).
+/**
+ * @param {(drive: string) => boolean} [canWrite]
+ * @param {((drive: string, memberId: string) => string)|null} [appLevel]
+ */
+export function writersToRevoke(records, members, canWrite = () => false, appLevel = null) {
   const role = roleMap(members);
   return (records || []).filter((r) => {
     if (!isSpaceWriter(r) || !canWrite(r.drive)) return false;
     if (!role.has(r.memberId)) return true;
-    return r.kind === 'editor' && !canEdit(role.get(r.memberId));
+    if (r.kind !== 'editor') return false;
+    return !canEdit(role.get(r.memberId)) || (!!appLevel && appLevel(r.drive, r.memberId) !== 'edit');
   });
 }
 

@@ -14,6 +14,7 @@ import './prompt';
 import './basic-auth';
 import './persona-login';
 import './passkey';
+import './save-password';
 
 class ModalsWrapper extends LitElement {
   static get properties() {
@@ -99,6 +100,8 @@ class ModalsWrapper extends LitElement {
         return html`<persona-login-modal></persona-login-modal>`;
       case 'passkey':
         return html`<passkey-modal></passkey-modal>`;
+      case 'save-password':
+        return html`<save-password-modal></save-password-modal>`;
     }
     return html`<div></div>`;
   }

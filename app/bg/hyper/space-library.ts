@@ -32,6 +32,7 @@ import * as apps from '../../../shared/vault-apps.mjs';
 import { namesPrefix } from '../../../shared/names.mjs';
 import { vaultRoot as assetsVaultRoot, LIB_ASSETS } from '../../../shared/assets.mjs';
 import * as hl from '../../../shared/home-layout.mjs';
+import * as sa from '../../../shared/space-apps.mjs';
 
 const logger = logLib.get().child({ category: 'hyper', subcategory: 'space-library' });
 
@@ -116,6 +117,15 @@ async function putIn(sess, path, obj) {
 async function delIn(sess, path) {
   if (!sess.writable) throw new Error('You can view this Space, but not change it');
   await autobases.deletePath(sess, path);
+}
+
+// For space-apps.ts, which keeps app access and proposals in the same Library.
+export const io = { listIn, putIn, delIn };
+
+// Who edits each app (#302): (drive, memberId) => 'edit' | 'approve' | 'view'.
+async function appLevels(sess, list) {
+  const access = (await listIn(sess, sa.APPS_PREFIX)).map((r) => r.value);
+  return sa.levelLookup(access, list);
 }
 
 // A Space's own records of one kind, wherever they are: its Space Library when shared, else the
@@ -940,7 +950,8 @@ export async function sync(library) {
     }
     const canWrite = (d) => writable.has(d);
     const chat = (await _chatPointer(lib.sess))?.key || null;
-    for (const g of sl.writersToGrant(grants, list, canWrite, chat)) {
+    const appLevel = await appLevels(lib.sess, list);
+    for (const g of sl.writersToGrant(grants, list, canWrite, chat, appLevel)) {
       try {
         const drive = autobases.getCollaborativeDrive(g.drive);
         await drive.base.append({ addWriter: g.writerKey });
@@ -958,7 +969,7 @@ export async function sync(library) {
         });
       }
     }
-    for (const g of sl.writersToRevoke(grants, list, canWrite)) {
+    for (const g of sl.writersToRevoke(grants, list, canWrite, appLevel)) {
       try {
         const drive = autobases.getCollaborativeDrive(g.drive);
         if (g.grantedBy) {
@@ -982,10 +993,13 @@ export async function sync(library) {
     const drives = (await autobases.readJson(lib.sess, sl.LIB_DRIVES))?.drives || [];
     const grants = (await listIn(lib.sess, sl.WRITERS_PREFIX)).map((r) => r.value);
     const device = await _ownDevice();
+    const levelOf = await appLevels(lib.sess, list);
     for (const d of drives) {
       const drive = d?.key ? autobases.getCollaborativeDrive(d.key) : null;
       const writerKey = hex(drive?.base?.local?.key);
       if (!drive || drive.writable || !writerKey || writerKey === device) continue;
+      // An app this person edits with approval, or only views, gets no key (#302).
+      if (levelOf(d.key, me.memberId) !== 'edit') continue;
       if (sl.writerState(grants, { drive: d.key, writerKey })) continue;
       await askForDrive(d.key, writerKey, { device }).catch(() => {});
     }

@@ -16,6 +16,7 @@ import * as trash from '../../filesystem/trash';
 import * as driveEditors from '../../hyper/drive-editors';
 import * as driveHistory from '../../hyper/drive-history';
 import * as driveSearch from '../../hyper/drive-search';
+import * as drafts from '../../hyper/drafts';
 import * as personas from '../../ui/personas';
 import * as tabManager from '../../ui/tabs/manager';
 import { findWebContentsParentWindow } from '../../lib/electron';
@@ -96,6 +97,15 @@ export default {
 
   async restoreDrive(url, version) {
     return driveHistory.restoreDrive(await drives.fromURLToKey(url, true), Number(version));
+  },
+
+  // The paths of a drive that skip its Draft (#292): the editor's files panel sets them.
+  async draftLivePaths(url) {
+    return drafts.getLivePaths(await drives.fromURLToKey(url, true));
+  },
+
+  async setDraftLivePaths(url, paths) {
+    return drafts.setLivePaths(await drives.fromURLToKey(url, true), Array.isArray(paths) ? paths : []);
   },
 
   // Search the files of the drives in this page's Space (nomad://search, app/bg/hyper/drive-search.js).

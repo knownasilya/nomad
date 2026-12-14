@@ -13,6 +13,7 @@ import { addSearchWidget, canAddSearchWidget } from '../lib/useSearchWidget'
 import browserIntents from '../modules/nomad-browser-intents'
 import { checkForUpdate, currentVersion, installUpdate, setAutoInstall, setBetaUpdates, updatesSupported, useAutoInstall, useBetaUpdates, useUpdateState } from '../lib/updater'
 import ToastHost from './ToastHost'
+import { useSwipeNavSetting } from '../lib/swipeNav'
 
 interface Props {
   visible: boolean
@@ -42,6 +43,7 @@ export default function Settings ({ visible, onClose, onOpenDevices, onOpenHosti
   // Android's launcher can add the home screen search widget for us (modules/nomad-search-widget).
   const canPinWidget = useMemo(() => canAddSearchWidget(), [])
   const defaultBrowser = useDefaultBrowser(visible)
+  const [swipeNav, setSwipeNav] = useSwipeNavSetting()
 
   return (
     <Modal visible={visible} animationType='slide' onRequestClose={onClose} presentationStyle='fullScreen'>
@@ -52,8 +54,8 @@ export default function Settings ({ visible, onClose, onOpenDevices, onOpenHosti
             <ListRow icon='laptop' title='Devices' subtitle='Your other devices, the spaces they share, and sync details' subtitleLines={2} chevron onPress={onOpenDevices} />
             <ListRow icon='server' title='Hosting' subtitle='How much data hosting drives may use each day' subtitleLines={2} chevron divider onPress={onOpenHosting} />
           </ListSection>
-          {defaultBrowser.supported ? (
-            <ListSection title='Browser'>
+          <ListSection title='Browser'>
+            {defaultBrowser.supported ? (
               <ListRow
                 icon='globe'
                 title={defaultBrowser.held ? 'Nomad is your default browser' : 'Make Nomad your default browser'}
@@ -64,8 +66,16 @@ export default function Settings ({ visible, onClose, onOpenDevices, onOpenHosti
                 chevron={!defaultBrowser.held}
                 onPress={defaultBrowser.ask}
               />
-            </ListSection>
-          ) : null}
+            ) : null}
+            <SwitchRow
+              icon='exchange-alt'
+              title='Swipe to go back and forward'
+              subtitle='Swipe right across a page to go back, left to go forward.'
+              value={swipeNav}
+              onValueChange={setSwipeNav}
+              divider={defaultBrowser.supported}
+            />
+          </ListSection>
           <ListSection title='Open tabs'>
             <SwitchRow
               icon='clone'

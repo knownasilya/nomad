@@ -106,6 +106,8 @@ export function greeting(wallOrHour) {
 // - 'drive': someone asks to write to a drive this Device owns ({ drive, title, writerKey, profileUrl,
 //   name?, requestedAt }), answered with nomad.fs approveRequest/denyRequest.
 // - 'edit': a member asks to edit a drive in the shared Space (space-library status `requests`).
+// - 'proposal': a member sent changes to an app for approval (#302, shared/space-apps.mjs; desktop
+//   space-apps.ts `list` incoming), reviewed on My Library → Sharing.
 // - 'join': someone asks to join the shared Space (status `joins`, or the phone's invites `pending`).
 // - 'device': a new Device asks to join the user's Devices (device-pairing `listPendingRequests`).
 // - 'message-request': a first Message from someone the Persona doesn't know yet.
@@ -115,6 +117,7 @@ export function waiting(
     prompts = [],
     driveRequests = [],
     spaceRequests = [],
+    proposals = [],
     joins = [],
     devices = [],
     conversations = [],
@@ -164,6 +167,20 @@ export function waiting(
       writerKey: r.writerKey,
       canApprove: !!r.canApprove,
       url: 'nomad://library/sharing',
+    });
+  }
+  for (const p of proposals || []) {
+    if (!p || typeof p.id !== 'string' || typeof p.drive !== 'string') continue;
+    const n = Array.isArray(p.changes) ? p.changes.length : 0;
+    out.push({
+      kind: 'proposal',
+      id: 'proposal:' + p.id,
+      title: `${clip(p.name, 60) || 'Someone'} sent changes to ${clip(p.title, 60) || 'a drive'}`,
+      body: p.note ? `“${clip(p.note, 140)}”` : `${n} ${n === 1 ? 'file' : 'files'}, waiting for someone who can edit it.`,
+      at: p.createdAt || '',
+      proposalId: p.id,
+      drive: p.drive,
+      url: 'nomad://library/sharing#proposal=' + encodeURIComponent(p.id),
     });
   }
   for (const j of joins || []) {
@@ -543,6 +560,7 @@ export function dashboard(
     prompts = [],
     driveRequests = [],
     spaceRequests = [],
+    proposals = [],
     joins = [],
     devices = [],
     dismissed = null,
@@ -558,7 +576,7 @@ export function dashboard(
   return {
     now: now || null,
     greeting: greeting(now),
-    waiting: waiting({ prompts, driveRequests, spaceRequests, joins, devices, conversations, runs, jobs, spaceName }),
+    waiting: waiting({ prompts, driveRequests, spaceRequests, proposals, joins, devices, conversations, runs, jobs, spaceName }),
     notifications: uncleared.slice(0, max.notifications),
     notificationKeys: uncleared.map((n) => ({ id: n.id, at: n.at })),
     jobs: jobsOverview(jobs, { max: max.next }),

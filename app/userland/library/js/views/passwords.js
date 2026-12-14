@@ -1,0 +1,263 @@
+import {
+  LitElement,
+  html,
+} from 'nomad://app-stdlib/vendor/lit-element/lit-element.js';
+import { repeat } from 'nomad://app-stdlib/vendor/lit-element/lit-html/directives/repeat.js';
+import * as toast from 'nomad://app-stdlib/js/com/toast.js';
+import modsCSS from '../../css/views/mods.css.js';
+import secretsCSS from '../../css/views/secrets.css.js';
+import passkeysCSS from '../../css/views/passkeys.css.js';
+
+// The passwords Nomad keeps for websites on this computer (bg/passwords/store.ts, #303, ADR-0056).
+// Nomad offers to save one when you sign in to a site, and fills it in when you right-click the
+// field. This page lists them by site, shows or copies one, deletes them, and lists the sites you
+// said Never for. ?site=<host> shows one site's.
+
+export class PasswordsView extends LitElement {
+  static get properties() {
+    return {
+      logins: { type: Array },
+      never: { type: Array },
+      status: { type: Object },
+      offerSave: { type: Boolean },
+      shown: { type: Object }, // id -> the password being shown
+      filter: { type: String },
+    };
+  }
+
+  static get styles() {
+    return [modsCSS, secretsCSS, passkeysCSS];
+  }
+
+  constructor() {
+    super();
+    this.logins = undefined; // undefined = loading
+    this.never = [];
+    this.status = { ok: true };
+    this.offerSave = true;
+    this.shown = {};
+    this.filter = undefined;
+    this.site = new URLSearchParams(location.search).get('site') || null;
+    this.load();
+    try {
+      nomad.passwords.watch().addEventListener('changed', () => this.load());
+    } catch {}
+  }
+
+  async load() {
+    try {
+      const [logins, never, status, offerSave] = await Promise.all([
+        nomad.passwords.list(),
+        nomad.passwords.neverList(),
+        nomad.passwords.getStatus(),
+        nomad.passwords.getOfferSave(),
+      ]);
+      this.logins = logins;
+      this.never = never;
+      this.status = status;
+      this.offerSave = offerSave;
+    } catch {
+      this.logins = [];
+    }
+  }
+
+  filtered() {
+    const f = (this.filter || '').toLowerCase();
+    return (this.logins || []).filter(
+      (l) => (!this.site || l.host === this.site) && (!f || l.host.includes(f) || l.username.toLowerCase().includes(f))
+    );
+  }
+
+  render() {
+    if (typeof this.logins === 'undefined') return html`<div class="empty">Loading…</div>`;
+    const rows = this.filtered();
+    const groups = new Map();
+    for (const l of rows) groups.set(l.origin, [...(groups.get(l.origin) || []), l]);
+    return html`
+      <link rel="stylesheet" href="nomad://app-stdlib/css/fontawesome.css" />
+      <div class="intro">
+        When you sign in to a site, Nomad offers to save the password. To fill one in, or to make a
+        strong new one, right-click the password field. Passwords stay on this computer, encrypted
+        with its keychain: they don’t sync to your other devices or go into shared spaces, and the
+        AI can’t read them.
+      </div>
+      ${this.status.ok ? '' : html`<div class="notice">${this.status.reason}</div>`}
+      <div class="toolbar">
+        <label class="switch-row">
+          <input type="checkbox" .checked=${this.offerSave} @change=${this.onOfferSave} />
+          Offer to save passwords when I sign in
+        </label>
+        ${this.site ? html`<button @click=${this.onAllSites}>Show all sites</button>` : ''}
+      </div>
+      ${rows.length === 0
+        ? html`<div class="empty">
+            ${this.logins.length ? 'No passwords match.' : 'No passwords yet. Sign in to a site and Nomad offers to save it here.'}
+          </div>`
+        : [...groups].map(([origin, list]) => this.renderGroup(origin, list))}
+      ${this.never.length && !this.site
+        ? html`
+            <div class="group">
+              <div class="group-head"><span class="label">Never saved for</span></div>
+              ${this.never.map(
+                (origin) => html`
+                  <div class="card">
+                    <div class="row-head">
+                      <div class="meta"><div class="title">${origin.replace(/^[a-z]+:\/\//, '')}</div></div>
+                      <div class="actions">
+                        <button
+                          class="icon"
+                          title="Offer to save passwords on this site again"
+                          aria-label="Offer to save passwords on ${origin} again"
+                          @click=${() => this.onUnNever(origin)}
+                        >
+                          <span class="fas fa-fw fa-undo"></span>
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                `
+              )}
+            </div>
+          `
+        : ''}
+    `;
+  }
+
+  renderGroup(origin, list) {
+    return html`
+      <div class="group">
+        <div class="group-head">
+          <img src="asset:favicon:${origin}/" alt="" @error=${(e) => (e.target.style.visibility = 'hidden')} />
+          <span class="site">${list[0].host}</span>
+        </div>
+        ${repeat(list, (l) => l.id, (l) => this.renderLogin(l))}
+      </div>
+    `;
+  }
+
+  renderLogin(l) {
+    const name = l.username || 'No username';
+    const shown = this.shown[l.id];
+    return html`
+      <div class="card">
+        <div class="row-head">
+          <span class="key"><span class="fas fa-fw fa-key" aria-hidden="true"></span></span>
+          <div class="meta">
+            <div class="title">${name}</div>
+            <div class="summary">
+              ${shown !== undefined ? html`<code class="password">${shown}</code>` : html`<span class="dots">••••••••••</span>`}
+              · ${summary(l)}
+            </div>
+          </div>
+          <div class="actions">
+            <button
+              class="icon"
+              title=${shown !== undefined ? 'Hide password' : 'Show password'}
+              aria-label="${shown !== undefined ? 'Hide' : 'Show'} the password for ${name} on ${l.host}"
+              @click=${() => this.onToggleShow(l)}
+            >
+              <span class="fas fa-fw ${shown !== undefined ? 'fa-eye-slash' : 'fa-eye'}"></span>
+            </button>
+            <button
+              class="icon"
+              title="Copy password"
+              aria-label="Copy the password for ${name} on ${l.host}"
+              @click=${() => this.onCopy(l)}
+            >
+              <span class="far fa-fw fa-copy"></span>
+            </button>
+            <button
+              class="icon danger"
+              title="Delete password"
+              aria-label="Delete the password for ${name} on ${l.host}"
+              @click=${() => this.onDelete(l)}
+            >
+              <span class="fas fa-fw fa-trash"></span>
+            </button>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  // events
+  // =
+
+  onAllSites() {
+    this.site = null;
+    history.replaceState({}, '', location.pathname);
+    this.requestUpdate();
+  }
+
+  async onOfferSave(e) {
+    try {
+      await nomad.passwords.setOfferSave(e.currentTarget.checked);
+      this.offerSave = e.currentTarget.checked;
+    } catch (err) {
+      toast.create(String(err?.message || err), 'error');
+    }
+  }
+
+  async onToggleShow(l) {
+    if (this.shown[l.id] !== undefined) {
+      const { [l.id]: _, ...rest } = this.shown;
+      this.shown = rest;
+      return;
+    }
+    try {
+      this.shown = { ...this.shown, [l.id]: await nomad.passwords.reveal(l.id) };
+    } catch (err) {
+      toast.create(String(err?.message || err).replace(/^.*?Error: /, ''), 'error');
+    }
+  }
+
+  async onCopy(l) {
+    try {
+      await navigator.clipboard.writeText(await nomad.passwords.reveal(l.id));
+      toast.create('Password copied', 'success');
+    } catch (err) {
+      toast.create(String(err?.message || err).replace(/^.*?Error: /, ''), 'error');
+    }
+  }
+
+  async onDelete(l) {
+    if (!confirm(`Delete the password for ${l.username || 'no username'} on ${l.host}? Your account on the site stays as it is.`)) return;
+    try {
+      await nomad.passwords.remove(l.id);
+      await this.load();
+      toast.create('Password deleted', 'success');
+    } catch (err) {
+      toast.create(String(err?.message || err).replace(/^.*?Error: /, ''), 'error');
+    }
+  }
+
+  async onUnNever(origin) {
+    try {
+      await nomad.passwords.setNever(origin, false);
+      await this.load();
+    } catch (err) {
+      toast.create(String(err?.message || err), 'error');
+    }
+  }
+}
+
+function summary(l) {
+  const parts = [`Saved ${ago(l.createdAt)}`];
+  if (l.updatedAt && l.updatedAt !== l.createdAt) parts.push(`changed ${ago(l.updatedAt)}`);
+  parts.push(l.lastUsedAt ? `last filled ${ago(l.lastUsedAt)}` : 'not filled yet');
+  return parts.join(' · ');
+}
+
+// "5 minutes ago", "yesterday", or a date.
+function ago(iso) {
+  const ms = Date.now() - new Date(iso).getTime();
+  const min = Math.round(ms / 60_000);
+  if (min < 1) return 'just now';
+  if (min < 60) return `${min} minute${min === 1 ? '' : 's'} ago`;
+  const h = Math.round(min / 60);
+  if (h < 24) return `${h} hour${h === 1 ? '' : 's'} ago`;
+  const d = Math.round(h / 24);
+  return d === 1 ? 'yesterday' : d < 7 ? `${d} days ago` : new Date(iso).toLocaleDateString();
+}
+
+customElements.define('passwords-view', PasswordsView);

@@ -22,6 +22,7 @@ import { importDropped } from './drop-import';
 import { addedMessage, fileToOpen } from './file-drop';
 import { readWrap, wrapKind, wrapLabel, wrapOption, writeWrap } from './word-wrap';
 import { editorPageTitle } from './page-title';
+import { skipsDraft, toggleLivePath } from '../../../../shared/draft-rules.mjs';
 
 const IS_MAC = navigator.platform.includes('Mac');
 
@@ -50,6 +51,9 @@ class EditorApp extends LitElement {
       draftMode: { type: Boolean },
       draftCount: { type: Number },
       draftConflicts: { type: Number },
+      // paths that skip the Draft (#292): a write there goes straight to the drive
+      draftLive: { type: Array },
+      needsApproval: { type: Boolean },
     };
   }
 
@@ -143,6 +147,7 @@ class EditorApp extends LitElement {
     this.draftMode = false;
     this.draftCount = 0;
     this.draftConflicts = 0;
+    this.draftLive = [];
 
     // The shell's unified AI sidebar (app/fg/shell-window/ai-sidebar.js) runs outside this app's
     // own DOM, so it reaches these hooks via a window global instead of a host property/callback —
@@ -524,6 +529,18 @@ class EditorApp extends LitElement {
     let info = await step('getInfo', drive.getInfo());
     this.readOnly = !info.writable;
     this.driveTitle = info.title || '';
+    // An app of a shared Space whose owner wants this person's changes approved (#302): edit in a
+    // Draft, always, and Publish sends it for approval.
+    this.needsApproval = false;
+    if (!info.writable) {
+      const st = await step('draftStatus', drive.draftStatus()).catch(() => null);
+      if (st?.approval) {
+        this.needsApproval = true;
+        this.readOnly = false;
+        if (!st.mode) await drive.beginDraft().catch(() => {});
+        this.draftMode = true;
+      }
+    }
 
     // readonly if viewing historic version
     if (info.writable) {
@@ -739,6 +756,19 @@ class EditorApp extends LitElement {
         disabled: this.readOnly,
         click: () => this.onClickImportFolders(importInto),
       });
+      // Draft Mode stages every write; a file or folder here can go straight to the drive (#292).
+      if (this.isCollaborative && !this.readOnly) {
+        const live = skipsDraft(item.path, this.draftLive);
+        const marked = this.draftLive.includes(isFolder ? `${item.path.replace(/\/+$/, '')}/` : item.path);
+        items.push({ type: 'separator' });
+        items.push({
+          label: marked
+            ? `Stop skipping the Draft for this ${isFolder ? 'folder' : 'file'}`
+            : `Skip the Draft for this ${isFolder ? 'folder' : 'file'}`,
+          disabled: live && !marked, // covered by a folder above it
+          click: () => this.onToggleDraftLive(item.path, isFolder),
+        });
+      }
       items.push({ type: 'separator' });
       items.push({
         label: 'Rename',
@@ -1060,15 +1090,26 @@ class EditorApp extends LitElement {
                   ? ` (${this.draftCount})`
                   : ''}
               </button>
+              ${this.draftMode && this.resolvedPath && skipsDraft(this.resolvedPath, this.draftLive)
+                ? html`<span
+                    class="draft-live"
+                    title="This file skips the Draft: saving writes it straight to the drive. Right-click it in the files panel to change that."
+                    >Saves live</span
+                  >`
+                : ''}
               ${this.draftMode
                 ? html`
                     <button
                       class="primary"
-                      title="Publish staged changes to the drive"
+                      title=${this.needsApproval
+                        ? 'Send your staged changes to someone who can edit this drive'
+                        : 'Publish staged changes to the drive'}
                       ?disabled=${!this.draftCount}
                       @click=${this.onClickPublishDraft}
                     >
-                      <span class="fas fa-fw fa-cloud-upload-alt"></span> Publish
+                      ${this.needsApproval
+                        ? html`<span class="fas fa-fw fa-paper-plane"></span> Send for approval`
+                        : html`<span class="fas fa-fw fa-cloud-upload-alt"></span> Publish`}
                     </button>
                     <button
                       title="Discard staged changes"
@@ -1114,10 +1155,12 @@ class EditorApp extends LitElement {
 
   async refreshDraftStatus() {
     try {
-      const { mode, changes } = await this.drive.draftStatus();
+      const { mode, changes, approval } = await this.drive.draftStatus();
+      this.needsApproval = !!approval;
       this.draftMode = !!mode;
       this.draftCount = changes.length;
       this.draftConflicts = changes.filter((c) => c.conflict).length;
+      this.draftLive = await nomad.drives.draftLivePaths(this.origin).catch(() => []);
     } catch {
       this.draftMode = false;
       this.draftCount = 0;
@@ -1125,7 +1168,26 @@ class EditorApp extends LitElement {
     }
   }
 
+  async onToggleDraftLive(path, isFolder) {
+    try {
+      const next = toggleLivePath(this.draftLive, path, isFolder);
+      const added = next.length > this.draftLive.length;
+      this.draftLive = await nomad.drives.setDraftLivePaths(this.origin, next);
+      toast.create(
+        added
+          ? `${path} saves straight to the drive, even in Draft Mode`
+          : `${path} goes through the Draft again`
+      );
+    } catch (e) {
+      toast.create(e.message || String(e), 'error');
+    }
+  }
+
   async onToggleDraftMode() {
+    if (this.needsApproval && this.draftMode) {
+      toast.create('Your changes to this drive need approval, so they stay in the Draft until you send them');
+      return;
+    }
     try {
       if (this.draftMode) await this.drive.endDraft();
       else await this.drive.beginDraft();
@@ -1140,6 +1202,18 @@ class EditorApp extends LitElement {
   async onClickPublishDraft() {
     await this.refreshDraftStatus();
     if (!this.draftCount) return;
+    if (this.needsApproval) {
+      if (!confirm(`Send ${this.draftCount} change(s) for approval? Someone who can edit this drive publishes them.`)) return;
+      try {
+        const res = await this.drive.publishDraft();
+        toast.create(`Sent ${res?.proposal?.changes || this.draftCount} change(s) for approval`);
+      } catch (e) {
+        toast.create(e.message || String(e), 'error');
+      }
+      await this.refreshDraftStatus();
+      await this.load(this.url, true);
+      return;
+    }
     let res = await this.drive.publishDraft();
     if (res.conflicts && res.conflicts.length) {
       const msg =

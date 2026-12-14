@@ -13,6 +13,7 @@ import watchlistManifest from '../manifests/internal/watchlist';
 import vaultManifest from '../manifests/internal/vault';
 import secretsManifest from '../manifests/internal/secrets';
 import passkeysManifest from '../manifests/internal/passkeys';
+import passwordsManifest from '../manifests/internal/passwords';
 import machinesManifest from '../manifests/internal/machines';
 import objectsDevtoolsManifest from '../manifests/internal/objects-devtools';
 import browserImportManifest from '../manifests/internal/browser-import';
@@ -43,6 +44,7 @@ export const setup = function (rpc) {
   const vaultRPC = rpc.importAPI('vault', vaultManifest, opts);
   const secretsRPC = rpc.importAPI('secrets', secretsManifest, opts);
   const passkeysRPC = rpc.importAPI('passkeys', passkeysManifest, opts);
+  const passwordsRPC = rpc.importAPI('passwords', passwordsManifest, opts);
   const machinesRPC = rpc.importAPI('machines', machinesManifest, opts);
   const objectsDevtoolsRPC = rpc.importAPI('objects-devtools', objectsDevtoolsManifest, opts);
   const browserImportRPC = rpc.importAPI('browser-import', browserImportManifest, opts);
@@ -83,6 +85,8 @@ export const setup = function (rpc) {
   internal.secrets.watch = () => fromEventStream(secretsRPC.watch());
   internal.passkeys = Object.assign({}, passkeysRPC);
   internal.passkeys.watch = () => fromEventStream(passkeysRPC.watch());
+  internal.passwords = Object.assign({}, passwordsRPC);
+  internal.passwords.watch = () => fromEventStream(passwordsRPC.watch());
   // The experimental Linux machine (ADR-0050): Settings turns it on, the drive terminal runs in it.
   internal.objectsDevtools = Object.assign({}, objectsDevtoolsRPC);
   internal.objectsDevtools.watch = () => fromEventStream(objectsDevtoolsRPC.watch());
@@ -172,6 +176,9 @@ export const setup = function (rpc) {
   internal.drives.restorePreview = drivesRPC.restorePreview;
   internal.drives.restoreDrive = drivesRPC.restoreDrive;
   internal.drives.searchFiles = drivesRPC.searchFiles;
+  // Paths that skip a drive's Draft (#292; the editor's files panel).
+  internal.drives.draftLivePaths = drivesRPC.draftLivePaths;
+  internal.drives.setDraftLivePaths = drivesRPC.setDraftLivePaths;
   internal.drives.configure = drivesRPC.configure;
   internal.drives.remove = drivesRPC.remove;
   internal.drives.listTrash = drivesRPC.listTrash;

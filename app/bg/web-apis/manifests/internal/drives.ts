@@ -11,6 +11,8 @@ export default {
   restoreFile: 'promise',
   restorePreview: 'promise',
   restoreDrive: 'promise',
+  draftLivePaths: 'promise', // (url) -> paths that skip the Draft (#292)
+  setDraftLivePaths: 'promise', // (url, paths) -> the paths kept
   searchFiles: 'promise',
   configure: 'promise',
   remove: 'promise',

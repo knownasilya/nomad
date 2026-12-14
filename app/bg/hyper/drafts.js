@@ -6,7 +6,8 @@
 // Drive's replicated oplog is untouched until Publish, so followers see nothing.
 //
 // Layout — all inside the Vault's Hyperbee view:
-//   /.drafts/<baseKey>/mode.json      { on: boolean }         — per-Drive toggle (syncs across Devices)
+//   /.drafts/<baseKey>/mode.json      { on: boolean, live? }  — per-Drive toggle (syncs across Devices);
+//                                                               live: paths that skip the Draft (#292)
 //   /.drafts/<baseKey>/files/<path>   <StagedEntry, inline>   — one per staged path
 //
 // A StagedEntry is the inline JSON `value` of an ordinary Vault control record:
@@ -22,7 +23,7 @@ import { EventEmitter } from 'events';
 import b4a from 'b4a';
 import * as autobases from './autobases';
 import * as vault from './vault';
-import { stagedSizeError } from '../../../shared/draft-rules.mjs';
+import { cleanLivePaths, stagedSizeError } from '../../../shared/draft-rules.mjs';
 
 const DRAFTS_ROOT = '/.drafts';
 
@@ -61,18 +62,38 @@ async function baseRecord(baseKey, path) {
 
 // --- Mode toggle ------------------------------------------------------------
 
-export async function getMode(baseKey) {
+async function modeRecord(baseKey) {
   const v = await vault.getVault();
-  if (!v) return false;
-  const rec = await autobases.readJson(v, modePath(baseKey));
+  if (!v) return null;
+  return autobases.readJson(v, modePath(baseKey)).catch(() => null);
+}
+
+export async function getMode(baseKey) {
+  const rec = await modeRecord(baseKey);
   return !!(rec && rec.on);
+}
+
+/** The paths of this Drive that skip the Draft (shared/draft-rules.mjs skipsDraft). */
+export async function getLivePaths(baseKey) {
+  const rec = await modeRecord(baseKey);
+  return cleanLivePaths(rec && rec.live);
 }
 
 export async function setMode(baseKey, on) {
   const v = await vaultSess();
-  await autobases.putInline(v, modePath(baseKey), { on: !!on });
+  const live = await getLivePaths(baseKey);
+  await autobases.putInline(v, modePath(baseKey), live.length ? { on: !!on, live } : { on: !!on });
   emitChanged(baseKey);
   return { on: !!on };
+}
+
+export async function setLivePaths(baseKey, paths) {
+  const v = await vaultSess();
+  const live = cleanLivePaths(paths);
+  const on = await getMode(baseKey);
+  await autobases.putInline(v, modePath(baseKey), live.length ? { on, live } : { on });
+  emitChanged(baseKey);
+  return live;
 }
 
 export const beginDraft = (baseKey) => setMode(baseKey, true);
@@ -154,6 +175,22 @@ export async function listDraft(baseKey) {
     // brand-new file, vs. an edit to an existing one. (A missing baseline, e.g. mobile, reads as edit.)
     const created = entry.op === 'put' && 'base' in entry && entry.base === null;
     out.push({ path, op: entry.op, created, conflict: await isConflict(baseKey, path, entry) });
+  }
+  return out;
+}
+
+// Every staged change with its bytes: [{ path, op, contentB64?, executable? }], for sending a Draft
+// for approval (space-apps.ts, #302).
+export async function stagedChanges(baseKey) {
+  const out = [];
+  for (const row of await listDraft(baseKey)) {
+    const entry = await stagedEntry(baseKey, row.path);
+    if (!entry) continue;
+    out.push({
+      path: row.path,
+      op: entry.op,
+      ...(entry.op === 'put' ? { contentB64: entry.contentB64, executable: entry.executable || undefined } : {}),
+    });
   }
   return out;
 }

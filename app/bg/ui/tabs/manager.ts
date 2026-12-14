@@ -46,6 +46,7 @@ import spacesRPCManifest from '../../rpc-manifests/spaces';
 import { registerForPartition } from '../../protocols/index';
 import hyper from '../../hyper/index';
 import * as drafts from '../../hyper/drafts';
+import * as spaceApps from '../../hyper/space-apps';
 import * as names from '../../hyper/names';
 import * as mods from '../mods';
 import * as personas from '../personas';
@@ -917,6 +918,23 @@ export async function setup() {
     var tab = findTab(e.sender);
     var pane = tab && tab.findPane(e.sender);
     if (pane) terminal.toggleFromKey(tab, pane);
+  });
+  // A two-finger swipe on a touchpad (webview-preload/swipe-nav.ts): which way the page's tab can
+  // go, and going there. Only the pane's own webContents is moved.
+  ipcMain.handle('nomad-swipe-nav:can', (e) => {
+    var tab = findTab(e.sender);
+    var pane = tab && tab.findPane(e.sender);
+    if (!pane) return { back: false, forward: false };
+    const nav = e.sender.navigationHistory;
+    return { back: nav.canGoBack(), forward: nav.canGoForward() };
+  });
+  ipcMain.on('nomad-swipe-nav:go', (e, dir) => {
+    var tab = findTab(e.sender);
+    var pane = tab && tab.findPane(e.sender);
+    if (!pane) return;
+    const nav = e.sender.navigationHistory;
+    if (dir === 'back' && nav.canGoBack()) nav.goBack();
+    else if (dir === 'forward' && nav.canGoForward()) nav.goForward();
   });
   ipcMain.on('NOMAD_WC_FOCUSED', (e) => {
     // when a pane is focused, we want to set it as the
@@ -1966,7 +1984,24 @@ export async function createSpace(opts, { waitForDrive = false } = {}) {
 
 // The Spaces, each with `shared` (shared with other people, ADR-0029: it is left, not deleted) and
 // `role`, for the Spaces menu's Edit form.
-async function listSpacesWithShare() {
+// Rename or recolor a Space ({ name?, color? }): the Spaces menu and My Library's Space page.
+export async function updateSpace(id, opts: { name?: string; color?: string } = {}) {
+  const edit: { name?: string; color?: string } = {};
+  if (opts.name !== undefined) edit.name = opts.name;
+  if (opts.color !== undefined) edit.color = opts.color;
+  const err = spaceEditError(edit);
+  if (err) throw new Error(err);
+  const prev = await spacesDb.get(Number(id));
+  if (!prev) throw new Error('That Space isn’t on this device');
+  const { name, color } = editSpaceRecord({ name: prev.name, color: prev.color }, edit);
+  const space = await spacesDb.update(Number(id), { name, color });
+  // Keep the Vault's copy (name, icon, color) in step for the user's other Devices.
+  vault.publishSpace(space).catch(() => {});
+  emitReplaceStateAllWindows();
+  return space;
+}
+
+export async function listSpacesWithShare() {
   const list = await spacesDb.list();
   const recs = await vault.listSpaces().catch(() => []);
   const byKey = new Map(recs.filter((r) => r && !r.movedTo).map((r) => [r.rootDriveKey, r]));
@@ -2488,6 +2523,8 @@ rpc.exportAPI('background-process-views', viewsRPCManifest, {
       hasDraft: mode || changes.length > 0,
       previewing: drafts.isPreview(driveKey),
       changes,
+      // Publish sends the Draft for approval (#302).
+      approval: await spaceApps.needsApproval(driveKey).catch(() => false),
     };
   },
 
@@ -2496,6 +2533,12 @@ rpc.exportAPI('background-process-views', viewsRPCManifest, {
     const pane = getByIndex(getWindow(this.sender), index)?.primaryPane;
     const driveKey = pane?.driveInfo?.key;
     if (!driveKey) return { published: [], conflicts: [] };
+    if (await spaceApps.needsApproval(driveKey).catch(() => false)) {
+      const proposal = await spaceApps.propose(driveKey, {});
+      await pane.refreshState();
+      pane.webContents.reload();
+      return { published: [], conflicts: [], proposal };
+    }
     const res = await drafts.publish(driveKey, opts);
     await pane.refreshState();
     pane.webContents.reload();
@@ -2724,19 +2767,7 @@ rpc.exportAPI('background-process-spaces', spacesRPCManifest, {
 
   // Rename or recolor a Space ({ name?, color? }). The other fields are setup's, not the user's.
   async update(id, opts: { name?: string; color?: string } = {}) {
-    const edit: { name?: string; color?: string } = {};
-    if (opts.name !== undefined) edit.name = opts.name;
-    if (opts.color !== undefined) edit.color = opts.color;
-    const err = spaceEditError(edit);
-    if (err) throw new Error(err);
-    const prev = await spacesDb.get(Number(id));
-    if (!prev) throw new Error('That Space isn’t on this device');
-    const { name, color } = editSpaceRecord({ name: prev.name, color: prev.color }, edit);
-    const space = await spacesDb.update(Number(id), { name, color });
-    // Keep the Vault's copy (name, icon, color) in step for the user's other Devices.
-    vault.publishSpace(space).catch(() => {});
-    emitReplaceStateAllWindows();
-    return space;
+    return updateSpace(id, opts);
   },
 
   // Delete a Space from all the user's Devices. A shared one is left instead (leave below).

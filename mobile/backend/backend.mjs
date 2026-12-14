@@ -14,6 +14,7 @@ import { parseHyperUrl } from './lib/hyper-url.mjs'
 import { listPeers, setPeerSpace, removePeer, peersForDrive, setPeerDrive } from './lib/peers.mjs'
 import { pairDevice, openVault, readVaultIndex, renameDevice, removeDevice, addSpaceToVault, updateSpaceInVault, deleteSpaceInVault, publishOwnSpaces, publishOwnVersion } from './lib/vault.mjs'
 import * as drafts from './lib/drafts.mjs'
+import { skipsDraft } from '../../shared/draft-rules.mjs'
 import * as vaultApps from './lib/vault-apps.mjs'
 import * as pe from '../../shared/personas.mjs'
 import hcrypto from 'hypercore-crypto'
@@ -889,8 +890,14 @@ async function dispatchNomad (api, method, url, args) {
       return { on }
     }
 
-    const draftOn = async (opts) =>
-      opts && opts.draft === true ? true : opts && opts.draft === false ? false : drafts.getMode(vault, keyHex)
+    // Draft Mode stages a write unless `{ draft: false }`, or the path is one the user set to skip
+    // the Draft (#292); `{ draft: true }` always stages.
+    const draftOn = async (opts) => {
+      if (opts && opts.draft === true) return true
+      if (opts && opts.draft === false) return false
+      if (!(await drafts.getMode(vault, keyHex))) return false
+      return !skipsDraft(path, await drafts.getLivePaths(vault, keyHex))
+    }
 
     // Writes — stage into the Vault-hosted Draft while Draft Mode is on; otherwise write live (owned
     // drives only: manager.writeFile throws a clear read-only error when drivesNs[key] is undefined).

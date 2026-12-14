@@ -166,6 +166,20 @@ const cssStr = css`
     padding: 6px 0;
   }
 
+  nav .nav-heading {
+    margin: 12px 17px 4px;
+    color: var(--text-color--light);
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    user-select: none;
+  }
+
+  nav .nav-heading:first-child {
+    margin-top: 6px;
+  }
+
   nav .page-nav a {
     display: flex;
     align-items: center;
@@ -205,6 +219,17 @@ const cssStr = css`
   main {
     overflow-y: auto;
     background: var(--bg-color--secondary);
+  }
+
+  /* The pages that aren't edge-to-edge lists keep the same space from the sidebar and the window's edge. */
+  main > .full-size {
+    box-sizing: border-box;
+    padding-left: 18px;
+    padding-right: 18px;
+  }
+
+  main > .full-size:not(space-view) {
+    display: block;
   }
 
   address-book-view,
@@ -259,6 +284,11 @@ const cssStr = css`
 
     nav .page-nav {
       display: flex;
+      overflow-x: auto;
+    }
+
+    nav .nav-heading {
+      display: none;
     }
 
     nav .page-nav a {

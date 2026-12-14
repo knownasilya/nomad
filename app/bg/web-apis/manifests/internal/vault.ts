@@ -49,6 +49,14 @@ export default {
   setSpaceRole: 'promise', // (memberId, role)
   removeSpaceMember: 'promise', // (memberId)
   answerSpaceRequest: 'promise', // ({ drive, writerKey, approve })
+  appAccess: 'promise', // (driveUrl) -> who edits this app of a shared Space, or null (#302)
+  listAppAccess: 'promise', // () -> { canChange, editors, apps: [{ drive, title, everyone, members, mine }] } or null
+  setAppAccess: 'promise', // (driveUrl, { everyone, members: { [memberId]: level } }), owners only
+  listProposals: 'promise', // () -> { incoming, mine }: changes sent for approval in the caller's Space
+  proposalFile: 'promise', // (id, path) -> { path, op, size, text, current, existed }
+  answerProposal: 'promise', // (id, { approve, reason })
+  withdrawProposal: 'promise', // (id)
+  reopenProposal: 'promise', // (id) -> { drive }: a declined one back in the Draft
   leaveSpace: 'promise',
   joinSpace: 'promise', // (code or invite link, { name }) -> { spaceId, name }, once an owner approves
   watchSpaceShare: 'readable', // 'changed'

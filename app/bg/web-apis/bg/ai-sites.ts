@@ -8,6 +8,8 @@ import * as sendGrants from '../../ai/send-grants';
 import { SEND_GRANT_DAYS, grantPlace } from '../../ai/egress.mjs';
 import * as drives from '../../hyper/drives';
 import * as historyDb from '../../dbs/history';
+import * as driveAi from '../../ai/drive-ai';
+import { runtimeChoices } from './ai';
 
 function assertAiPage(ctx) {
   const url = ctx?.sender?.getURL?.() || '';
@@ -56,6 +58,20 @@ export default {
   async remove(host) {
     assertAiPage(this);
     await sendGrants.remove(String(host || ''));
+  },
+
+  async driveAi(url) {
+    return driveAi.getPick(String(url || ''));
+  },
+
+  async setDriveAi(url, pick) {
+    const from = this?.sender?.getURL?.() || '';
+    if (!/^nomad:\/\/(site-info|ai)\//.test(from)) throw new Error('Only site info and the AI page can change this');
+    return driveAi.setPick(String(url || ''), pick || null);
+  },
+
+  async runtimes() {
+    return runtimeChoices();
   },
 
   watch() {

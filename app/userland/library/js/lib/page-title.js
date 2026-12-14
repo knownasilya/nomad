@@ -6,23 +6,39 @@
 
 export const APP_TITLE = 'My Library';
 
-// [id, label, icon classes]: the order of the sidebar nav.
-export const PAGES = [
-  ['drives', 'Hyperdrives', 'fas fa-fw fa-sitemap'],
-  ['listings', 'Listings', 'fas fa-fw fa-broadcast-tower'],
-  ['names', 'Names', 'fas fa-fw fa-tag'],
-  ['personas', 'Personas', 'fas fa-fw fa-id-badge'],
-  ['mods', 'Mods', 'fas fa-fw fa-magic'],
-  ['jobs', 'Jobs', 'fas fa-fw fa-clock'],
-  ['secrets', 'Secrets', 'fas fa-fw fa-key'],
-  ['passkeys', 'Passkeys', 'fas fa-fw fa-fingerprint'],
-  ['sharing', 'Sharing', 'fas fa-fw fa-user-friends'],
-  ['bookmarks', 'Bookmarks', 'far fa-fw fa-star'],
-  ['contacts', 'Contacts', 'far fa-fw fa-address-card'],
-  ['history', 'History', 'fas fa-fw fa-history'],
-  ['downloads', 'Downloads', 'fas fa-fw fa-arrow-down'],
-  ['import', 'Import', 'fas fa-fw fa-file-import'],
+// The sidebar's sections (#295), in order: [heading, [[id, label, icon classes], …]]. What belongs
+// to the Space the tab is in comes first; then people, what runs for you, keys, and activity.
+export const SECTIONS = [
+  ['This Space', [
+    ['space', 'Space', 'fas fa-fw fa-layer-group'],
+    ['drives', 'Hyperdrives', 'fas fa-fw fa-sitemap'],
+    ['bookmarks', 'Bookmarks', 'far fa-fw fa-star'],
+    ['names', 'Names', 'fas fa-fw fa-tag'],
+    ['listings', 'Listings', 'fas fa-fw fa-broadcast-tower'],
+    ['sharing', 'Sharing', 'fas fa-fw fa-user-friends'],
+  ]],
+  ['People', [
+    ['personas', 'Personas', 'fas fa-fw fa-id-badge'],
+    ['contacts', 'Contacts', 'far fa-fw fa-address-card'],
+  ]],
+  ['Automation', [
+    ['jobs', 'Jobs', 'fas fa-fw fa-clock'],
+    ['mods', 'Mods', 'fas fa-fw fa-magic'],
+  ]],
+  ['Passwords and keys', [
+    ['passwords', 'Passwords', 'fas fa-fw fa-unlock-alt'],
+    ['passkeys', 'Passkeys', 'fas fa-fw fa-fingerprint'],
+    ['secrets', 'Secrets', 'fas fa-fw fa-key'],
+  ]],
+  ['Activity', [
+    ['history', 'History', 'fas fa-fw fa-history'],
+    ['downloads', 'Downloads', 'fas fa-fw fa-arrow-down'],
+    ['import', 'Import', 'fas fa-fw fa-file-import'],
+  ]],
 ];
+
+// [id, label, icon classes] for every page, in sidebar order.
+export const PAGES = SECTIONS.flatMap(([, pages]) => pages);
 
 export const DEFAULT_PAGE = 'drives';
 

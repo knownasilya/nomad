@@ -43,6 +43,7 @@ import AiPanel from '../components/AiPanel'
 import Shortcuts from '../components/Shortcuts'
 import HomeDashboard, { type HomeDashboardProps } from '../components/HomeDashboard'
 import FileExplorer, { type ExplorerDrive } from '../components/FileExplorer'
+import { pageFileFor } from '../lib/driveEditor'
 import VersionHistory, { type HistoryDrive } from '../components/VersionHistory'
 import type { HyperRender } from '../components/HyperView'
 import { useBackend, type SpaceJoin, type AiPromptRequest, type AiPromptAnswer, type DriveSearch } from '../lib/useBackend'
@@ -87,6 +88,8 @@ import { showLabel } from '../lib/tooltip'
 import { routeLink, FEED_JS } from '../lib/webLinks'
 import { PULL_REFRESH_JS, parsePullMessage } from '../lib/pullToRefresh'
 import PullIndicator, { type PullIndicatorHandle } from '../components/PullIndicator'
+import { SWIPE_NAV_JS, parseSwipeMessage, swipeNavOn } from '../lib/swipeNav'
+import SwipeIndicator, { type SwipeIndicatorHandle } from '../components/SwipeIndicator'
 import { useRefreshControl } from '../components/PullRefresh'
 import { isWidgetLink, parseWidgetLink, type WidgetLink } from '../lib/widgetLinks'
 import { useSearchWidget } from '../lib/useSearchWidget'
@@ -117,7 +120,7 @@ type Screen =
   | { name: 'calendar'; day?: string } // day: YYYY-MM-DD to show, e.g. from a link in an AI answer
   | { name: 'messages'; personaId?: string; with?: string; link?: string } // a Conversation, or a message link to answer
   | { name: 'chat'; at?: ChatAt } // a shared Space's chat; `at`: the channel or thread a notification named
-  | { name: 'explorer'; drive: ExplorerDrive }
+  | { name: 'explorer'; drive: ExplorerDrive; path?: string | null }
   | { name: 'versions'; drive: HistoryDrive; path?: string } // a drive's version history, or one file's
 type ScreenName = Screen['name']
 
@@ -354,6 +357,7 @@ export default function Browser () {
   const libraryScreen = screens.find((sc) => sc.name === 'library')
   const explorerScreen = screens.find((sc) => sc.name === 'explorer')
   const explorerDrive = explorerScreen?.name === 'explorer' ? explorerScreen.drive : null
+  const explorerPath = explorerScreen?.name === 'explorer' ? explorerScreen.path ?? null : null
   // FileExplorer renders nothing without a drive, so keep the last one while its Modal slides away.
   const lastExplorerDrive = useRef<ExplorerDrive | null>(null)
   if (explorerDrive) lastExplorerDrive.current = explorerDrive
@@ -975,6 +979,9 @@ export default function Browser () {
   // finger pulled, the circle over the content area follows, and letting go past the line reloads.
   const pullRef = useRef<PullIndicatorHandle>(null)
   useEffect(() => { pullRef.current?.reset() }, [activeId])
+  // Swipe sideways across a page to go back or forward (lib/swipeNav.ts), the same way.
+  const swipeRef = useRef<SwipeIndicatorHandle>(null)
+  useEffect(() => { swipeRef.current?.reset() }, [activeId])
 
   // Messages posted by a tab's page WebView (the one on screen or one kept loaded behind it): in-page
   // link navigation, captured console output, in-page nomad.* calls (the NOMAD_SHIM bridge), and
@@ -988,6 +995,11 @@ export default function Browser () {
       if (msg.type === 'pull') {
         const pull = parsePullMessage(msg)
         if (pull && tabId === activeIdRef.current && !fullscreenTabs.current.has(tabId)) pullRef.current?.pull(pull.y, pull.end)
+      }
+      // A sideways swipe across the page (SWIPE_NAV_JS), the same way, unless Settings turned it off.
+      else if (msg.type === 'swipe') {
+        const swipe = parseSwipeMessage(msg)
+        if (swipe && swipeNavOn() && tabId === activeIdRef.current && !fullscreenTabs.current.has(tabId)) swipeRef.current?.swipe(swipe.x, swipe.end)
       }
       else if (msg.type === 'navigate' && typeof msg.url === 'string') navigate(tabId, msg.url)
       // A web tab showing an RSS or Atom feed as XML (FEED_JS).
@@ -1220,10 +1232,11 @@ export default function Browser () {
 
   // Open the file explorer/editor for a drive you own (carries an `ns`), over My Library when it
   // was opened from there.
-  const openExplorer = useCallback((d: SavedDrive) => {
+  // With `path`, that file opens in the code editor (Edit this page).
+  const openExplorer = useCallback((d: SavedDrive, path?: string | null) => {
     if (!d.ns) return
     setMenuOpen(false)
-    openScreen({ name: 'explorer', drive: { url: d.url, key: hyperKeyOf(d.url), name: d.name, type: d.type, ns: d.ns } })
+    openScreen({ name: 'explorer', drive: { url: d.url, key: hyperKeyOf(d.url), name: d.name, type: d.type, ns: d.ns }, path: path ?? null })
   }, [openScreen])
 
   // A collaborative drive's version history (or one file's), over the screen it was opened from.
@@ -1731,6 +1744,15 @@ export default function Browser () {
   // Go back in the active tab. Shared by the on-screen back button and Android's hardware back so
   // the two always agree.
   const goBackActive = useCallback((): boolean => step(activeIdRef.current, -1), [step])
+  // Which ways the tab on screen can step (for the swipe's arrow): planStep with no side effects.
+  const canStepActive = useCallback(() => {
+    const tab = tabsRef.current.find((tb) => tb.id === activeIdRef.current)
+    if (!tab) return { back: false, forward: false }
+    return {
+      back: planStep(tab, -1, !!tab.webCanGoBack).type !== 'none',
+      forward: planStep(tab, 1, !!tab.webCanGoForward).type !== 'none'
+    }
+  }, [])
 
   // Android hardware back navigates back instead of exiting the app (lib/navStack.ts backAction).
   // The recent-sites card, where an address is typed, is a Modal and closes on back by itself.
@@ -2096,6 +2118,7 @@ export default function Browser () {
         })}
         {/* After the panes, so it draws over the page's WebView. */}
         {active.kind !== 'home' && <PullIndicator ref={pullRef} loading={active.loading} onRefresh={reload} />}
+        {active.kind !== 'home' && <SwipeIndicator ref={swipeRef} canGo={canStepActive} onGo={(dir) => step(activeIdRef.current, dir === 'back' ? -1 : 1)} />}
       </View>
 
       <UpdateBanner />
@@ -2138,15 +2161,14 @@ export default function Browser () {
             { label: 'Reader', icon: 'rss', onPress: () => openScreen({ name: 'reader' }) },
             { label: 'Notes', icon: 'sticky-note', onPress: () => openScreen({ name: 'notes' }) },
             { label: 'Calendar', icon: 'calendar-alt', onPress: () => openScreen({ name: 'calendar' }) },
-            { label: 'Contacts', icon: 'address-book', onPress: () => openScreen({ name: 'contacts' }) },
             { label: 'Assets', icon: 'folder-open', onPress: () => openScreen({ name: 'assets' }) },
             { label: 'Messages', icon: 'comments', onPress: () => openScreen({ name: 'messages' }) },
-            { label: 'Chat', icon: 'hashtag', onPress: () => openScreen({ name: 'chat' }) },
-            { label: 'AI Jobs', icon: 'clock', onPress: () => openScreen({ name: 'jobs' }) },
-            { label: 'Personas', icon: 'id-badge', onPress: () => openScreen({ name: 'personas' }) }
+            { label: 'Chat', icon: 'hashtag', onPress: () => openScreen({ name: 'chat' }) }
+            // Personas, Contacts, AI Jobs and Devices are on My Library's More page (#295).
           ],
           [
             // Only for a drive this phone owns, and hosting only for one it doesn't.
+            { label: 'Edit this page', icon: 'code', hidden: !ownedActive || !pageFileFor(active.url), onPress: () => ownedActive && openExplorer(ownedActive, pageFileFor(active.url)) },
             { label: 'Edit files', icon: 'folder-open', hidden: !ownedActive, onPress: () => ownedActive && openExplorer(ownedActive) },
             { label: activeHosted ? 'Stop hosting this drive' : 'Host this drive', icon: 'server', active: !!activeHosted, hidden: !canHostActive, onPress: toggleHosting },
             { label: 'Developer tools', icon: 'code', onPress: () => { viewSource(); openScreen({ name: 'devtools' }) } }
@@ -2257,7 +2279,8 @@ export default function Browser () {
         iconFor={favicons.iconFor}
         onOpen={openFromLibrary}
         onCreateDrive={createDrive}
-        onEditDrive={openExplorer}
+        onEditDrive={(d) => openExplorer(d)}
+        onOpenScreen={(name) => openScreen({ name })}
         onRemoveDrive={persist.removeDrive}
         onRemoveBookmark={(url) => persist.toggleBookmark(url, '')}
         onClearHistory={persist.clearHistory}
@@ -2432,6 +2455,7 @@ export default function Browser () {
       <FileExplorer
         visible={!!explorerDrive}
         drive={explorerDrive ?? lastExplorerDrive.current}
+        openPath={explorerPath}
         backend={backend}
         onClose={closeExplorer}
         onHistory={(path) => { const d = explorerDrive ?? lastExplorerDrive.current; if (d) openVersions(d, path) }}
@@ -2551,7 +2575,7 @@ function TabPane ({
       userAgent={tab.desktop ? DESKTOP_UA : BROWSER_UA}
       onMessage={(e) => onMessage(e.nativeEvent.data)}
       injectedJavaScriptBeforeContentLoaded={CONSOLE_SHIM + WEB_NOMAD_SHIM}
-      injectedJavaScript={FEED_JS + FAVICON_JS + THEME_COLOR_JS + PAGE_BG_JS + FULLSCREEN_JS + PULL_REFRESH_JS}
+      injectedJavaScript={FEED_JS + FAVICON_JS + THEME_COLOR_JS + PAGE_BG_JS + FULLSCREEN_JS + PULL_REFRESH_JS + SWIPE_NAV_JS}
       // A page's fullscreen (a video's button, element.requestFullscreen()) fills the screen.
       allowsFullscreenVideo
       onRenderProcessGone={onRendererGone}

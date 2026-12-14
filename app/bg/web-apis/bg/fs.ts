@@ -17,6 +17,8 @@ import autobaseAPI from './autobase';
 import * as filesystem from '../../filesystem/index';
 import * as drives from '../../hyper/drives';
 import * as drafts from '../../hyper/drafts';
+import * as spaceApps from '../../hyper/space-apps';
+import { skipsDraft } from '../../../../shared/draft-rules.mjs';
 import * as capabilities from '../../hyper/capabilities';
 import { capCovers, isScoped } from '../../hyper/capability-rules.mjs';
 import { PermissionsError } from 'beaker-error-constants';
@@ -231,16 +233,21 @@ async function _baseInfo(ctx, url, access = 'drive') {
 }
 
 // Only an Autobase Drive has a Draft. `{ draft:false }` writes live; `{ draft:true }` stages; with
-// neither, the Drive's own Draft Mode decides.
-async function _wantsDraft(isAutobase, baseKey, o) {
-  return isAutobase && o.draft !== false && (o.draft === true || (await drafts.getMode(baseKey)));
+// neither, the Drive's own Draft Mode decides, except for the paths the user set to skip it (#292).
+const _needsApproval = (baseKey) => spaceApps.needsApproval(baseKey).catch(() => false);
+
+async function _wantsDraft(isAutobase, baseKey, o, path = '') {
+  if (!isAutobase || o.draft === false) return false;
+  if (o.draft === true) return true;
+  if (!(await drafts.getMode(baseKey))) return false;
+  return !(path && skipsDraft(path, await drafts.getLivePaths(baseKey)));
 }
 
 // Whether a write to `url` with these opts stages into the Draft rather than going live. The AI's
 // drive tools ask this so they read back what they wrote (bg/ai.ts executeTool).
 export async function writeStagesInDraft(ctx, url, opts = {}) {
-  const { isAutobase, baseKey } = await _baseInfo(ctx, url, 'read');
-  return _wantsDraft(isAutobase, baseKey, _opts(opts));
+  const { isAutobase, baseKey, path } = await _baseInfo(ctx, url, 'read');
+  return _wantsDraft(isAutobase, baseKey, _opts(opts), path);
 }
 
 // Stage a write instead of dispatching, when the Drive is in Draft Mode. Returns { staged } and, when
@@ -248,7 +255,7 @@ export async function writeStagesInDraft(ctx, url, opts = {}) {
 async function _stageWrite(ctx, url, kind, data, opts) {
   const o = _opts(opts);
   const { api, url: u, isAutobase, baseKey, path } = await _baseInfo(ctx, url, 'write');
-  if (!(await _wantsDraft(isAutobase, baseKey, o))) return { staged: false, api, u };
+  if (!(await _wantsDraft(isAutobase, baseKey, o, path))) return { staged: false, api, u };
   if (kind === 'del') await drafts.stageDel(baseKey, path);
   else await drafts.stagePut(baseKey, path, _toBuffer(data, o), { executable: o.executable });
   return { staged: true, api, u };
@@ -530,14 +537,26 @@ const fsAPI = {
       drafts.getMode(baseKey),
       drafts.listDraft(baseKey),
     ]);
-    return { mode, changes };
+    // `approval`: this person's changes to this app of a shared Space are sent for approval rather
+    // than published (#302); a trusted page's Publish then sends them.
+    const approval = await _needsApproval(baseKey);
+    return approval ? { mode, changes, approval } : { mode, changes };
   },
   // opts: { paths?: string[], force?: boolean } → { published, conflicts }. This is the point where
   // staged Draft content actually lands in the shared Autobase log, so it needs the same cross-drive
   // write permission as put/del — the other Draft lifecycle methods stay ambient (device-private).
-  async publishDraft(url, opts = {}) {
+  async publishDraft(url, opts: any = {}) {
     await _assertWrite(this, url);
     const { baseKey } = await _baseInfo(this, url);
+    // An app whose owner wants this person's changes approved: Nomad's own pages (the editor, the
+    // explorer, the location bar's Draft menu) send the Draft for approval instead (#302). A site
+    // can't send one for the user.
+    if (await _needsApproval(baseKey)) {
+      if (!this?.sender || !wcTrust.isWcTrusted(this.sender))
+        throw new Error('Changes to this drive need approval. Send them from the editor or the Draft menu');
+      const proposal = await spaceApps.propose(baseKey, { note: opts?.note || '' });
+      return { published: [], conflicts: [], proposal };
+    }
     return drafts.publish(baseKey, opts);
   },
   // opts: { paths?: string[] } → { discarded }.

@@ -83,3 +83,15 @@ editor-app .toolbar button.active {
   background: rgba(255, 255, 255, 0.14);
   color: #fff;
 }
+
+/* the open file skips the Draft (#292) */
+editor-app .toolbar .draft-live {
+  align-self: center;
+  margin: 0 4px;
+  padding: 1px 6px;
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  border-radius: 8px;
+  font-size: 11px;
+  white-space: nowrap;
+  opacity: 0.85;
+}

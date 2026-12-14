@@ -26,6 +26,14 @@ async function profileTitle(url) {
   }
 }
 
+// shared/space-apps.mjs LEVEL_LABELS, and how they read after "you".
+const LEVEL_NAMES = { edit: 'Can edit', approve: 'Edits need approval', view: 'Can view' };
+const LEVEL_TEXT = {
+  edit: 'can edit it',
+  approve: 'edit it in a Draft and send it for approval',
+  view: 'can view it',
+};
+
 class DriveEditors extends LitElement {
   static get properties() {
     return {
@@ -37,6 +45,7 @@ class DriveEditors extends LitElement {
       names: { type: Object },
       busy: { type: Boolean },
       asked: { type: String },
+      access: { type: Object }, // nomad.vault.appAccess(): who edits it as an app of a shared Space (#302)
     };
   }
 
@@ -53,6 +62,7 @@ class DriveEditors extends LitElement {
     this.names = {};
     this.busy = false;
     this.asked = '';
+    this.access = null;
   }
 
   updated(changed) {
@@ -65,6 +75,10 @@ class DriveEditors extends LitElement {
   }
 
   async load() {
+    nomad.vault
+      .appAccess(this.url)
+      .then((a) => (this.access = a || null))
+      .catch(() => (this.access = null));
     try {
       this.state = (await nomad.drives.editors(this.url)) || null;
     } catch (e) {
@@ -104,8 +118,36 @@ class DriveEditors extends LitElement {
     }
     return html`
       <link rel="stylesheet" href="nomad://assets/font-awesome.css" />
-      ${this.renderInvite()} ${st.writable ? this.renderOwner() : this.renderAsk()}
+      ${this.renderAccess()} ${this.renderInvite()} ${st.writable ? this.renderOwner() : this.renderAsk()}
       ${this.renderWriters()}
+    `;
+  }
+
+  // An app of a shared Space: what the people in it can do here, and where its owner changes that.
+  renderAccess() {
+    const a = this.access;
+    if (!a) return '';
+    const own = a.editors.filter((m) => m.own).length;
+    const key = (/^hyper:\/\/([0-9a-f]{64})/.exec(this.url) || [])[1] || '';
+    return html`
+      <div class="card ok">
+        <span class="fas fa-fw fa-users"></span>
+        <div class="grow">
+          <div><strong>In ${a.spaceName}</strong>: you ${LEVEL_TEXT[a.mine]}.</div>
+          <div class="hint">
+            People who can edit the Space: ${LEVEL_NAMES[a.everyone]}${own ? `, with ${own} exception${own === 1 ? '' : 's'}` : ''}.
+            Owners always edit.
+          </div>
+        </div>
+        ${a.canChange
+          ? html`<button
+              title="Choose who edits it in My Library"
+              @click=${() => nomad.browser.openUrl(`nomad://library/sharing#app=${key}`, { setActive: true })}
+            >
+              Change
+            </button>`
+          : ''}
+      </div>
     `;
   }
 
