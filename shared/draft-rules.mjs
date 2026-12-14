@@ -24,3 +24,54 @@ export function stagedSizeError (size) {
   if (n <= MAX_STAGED_BYTES) return ''
   return `That file is too large for a Draft (${mb(n)}; a Draft holds files up to ${mb(MAX_STAGED_BYTES)})`
 }
+
+// Paths that skip the Draft (#292). While a Drive is in Draft Mode, a write to one of these goes
+// straight to the Drive, as with `{ draft: false }`; `{ draft: true }` still stages it. A path is a
+// file (`/data/scores.json`) or a folder ending in `/` (`/comments/`), which covers everything in it.
+// They live with the Draft Mode toggle in the Vault (`mode.json` `live`), so all the user's Devices
+// follow them.
+
+export const MAX_LIVE_PATHS = 50
+
+/**
+ * The paths cleaned: each starts with `/`, no `.`/`..` parts, no duplicates, at most MAX_LIVE_PATHS.
+ * @param {unknown} list
+ * @returns {string[]}
+ */
+export function cleanLivePaths (list) {
+  const out = []
+  for (const raw of Array.isArray(list) ? list : []) {
+    if (typeof raw !== 'string') continue
+    let p = raw.trim().replace(/\\/g, '/').replace(/\/{2,}/g, '/')
+    if (!p) continue
+    if (!p.startsWith('/')) p = `/${p}`
+    if (p === '/' || p.split('/').some((part) => part === '.' || part === '..')) continue
+    if (p.length > 500 || out.includes(p)) continue
+    out.push(p)
+    if (out.length >= MAX_LIVE_PATHS) break
+  }
+  return out
+}
+
+/**
+ * Whether a write to `path` skips the Draft: it is one of `live`, or inside a folder of it.
+ * @param {string} path
+ * @param {string[]} live
+ */
+export function skipsDraft (path, live) {
+  const p = String(path || '').startsWith('/') ? String(path) : `/${path}`
+  return (live || []).some((l) => (l.endsWith('/') ? p.startsWith(l) || `${p}/` === l : p === l))
+}
+
+/**
+ * `live` with `path` added, or taken away when it is there. A folder is kept with its trailing `/`.
+ * @param {string[]} live
+ * @param {string} path
+ * @param {boolean} isFolder
+ */
+export function toggleLivePath (live, path, isFolder) {
+  const p = cleanLivePaths([String(path || '').replace(/\/+$/, '') + (isFolder ? '/' : '')])[0]
+  if (!p) return cleanLivePaths(live)
+  const list = cleanLivePaths(live)
+  return list.includes(p) ? list.filter((l) => l !== p) : cleanLivePaths([...list, p])
+}

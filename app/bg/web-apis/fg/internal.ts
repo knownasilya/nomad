@@ -172,6 +172,9 @@ export const setup = function (rpc) {
   internal.drives.restorePreview = drivesRPC.restorePreview;
   internal.drives.restoreDrive = drivesRPC.restoreDrive;
   internal.drives.searchFiles = drivesRPC.searchFiles;
+  // Paths that skip a drive's Draft (#292; the editor's files panel).
+  internal.drives.draftLivePaths = drivesRPC.draftLivePaths;
+  internal.drives.setDraftLivePaths = drivesRPC.setDraftLivePaths;
   internal.drives.configure = drivesRPC.configure;
   internal.drives.remove = drivesRPC.remove;
   internal.drives.listTrash = drivesRPC.listTrash;

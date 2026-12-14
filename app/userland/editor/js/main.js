@@ -22,6 +22,7 @@ import { importDropped } from './drop-import';
 import { addedMessage, fileToOpen } from './file-drop';
 import { readWrap, wrapKind, wrapLabel, wrapOption, writeWrap } from './word-wrap';
 import { editorPageTitle } from './page-title';
+import { skipsDraft, toggleLivePath } from '../../../../shared/draft-rules.mjs';
 
 const IS_MAC = navigator.platform.includes('Mac');
 
@@ -50,6 +51,8 @@ class EditorApp extends LitElement {
       draftMode: { type: Boolean },
       draftCount: { type: Number },
       draftConflicts: { type: Number },
+      // paths that skip the Draft (#292): a write there goes straight to the drive
+      draftLive: { type: Array },
     };
   }
 
@@ -143,6 +146,7 @@ class EditorApp extends LitElement {
     this.draftMode = false;
     this.draftCount = 0;
     this.draftConflicts = 0;
+    this.draftLive = [];
 
     // The shell's unified AI sidebar (app/fg/shell-window/ai-sidebar.js) runs outside this app's
     // own DOM, so it reaches these hooks via a window global instead of a host property/callback —
@@ -739,6 +743,19 @@ class EditorApp extends LitElement {
         disabled: this.readOnly,
         click: () => this.onClickImportFolders(importInto),
       });
+      // Draft Mode stages every write; a file or folder here can go straight to the drive (#292).
+      if (this.isCollaborative && !this.readOnly) {
+        const live = skipsDraft(item.path, this.draftLive);
+        const marked = this.draftLive.includes(isFolder ? `${item.path.replace(/\/+$/, '')}/` : item.path);
+        items.push({ type: 'separator' });
+        items.push({
+          label: marked
+            ? `Stop skipping the Draft for this ${isFolder ? 'folder' : 'file'}`
+            : `Skip the Draft for this ${isFolder ? 'folder' : 'file'}`,
+          disabled: live && !marked, // covered by a folder above it
+          click: () => this.onToggleDraftLive(item.path, isFolder),
+        });
+      }
       items.push({ type: 'separator' });
       items.push({
         label: 'Rename',
@@ -1060,6 +1077,13 @@ class EditorApp extends LitElement {
                   ? ` (${this.draftCount})`
                   : ''}
               </button>
+              ${this.draftMode && this.resolvedPath && skipsDraft(this.resolvedPath, this.draftLive)
+                ? html`<span
+                    class="draft-live"
+                    title="This file skips the Draft: saving writes it straight to the drive. Right-click it in the files panel to change that."
+                    >Saves live</span
+                  >`
+                : ''}
               ${this.draftMode
                 ? html`
                     <button
@@ -1118,10 +1142,26 @@ class EditorApp extends LitElement {
       this.draftMode = !!mode;
       this.draftCount = changes.length;
       this.draftConflicts = changes.filter((c) => c.conflict).length;
+      this.draftLive = await nomad.drives.draftLivePaths(this.origin).catch(() => []);
     } catch {
       this.draftMode = false;
       this.draftCount = 0;
       this.draftConflicts = 0;
+    }
+  }
+
+  async onToggleDraftLive(path, isFolder) {
+    try {
+      const next = toggleLivePath(this.draftLive, path, isFolder);
+      const added = next.length > this.draftLive.length;
+      this.draftLive = await nomad.drives.setDraftLivePaths(this.origin, next);
+      toast.create(
+        added
+          ? `${path} saves straight to the drive, even in Draft Mode`
+          : `${path} goes through the Draft again`
+      );
+    } catch (e) {
+      toast.create(e.message || String(e), 'error');
     }
   }
 

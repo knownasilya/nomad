@@ -1,7 +1,7 @@
 import b4a from 'b4a'
 import { makeMetadata, decodeInlineJson } from '../../../shared/fs-core.mjs'
 import { DRIVE_AUTOBASE } from '../../rpc-commands.mjs'
-import { stagedSizeError } from '../../../shared/draft-rules.mjs'
+import { cleanLivePaths, stagedSizeError } from '../../../shared/draft-rules.mjs'
 
 // Mobile side of Drive Draft Mode (ADR-0012). Mirrors app/bg/hyper/drafts.js: Drafts live in the
 // Vault (already multi-writer across the user's devices), so staging on the phone syncs to desktop
@@ -54,16 +54,27 @@ async function readEntry (vault, baseKey, path) {
   return node ? decodeInlineJson(node.value, b4a) : null
 }
 
-export async function getMode (vault, baseKey) {
-  if (!vault) return false
+async function modeRecord (vault, baseKey) {
+  if (!vault) return null
   const node = await vault.view.get(modePath(baseKey)).catch(() => null)
-  const rec = node ? decodeInlineJson(node.value, b4a) : null
+  return node ? decodeInlineJson(node.value, b4a) : null
+}
+
+export async function getMode (vault, baseKey) {
+  const rec = await modeRecord(vault, baseKey)
   return !!(rec && rec.on)
+}
+
+// The paths that skip the Draft (#292), set on desktop and kept with the mode in the Vault.
+export async function getLivePaths (vault, baseKey) {
+  const rec = await modeRecord(vault, baseKey)
+  return cleanLivePaths(rec && rec.live)
 }
 
 export async function setMode (vault, baseKey, on) {
   requireVault(vault)
-  await vault.append(inlineOp(modePath(baseKey), { on: !!on }))
+  const live = await getLivePaths(vault, baseKey)
+  await vault.append(inlineOp(modePath(baseKey), live.length ? { on: !!on, live } : { on: !!on }))
   await vault.update()
   return { on: !!on }
 }
