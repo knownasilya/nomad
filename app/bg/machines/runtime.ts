@@ -143,7 +143,7 @@ export async function removeDisk(): Promise<void> {
   await fs.rm(diskPath(), { force: true });
 }
 
-export async function diskBytes(): Promise<number> {
+export async function diskBytes(root: string = machinesDir()): Promise<number> {
   let total = 0;
   const walk = async (dir: string) => {
     let entries: import('fs').Dirent[] = [];
@@ -166,7 +166,7 @@ export async function diskBytes(): Promise<number> {
       }
     }
   };
-  await walk(machinesDir());
+  await walk(root);
   return total;
 }
 

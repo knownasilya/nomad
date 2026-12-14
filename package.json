@@ -69,6 +69,7 @@
     "@lezer/markdown": "^1.4.3",
     "@types/node": "^25.9.1",
     "@types/three": "^0.187.0",
+    "@unoci/cli": "0.1.1",
     "@xmldom/xmldom": "^0.9.12",
     "electron": "^45.3.3",
     "electron-builder": "^26.18.0",

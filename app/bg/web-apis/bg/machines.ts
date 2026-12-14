@@ -40,6 +40,13 @@ export default {
     await machines.stop();
   },
 
+  // The containers `docker` started in the machine (ADR-0050 amendment 6) run beside it, in
+  // processes of their own: this stops them all.
+  async stopContainers() {
+    from(this, SETTINGS, 'Only Settings can stop the Linux machine’s containers');
+    return machines.stopContainers();
+  },
+
   async reset() {
     from(this, SETTINGS, 'Only Settings can reset the Linux machine');
     await machines.reset();
