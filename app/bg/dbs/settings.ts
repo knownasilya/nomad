@@ -62,6 +62,7 @@ const GLOBAL_SETTINGS = new Set([
   'sync_open_tabs',
   'inbox_notify',
   'notify_jobs',
+  'passwords_offer_save',
   'notify_space_notices',
   'notify_prompts',
   'notify_calendar',
@@ -110,6 +111,8 @@ export const setup = async function (opts: { userDataPath: string; homePath?: st
     // OS notifications on this computer (bg/ui/desktop-notifications.js): a Job's result, another
     // member's notice in a shared Space, and a permission prompt that waits while Nomad isn't in front.
     notify_jobs: 1,
+    // Offer to save a password when the user signs in to a site (bg/ui/passwords.ts, #303).
+    passwords_offer_save: 1,
     notify_space_notices: 1,
     notify_prompts: 1,
     // Reminders for calendar events that have one (shared/calendar.mjs remindersBetween).

@@ -30,5 +30,24 @@ const cssStr = css`
     font-weight: 400;
     color: var(--text-color--light);
   }
+
+  /* Passwords (views/passwords.js) share these cards. */
+  .switch-row {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 13px;
+    color: var(--text-color--default);
+  }
+
+  .summary .dots {
+    letter-spacing: 1px;
+  }
+
+  .summary code.password {
+    font-size: 12px;
+    color: var(--text-color--default);
+    user-select: all;
+  }
 `;
 export default cssStr;

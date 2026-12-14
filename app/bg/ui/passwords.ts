@@ -1,0 +1,142 @@
+// Saved passwords (#303, ADR-0056): asking to save one when the user signs in, and the page context
+// menu's Fill Password and Suggest Strong Password. The page's side is
+// fg/webview-preload/passwords.ts; the store is ../passwords/store.ts; the rules app/lib/passwords.ts.
+//
+// The site is always read from the frame that sent the sign-in (top frame only), never from the
+// page. A password reaches a page only when the user picks it in the menu, and only that page's own
+// origin's logins (or its site's other subdomains', labelled) are offered there.
+
+import { ipcMain, clipboard } from 'electron';
+import crypto from 'crypto';
+import { getDomain } from 'tldts';
+import * as store from '../passwords/store';
+import * as P from '../../lib/passwords';
+import * as modals from './subwindows/modals';
+import * as tabManager from './tabs/manager';
+import * as settingsDb from '../dbs/settings';
+import * as logLib from '../logger';
+
+const logger = logLib.get().child({ category: 'browser', subcategory: 'passwords' });
+const PRELOAD_WORLD = 999;
+const PAGE_CALL_TIMEOUT = 600;
+
+const siteOf = (host: string) => getDomain(host, { allowPrivateDomains: true }) || (host === 'localhost' ? host : null);
+
+export function setup() {
+  store.load().catch(() => {});
+  ipcMain.on('nomad-passwords:submitted', (e, login) => {
+    onSubmitted(e, login).catch((err) => logger.warn('Couldn’t offer to save a password', { error: err?.message }));
+  });
+}
+
+async function offerSave(): Promise<boolean> {
+  const v = await settingsDb.get('passwords_offer_save').catch(() => 1);
+  return v === undefined || v === null || !!Number(v);
+}
+
+async function onSubmitted(e: Electron.IpcMainEvent, login: any) {
+  const frame = e.senderFrame;
+  if (!frame || frame.parent) return; // the tab's own page only
+  const origin = P.originOf(frame.url);
+  if (!origin) return;
+  let username = typeof login?.username === 'string' ? login.username.trim().slice(0, P.MAX_USERNAME) : '';
+  const password = typeof login?.password === 'string' ? login.password : '';
+  if (!password || password.length > P.MAX_PASSWORD) return;
+  if (!(await offerSave()) || (await store.isNever(origin))) return;
+
+  const existing = (await store.list()).filter((l) => l.origin === origin);
+  // A change-password form has no username field: it is the one login Nomad has for the site.
+  if (!username && existing.length === 1) username = existing[0].username;
+  const withMatch = await Promise.all(existing.map(async (l) => ({ ...l, matches: await store.matches(l.id, password) })));
+  const kind = P.saveKind(withMatch, username);
+  if (!kind) return;
+
+  const wc = e.sender;
+  const tab = tabManager.findTab(wc);
+  if (!tab) return;
+  const status = await store.encryptionStatus();
+  const host = P.hostOf(origin);
+  let answer: any;
+  try {
+    answer = await modals.create(wc, 'save-password', {
+      kind,
+      username,
+      site: { host, origin, secure: origin.startsWith('https:') || origin.startsWith('hyper:'), icon: `asset:favicon:${origin}/` },
+      canSave: status.ok,
+      reason: status.reason,
+    });
+  } catch (err: any) {
+    if (err?.name !== 'ModalActiveError') logger.warn('Save password prompt failed', { error: err?.message });
+    return;
+  }
+  if (answer?.action === 'save') {
+    const name = typeof answer.username === 'string' ? answer.username.trim().slice(0, P.MAX_USERNAME) : username;
+    await store.save({ origin, username: name, password });
+  } else if (answer?.action === 'never') {
+    await store.setNever(origin, true);
+  }
+}
+
+function callPage(wc: Electron.WebContents, expr: string): Promise<any> {
+  const code = `(window.__nomadPasswords ? window.__nomadPasswords.${expr} : null)`;
+  return Promise.race([
+    wc.executeJavaScriptInIsolatedWorld(PRELOAD_WORLD, [{ code }]),
+    new Promise((resolve) => setTimeout(() => resolve(null), PAGE_CALL_TIMEOUT)),
+  ]).catch(() => null);
+}
+
+/** Context menu items for a right-click in a sign-in form: a group of its own, or none. */
+export async function menuItems(wc: Electron.WebContents, props: Electron.ContextMenuParams): Promise<any[]> {
+  if (!props.isEditable) return [];
+  if (props.frame && props.frame.parent) return [];
+  const origin = P.originOf(props.pageURL);
+  if (!origin) return [];
+  const ctx = await callPage(wc, 'context()');
+  if (!ctx || (ctx.field !== 'password' && ctx.field !== 'username')) return [];
+
+  const items: any[] = [];
+  const logins = P.loginsFor(await store.list(), origin, siteOf);
+  if (logins.length) {
+    items.push({
+      label: 'Fill Password',
+      submenu: logins.map((l) => ({
+        label: `${l.username || 'No username'}${l.other ? ` (${P.hostOf(l.origin)})` : ''}`,
+        click: () => fill(wc, l),
+      })),
+    });
+  }
+  if (ctx.field === 'password') {
+    const status = await store.encryptionStatus();
+    items.push({
+      label: 'Suggest Strong Password',
+      click: () => suggest(wc, ctx.rules, status.ok),
+    });
+  }
+  items.push({
+    label: 'Manage Passwords…',
+    click: () => {
+      const win = tabManager.findContainingWindow(wc);
+      if (win) tabManager.create(win, 'nomad://library/passwords', { setActive: true, adjacentActive: true });
+    },
+  });
+  return items;
+}
+
+async function fill(wc: Electron.WebContents, l: P.Login) {
+  try {
+    const pw = await store.reveal(l.id, { use: true });
+    await callPage(wc, `fill(${JSON.stringify(l.username)}, ${JSON.stringify(pw)})`);
+  } catch (err: any) {
+    logger.warn('Couldn’t fill a password', { error: err?.message });
+  }
+}
+
+// Put a strong password for the field's rules in it. Where this computer can't keep passwords, it
+// goes on the clipboard too, so the user has it.
+async function suggest(wc: Electron.WebContents, rules: P.FieldRules, canSave: boolean) {
+  const pw = P.generatePassword(P.rulesFor(rules || {}), (n) => crypto.randomInt(n));
+  await callPage(wc, `suggest(${JSON.stringify(pw)})`);
+  if (!canSave) clipboard.writeText(pw);
+}
+
+export { store };

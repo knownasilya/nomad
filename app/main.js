@@ -43,6 +43,7 @@ import registerContextMenu from './bg/ui/context-menu';
 import * as highlights from './bg/ui/highlights';
 import * as mods from './bg/ui/mods';
 import * as passkeys from './bg/ui/passkeys';
+import * as passwords from './bg/ui/passwords';
 import * as personas from './bg/ui/personas';
 import * as aiMemory from './bg/ai/memory';
 import * as aiSkills from './bg/ai/skills';
@@ -213,6 +214,7 @@ app.on('ready', async function () {
   mods.setup();
   // Websites' passkeys, kept by Nomad on this computer (ADR-0049).
   passkeys.setup();
+  passwords.setup();
   // The user's Personas and the Sessions sites hold (ADR-0031), from the Vault.
   personas.setup();
   // What the user's assistant remembers about them, from the Vault (ADR-0032).
