@@ -378,7 +378,12 @@ export interface NomadResult { ok: boolean; value?: unknown; error?: string }
 // the command an aiLinuxRun prompt shows (app/bg/ai/linux-run.ts linuxPromptOpts), or, kind
 // 'linuxGrow', the sizes an aiLinuxGrow prompt asks for (growPromptOpts).
 export interface AiPromptRequest {
-  kind: 'fetch' | 'request' | 'tab' | 'linux' | 'linuxGrow'
+  kind: 'fetch' | 'request' | 'tab' | 'linux' | 'linuxGrow' | 'assetsDelete'
+  // kind 'assetsDelete': the files the AI wants to remove from Assets (Folder/name), and whether
+  // they are in a shared Space (`space` names it).
+  files?: string[]
+  shared?: boolean
+  space?: string
   // kind 'linuxGrow': what grows (Memory, Processors, Disk) from and to, why, and whether the disk
   // grows (it can't shrink again).
   changes?: { what: string; from: string; to: string }[]

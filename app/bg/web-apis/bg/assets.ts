@@ -20,6 +20,7 @@ import * as vaultApps from './vault-apps';
 import * as as from '../../../../shared/assets.mjs';
 import { addOrigin } from '../../../../shared/ai-origin.mjs';
 import { assetLink } from '../../../../shared/item-links.mjs';
+import { contentMime, editedTags, type AssetEdit } from '../../ai/asset-tools';
 import * as logLib from '../../logger';
 
 const logger = logLib.get().child({ category: 'hyper', subcategory: 'assets' });
@@ -478,25 +479,29 @@ export async function deleteFolder(ctx, path) {
   return { removed: plan.assets.length };
 }
 
+// A PNG's or JPEG's size and a thumbnail (nativeImage reads those two); nothing for anything else,
+// whose thumbnail a page makes later (shared/assets.mjs needsThumb).
+function pictureOf(bytes: Uint8Array, type: string): { thumbFile: Buffer | null; width: number; height: number } {
+  if (type !== 'image/png' && type !== 'image/jpeg') return { thumbFile: null, width: 0, height: 0 };
+  try {
+    const img = nativeImage.createFromBuffer(Buffer.from(bytes));
+    if (img.isEmpty()) return { thumbFile: null, width: 0, height: 0 };
+    const { width, height } = img.getSize();
+    const k = Math.min(1, as.THUMB_SIDE / Math.max(width, height));
+    const thumbFile = img.resize({ width: Math.max(1, Math.round(width * k)), height: Math.max(1, Math.round(height * k)), quality: 'good' }).toJPEG(75);
+    return { thumbFile, width, height };
+  } catch {
+    return { thumbFile: null, width: 0, height: 0 };
+  }
+}
+
 // The AI's saveAsset (ai.ts): bytes it wrote, fetched or read, into Space `space`'s Assets. A
 // picture gets a thumbnail here (nativeImage reads PNG and JPEG). Returns what the model is told.
 // `origin`: the chat that saved it (shared/ai-origin.mjs); the file links back to it (ADR-0047).
 export async function saveForAi(space, { name, mime, bytes, caption, sourceUrl, origin = null }) {
   const place = await placeFor(space, { write: true });
   const type = as.mimeOf(name, mime);
-  let thumbFile = null;
-  let width = 0;
-  let height = 0;
-  if (type === 'image/png' || type === 'image/jpeg') {
-    try {
-      const img = nativeImage.createFromBuffer(bytes);
-      if (!img.isEmpty()) {
-        ({ width, height } = img.getSize());
-        const k = Math.min(1, as.THUMB_SIDE / Math.max(width, height));
-        thumbFile = img.resize({ width: Math.max(1, Math.round(width * k)), height: Math.max(1, Math.round(height * k)), quality: 'good' }).toJPEG(75);
-      }
-    } catch {}
-  }
+  const { thumbFile, width, height } = pictureOf(bytes, type);
   const ai = origin ? addOrigin([], origin, { made: true }) : [];
   const rec = await addTo(place, { file: bytes, thumbFile, name, mime: type, width, height, caption, source: 'ai', sourceUrl, ai });
   return {
@@ -527,4 +532,57 @@ export async function bytesForAi(space, id, max: number): Promise<{ size: number
   if (size > max) return { size };
   const bytes = await readBytes(place, id, false);
   return bytes ? { size, bytes } : null;
+}
+
+// The AI's updateAsset (asset-tools.ts editRequest): Asset `id` in Space `space` with a new name,
+// caption, folder or tags, and new content in place when `edit.content` is given. Anyone who can
+// write the Space renames, moves and tags, as on the Assets page; new content replaces the file,
+// so in a shared Space only whoever added it, or the Space's owner, may (shared/assets.mjs
+// canDelete). The file keeps its id, so links to it still work. `origin`: the chat that changed it
+// (ADR-0047). -> { before, rec }.
+export async function updateForAi(space, id: string, edit: AssetEdit, { origin = null }: { origin?: any } = {}) {
+  const place = await placeFor(space);
+  if (!place.writable || !place.sess) throw new Error('The user can only view this Space, so its Assets can’t be changed');
+  if (!place.sess.writable) throw new Error('This device can’t write to the user’s Vault yet: their other device has to be online until it syncs');
+  const p = as.pathsOf(place.root);
+  const prev = await autobases.readJson(place.sess, p.item(id)).catch(() => null);
+  if (!as.isAsset(prev)) {
+    throw new Error('That file isn’t in Assets any more, or it is an album photo that hasn’t moved into Assets yet (opening Assets moves it).');
+  }
+  if (edit.content && !as.canDelete(prev, who(place))) {
+    throw new Error('Someone else added this file, so only they or the Space’s owner can change what is in it. You can still rename, move or tag it, or save your version as a new file with saveAsset.');
+  }
+  const tags = editedTags(prev.tags, edit);
+  const ai = origin ? addOrigin(prev.ai || [], origin) : prev.ai;
+  let rec: any = as.makeAsset({ id, ...edit.change, ...(tags ? { tags } : {}) }, { ...prev, ai });
+  const ops: any[] = [];
+  if (edit.content) {
+    const { bytes } = edit.content;
+    const type = contentMime(rec.name, edit.content.mime, prev.mime);
+    const pic = pictureOf(bytes, type);
+    rec = as.withContent(rec, { bytes: bytes.length, mime: type, width: pic.width, height: pic.height, thumb: !!pic.thumbFile }, rec.updatedAt);
+    ops.push(await autobases.buildPutBlobOp(place.sess, p.file(id), b4a.from(bytes)));
+    if (pic.thumbFile) ops.push(await autobases.buildPutBlobOp(place.sess, p.thumb(id), pic.thumbFile));
+    else if (prev.thumb) ops.push({ op: 'del', path: p.thumb(id) });
+  }
+  ops.push(await autobases.buildPutInlineOp(place.sess, p.item(id), rec));
+  for (const op of ops) await place.sess.base.append(op);
+  await place.sess.base.update();
+  return { before: prev, rec: forPage(place)(rec) };
+}
+
+// The AI's deleteAsset: Assets `ids` out of Space `space`, after the user's yes. A file someone else
+// added in a shared Space stays (`refused`), as on the Assets page.
+export async function deleteForAi(space, ids: string[]) {
+  const place = await placeFor(space);
+  if (!place.writable || !place.sess) throw new Error('The user can only view this Space, so its Assets can’t be removed');
+  const removed: string[] = [];
+  const refused: string[] = [];
+  const gone: string[] = [];
+  for (const id of ids.filter(as.isAssetId)) {
+    const res = await removeFrom(place, id);
+    (res === 'removed' ? removed : res === 'refused' ? refused : gone).push(id);
+  }
+  if (removed.length) await place.sess.base.update();
+  return { removed, refused, gone };
 }

@@ -51,7 +51,9 @@ describe('vault tools: permissions', () => {
         c.name !== 'searchDrives'
     ).map((c) => c.name);
     expect(gated.sort()).toEqual(Object.keys(VAULT_TOOL_PERMS).sort());
-    expect([...new Set(Object.values(VAULT_TOOL_PERMS))].sort()).toEqual([...VAULT_PERMS].sort());
+    // A removal from Assets asks on every call (`assetsDelete:<n>`), so it isn't asked once a turn.
+    const once = Object.values(VAULT_TOOL_PERMS).filter((p) => p !== 'assetsDelete');
+    expect([...new Set(once)].sort()).toEqual([...VAULT_PERMS].sort());
     // Reading and writing are separate grants for both.
     expect(VAULT_TOOL_PERMS.readNote).toBe('notesRead');
     expect(VAULT_TOOL_PERMS.writeNote).toBe('notesWrite');

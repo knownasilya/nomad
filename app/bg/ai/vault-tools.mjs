@@ -54,11 +54,14 @@ export const VAULT_TOOL_PERMS = {
   // What a live card's Query would show (shared/home-live.mjs); ai-vault.ts also asks the
   // source's own permission (LIVE_SOURCE_PERMS).
   previewLiveData: 'dashboardRead',
-  // The user's Assets (ADR-0044): listing and reading them (asset-tools.ts), and saving a file, which
-  // ai.ts runs, not runVaultTool.
+  // The user's Assets (ADR-0044): listing and reading them (asset-tools.ts), saving a file, which
+  // ai.ts runs, not runVaultTool, and changing one. Removing them asks `assetsDelete:<n>` on every
+  // call, with the files' names (ai-vault.ts runAssetChange), so it isn't one of these grants.
   listAssets: 'assetsRead',
   readAsset: 'assetsRead',
   saveAsset: 'assetsWrite',
+  updateAsset: 'assetsEdit',
+  deleteAsset: 'assetsDelete',
 }
 
 export const VAULT_PERMS = [
@@ -76,6 +79,7 @@ export const VAULT_PERMS = [
   'packagesWrite',
   'assetsRead',
   'assetsWrite',
+  'assetsEdit',
   'dashboardRead',
   'dashboardWrite',
 ]

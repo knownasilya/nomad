@@ -1,15 +1,36 @@
-// The AI reading the user's Assets (ADR-0044 amendment, Dec 2026): listAssets and readAsset. The pure
-// parts: finding an Asset by what the model passes, and what it gets back. bg/web-apis/bg/assets.ts
-// reads the records and the bytes; ai.ts asks `assetsRead` first.
+// The AI and the user's Assets (ADR-0044 amendments, Dec 2026): listAssets and readAsset read them,
+// updateAsset changes one (its text or bytes in place, its name, folder, tags or caption) and
+// deleteAsset removes some. The pure parts: finding an Asset by what the model passes, what a change
+// may be, what the prompts show and what the model gets back. bg/web-apis/bg/assets.ts reads and
+// writes the records and the bytes; ai-vault.ts and ai.ts ask `assetsRead`, `assetsEdit` and
+// `assetsDelete:<n>` first.
 //
 // Assets aren't a drive. A model that was told only "you can't read Assets" went looking for a
 // budget.json in a drive named "budget" (Dec 2026), so every error here says what to call instead.
 
-import { cleanFolder, inFolder, isTextKind, kindOf, KINDS } from '../../../shared/assets.mjs';
+import b4a from 'b4a';
+import {
+  changeTags,
+  cleanFolder,
+  cleanName,
+  inFolder,
+  isTextKind,
+  kindOf,
+  KINDS,
+  MAX_AI_BYTES,
+  MAX_BATCH,
+  MAX_CAPTION,
+  mimeOf,
+  normalizeTags,
+} from '../../../shared/assets.mjs';
 import { assetLink, ASSETS_LINK } from '../../../shared/item-links.mjs';
 import { partFields, textPart } from './text-part.mjs';
 
 export const ASSETS_READ = 'assetsRead';
+// Renaming, moving, tagging and changing a file's content: asked once a turn, like saving one.
+export const ASSETS_EDIT = 'assetsEdit';
+// Removing files: asked on every call, with their names (`assetsDelete:<n>`), in auto mode too.
+export const ASSETS_DELETE = 'assetsDelete';
 
 // A text file is read whole each time a part is asked for, so this is the most readAsset reads.
 // `base64` gives bytes to code up to the same size.
@@ -36,6 +57,7 @@ type Asset = {
   addedAt?: string;
   takenAt?: string;
   source?: string;
+  canDelete?: boolean;
 };
 
 const words = (s: unknown) => String(s || '').toLowerCase().split(/\s+/).filter(Boolean);
@@ -60,6 +82,9 @@ export function assetSummary(a: Asset) {
     bytes: a.bytes || 0,
     addedAt: a.addedAt,
     readable: readsAsText({ ...a, kind }),
+    // In a shared Space only whoever added a file, or the Space's owner, removes it or changes its
+    // content (shared/assets.mjs canDelete).
+    ...(a.canDelete === false ? { canDelete: false } : {}),
     url: assetLink(a.id),
   };
 }
@@ -106,7 +131,7 @@ const closeNames = (list: Asset[], name: string) => {
  * The Asset `args` names: `id`, or `name` (its file name, any case, optionally with its folder:
  * "Budget/budget.json"). An error says what is there instead.
  */
-export function findAsset(list: Asset[], args: any = {}): Asset {
+export function findAsset(list: Asset[], args: any = {}, tool = 'readAsset'): Asset {
   const id = typeof args.id === 'string' ? args.id.trim() : '';
   if (id) {
     const hit = list.find((a) => a.id === id);
@@ -115,7 +140,7 @@ export function findAsset(list: Asset[], args: any = {}): Asset {
   }
   const raw = typeof args.name === 'string' ? args.name.trim() : '';
   if (!raw) {
-    throw new Error('readAsset needs the Asset\'s `id` (from listAssets) or its `name`, e.g. readAsset({ name: "budget.json" })');
+    throw new Error(`${tool} needs the Asset's \`id\` (from listAssets) or its \`name\`, e.g. ${tool}({ name: "budget.json" })`);
   }
   const path = cleanFolder(raw);
   const slash = path.lastIndexOf('/');
@@ -176,5 +201,152 @@ export function withAssetsHint(resolve: (input: unknown) => string) {
       if (/^No drive is named/.test(err?.message || '')) err.message = `${err.message}. ${NOT_A_DRIVE_HINT}`;
       throw err;
     }
+  };
+}
+
+// Changing and removing Assets
+// =
+
+export type AssetEdit = {
+  // A new name, caption, folder ('' is the top) or whole list of tags: what the Assets page edits.
+  change: { name?: string; caption?: string; folder?: string; tags?: string[] };
+  addTags: string[];
+  removeTags: string[];
+  // New content in place of the file's: the text or bytes the model gave, and a type for it.
+  content: { bytes: Uint8Array; mime: string } | null;
+};
+
+const strings = (v: unknown, what: string): string[] => {
+  if (v == null) return [];
+  const list = typeof v === 'string' ? [v] : v;
+  if (!Array.isArray(list) || list.some((t) => typeof t !== 'string')) throw new Error(`\`${what}\` is a list of words, e.g. ["receipts"]`);
+  return list as string[];
+};
+
+/**
+ * What updateAsset was asked to change: at least one of `rename`, `folder`, `tags` (or `addTags` /
+ * `removeTags`), `caption`, and new content as `text` or `base64` (not both). The file is found by
+ * `id` or `name`, so `name` is never a new name.
+ */
+export function editRequest(args: any = {}): AssetEdit {
+  const change: AssetEdit['change'] = {};
+  if (args.rename != null) {
+    if (typeof args.rename !== 'string' || !args.rename.trim()) throw new Error('`rename` is the new file name, with its extension, e.g. "budget-2027.json"');
+    change.name = cleanName(args.rename);
+  }
+  if (args.folder != null) {
+    if (typeof args.folder !== 'string') throw new Error('`folder` is a folder path, e.g. "Taxes/2026", or "" for the top of Assets');
+    change.folder = cleanFolder(args.folder);
+  }
+  if (args.caption != null) {
+    if (typeof args.caption !== 'string') throw new Error('`caption` is a line of text');
+    change.caption = args.caption.slice(0, MAX_CAPTION);
+  }
+  if (args.tags != null) change.tags = normalizeTags(strings(args.tags, 'tags'));
+  const addTags = strings(args.addTags, 'addTags');
+  const removeTags = strings(args.removeTags, 'removeTags');
+  if (change.tags && (addTags.length || removeTags.length)) {
+    throw new Error('Pass `tags` (the whole new list) or `addTags`/`removeTags`, not both');
+  }
+  const given = ['text', 'base64'].filter((k) => args[k] != null);
+  if (given.length > 1) throw new Error('Pass the new content as `text` or as `base64`, not both');
+  let content: AssetEdit['content'] = null;
+  if (given[0] === 'text') {
+    if (typeof args.text !== 'string') throw new Error('`text` must be a string: the whole new text of the file');
+    content = { bytes: b4a.from(args.text), mime: typeof args.mime === 'string' ? args.mime : '' };
+  } else if (given[0] === 'base64') {
+    const raw = String(args.base64).replace(/^data:[^,]*;base64,/, '').replace(/\s+/g, '');
+    if (!/^[A-Za-z0-9+/]*={0,2}$/.test(raw)) throw new Error('`base64` isn’t base64');
+    content = { bytes: b4a.from(raw, 'base64'), mime: typeof args.mime === 'string' ? args.mime : '' };
+  }
+  if (content) {
+    if (!content.bytes.length) throw new Error('That content is empty. To remove the file, use deleteAsset.');
+    if (content.bytes.length > MAX_AI_BYTES) throw new Error(`That file is too big for Assets (at most ${MAX_AI_BYTES / 1048576} MB)`);
+  }
+  if (!Object.keys(change).length && !addTags.length && !removeTags.length && !content) {
+    throw new Error(
+      'updateAsset needs something to change: `text` or `base64` (new content), `rename`, `folder`, `tags`, `addTags`, `removeTags` or `caption`. ' +
+        'To find the file, pass its `id` or `name`.'
+    );
+  }
+  return { change, addTags, removeTags, content };
+}
+
+/**
+ * The type of a file's new content: from its name, else the type the model gave, else the one it had
+ * (a file whose extension says nothing keeps its type).
+ */
+export function contentMime(name: string, given: string, prev = ''): string {
+  const type = mimeOf(name, given);
+  return type === 'application/octet-stream' && prev ? prev : type;
+}
+
+/** The tags an edit leaves on `prev`. */
+export function editedTags(prev: string[] | undefined, edit: AssetEdit): string[] | undefined {
+  if (edit.change.tags) return edit.change.tags;
+  if (!edit.addTags.length && !edit.removeTags.length) return undefined;
+  return changeTags(prev, { add: edit.addTags, remove: edit.removeTags });
+}
+
+/** What updateAsset tells the model: the file as it is now, and what changed. */
+export function editResult(rec: Asset, before: Asset, { content = false }: { content?: boolean } = {}) {
+  const changed = [
+    ...(rec.name !== before.name ? [`renamed from ${before.name}`] : []),
+    ...((rec.folder || '') !== (before.folder || '') ? [`moved to ${rec.folder || 'the top of Assets'}`] : []),
+    ...((rec.tags || []).join('\n') !== (before.tags || []).join('\n') ? ['tags'] : []),
+    ...((rec.caption || '') !== (before.caption || '') ? ['caption'] : []),
+    ...(content ? ['content'] : []),
+  ];
+  return { ...assetSummary(rec), changed };
+}
+
+/**
+ * The Assets deleteAsset names: `id`, `ids`, `name` or `names` (each found as readAsset finds one),
+ * at most MAX_BATCH at once, each once.
+ */
+export function deleteTargets(list: Asset[], args: any = {}): Asset[] {
+  const ids = strings(args.ids, 'ids');
+  const names = strings(args.names, 'names');
+  const asked: any[] = [
+    ...(typeof args.id === 'string' && args.id.trim() ? [{ id: args.id }] : []),
+    ...ids.map((id) => ({ id })),
+    ...(typeof args.name === 'string' && args.name.trim() ? [{ name: args.name }] : []),
+    ...names.map((name) => ({ name })),
+  ];
+  if (!asked.length) {
+    throw new Error('deleteAsset needs the files to remove: `id` or `ids` (from listAssets), or `name` or `names`, e.g. deleteAsset({ name: "old-draft.md" })');
+  }
+  if (asked.length > MAX_BATCH) throw new Error(`deleteAsset removes at most ${MAX_BATCH} files at a time`);
+  const out = new Map<string, Asset>();
+  for (const a of asked) {
+    const hit = findAsset(list, a, 'deleteAsset');
+    out.set(hit.id, hit);
+  }
+  return [...out.values()];
+}
+
+const shownName = (a: Asset) => `${a.folder ? a.folder + '/' : ''}${a.name}`;
+
+/**
+ * What the `assetsDelete` prompt shows: plain strings only. The phone gets them as `request`
+ * (kind 'assetsDelete').
+ */
+export function deletePromptOpts(targets: Asset[], { shared = false, space = '' }: { shared?: boolean; space?: string | null } = {}) {
+  const shown = { files: targets.map(shownName), shared: !!shared, space: space || '' };
+  return { ...shown, request: { kind: 'assetsDelete', ...shown } };
+}
+
+/** What deleteAsset tells the model. */
+export function deleteResult(removed: Asset[], refused: Asset[], gone: Asset[] = []) {
+  return {
+    removed: removed.map(shownName),
+    ...(refused.length
+      ? {
+          refused: refused.map(shownName),
+          why: 'Only the person who added a file, or the Space’s owner, can remove it. Tell the user who can.',
+        }
+      : {}),
+    ...(gone.length ? { alreadyGone: gone.map(shownName) } : {}),
+    url: ASSETS_LINK,
   };
 }

@@ -24,6 +24,7 @@ export function autoModeFor(opts: { auto?: unknown; stage?: unknown } | null | u
  * - jobsWrite, jobWrites: a Job runs later with nobody watching, and can reach the sites its prompt
  *   names after it reads private data (ADR-0030): a yes outlives the chat.
  * - modsWrite: a Mod's script runs on every page of its site, and can send what is there anywhere.
+ * - assetsDelete: removing files from the user's Assets, which nothing can undo.
  */
 const AUTO_ALLOWS = new Set([
   'notesRead',
@@ -34,6 +35,9 @@ const AUTO_ALLOWS = new Set([
   'contactsRead',
   'assetsRead',
   'assetsWrite',
+  // Renaming, moving and tagging a file, or changing its content, like writing a Note. Removing one
+  // (assetsDelete) still asks.
+  'assetsEdit',
   'dashboardRead',
   'dashboardWrite',
   'modsRead',

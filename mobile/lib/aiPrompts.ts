@@ -28,6 +28,7 @@ const VAULT_PROMPTS: Record<string, { icon: IconName; title: string; message: st
   dashboardWrite: { icon: 'home', title: 'Allow AI to change your home page?', message: 'The AI running on your other device wants to change your home page on your computer: pin or remove cards, or change its layout. In a shared Space, everyone in it sees its home page. You can put the layout back from Customize there.' },
   assetsRead: { icon: 'folder-open', title: 'Allow AI to read your Assets?', message: 'The AI running on your other device wants to read the files in this Space’s Assets.' },
   assetsWrite: { icon: 'folder-open', title: 'Allow AI to save to Assets?', message: 'The AI running on your other device wants to save a file to your Assets. In a shared Space, everyone in it sees the file.' },
+  assetsEdit: { icon: 'folder-open', title: 'Allow AI to change your Assets?', message: 'The AI running on your other device wants to change files in this Space’s Assets: what is in them, their names, folders or tags. In a shared Space, everyone in it sees the change.' },
   calendarRead: { icon: 'calendar-alt', title: 'Allow AI to read your calendar?', message: 'The AI running on your other device wants to read your calendar, your household’s, and the calendars you follow.' },
   contactsRead: { icon: 'address-book', title: 'Allow AI to read your contacts?', message: 'The AI running on your other device wants to read this Space’s contacts: names, phone numbers, emails and addresses.' },
   jobsRead: { icon: 'clock', title: 'Allow AI to see your Jobs?', message: 'The AI running on your other device wants to see your AI Jobs and their results.' },
@@ -76,6 +77,12 @@ export function aiPromptText (permission: string, drive?: { name: string; url: s
   // `aiLinuxGrow:<n>`, with the sizes as `request` (kind 'linuxGrow').
   if (/^aiLinuxGrow:\d+$/.test(permission)) {
     return { icon: 'memory', title: 'Allow AI to make Linux bigger?', ...growPrompt(request) }
+  }
+
+  // The AI removing files from Assets (deleteAsset): `assetsDelete:<n>`, with the files as `request`
+  // (kind 'assetsDelete'). Asked every time, auto mode or not.
+  if (/^assetsDelete:\d+$/.test(permission)) {
+    return { icon: 'trash', title: 'Allow AI to remove files?', ...deletePrompt(request) }
   }
 
   const name = drive?.name || 'this drive'
@@ -137,4 +144,16 @@ export function requestLines (r?: AiPromptRequest | null): { text: string; warn?
     }
   }
   return lines
+}
+
+// What a removal from Assets says: where, each file (the first ten), and that it can't be undone.
+export function deletePrompt (r?: AiPromptRequest | null): { message: string; request: { text: string; warn?: boolean }[] } {
+  const files = r && r.kind === 'assetsDelete' && Array.isArray(r.files) ? r.files.map(String) : []
+  const where = r?.shared ? `the Assets of ${r.space || 'this Space'}, which everyone in it sees` : 'your Assets'
+  const what = files.length === 1 ? 'this file' : files.length ? `these ${files.length} files` : 'files'
+  const message = `The AI running on your other device wants to remove ${what} from ${where}. This can’t be undone.`
+  if (!files.length) return { message, request: [{ text: 'The files weren’t sent. Deny unless you know which they are.', warn: true }] }
+  const lines: { text: string; warn?: boolean }[] = files.slice(0, 10).map((text) => ({ text }))
+  if (files.length > 10) lines.push({ text: `and ${files.length - 10} more` })
+  return { message, request: lines }
 }

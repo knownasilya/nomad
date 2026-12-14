@@ -217,3 +217,36 @@ So the user's AI now reads them, still without changing or removing any:
 Pure parts are `app/bg/ai/asset-tools.ts` (tests `tests/unit/asset-tools.test.js`); the records and
 bytes come from `assets.ts` `listForAi`/`bytesForAi`. The phone's AI panel reads them through its
 computer. Pages still can't read Assets.
+
+
+## Amendment: the AI changes, moves and removes Assets (2026-12-14)
+
+With only reading, an edit to a file in Assets came back as a second file beside the first, and the
+user moved, tagged and removed files by hand. The user's AI now does those too:
+
+- `updateAsset({ id } | { name }, …)` changes one file in place. `text` or `base64` replaces its
+  content (up to 100 MB, like `saveAsset`) and keeps its id, so links to it still work; its type
+  comes from its name, else `mime`, else the one it had. `rename`, `folder` (`""` is the top; a new
+  folder exists once a file is in it), `tags` or `addTags`/`removeTags`, and `caption` change what
+  the Assets page edits. New content drops the old thumbnail: a PNG or JPEG gets a new one at once,
+  other kinds from the next Device that shows them (`needsThumb`). The record keeps the chat that
+  changed it (ADR-0047). Rules: `shared/assets.mjs` `withContent`, `asset-tools.ts` `editRequest`.
+- `deleteAsset({ id | ids | name | names })` removes up to `MAX_BATCH` (30) files at once.
+- In a shared Space, renaming, moving and tagging are for anyone who can edit it, as on the page;
+  new content, like removing, only for whoever added the file or the Space's owner (`canDelete`),
+  because it throws away what they added. `listAssets` marks the others `canDelete: false`, and a
+  removal of one comes back `refused` without asking.
+- `updateAsset` asks `assetsEdit` once a turn (the prompt names a shared Space). Auto mode allows
+  it, as it does writing a Note: the files stay on the user's Devices.
+- `deleteAsset` asks `assetsDelete:<n>` on every call, listing the files, and auto mode never
+  answers it: nothing brings a removed file back.
+- A Job gets `saveAsset` and `updateAsset` with the new `assets` write grant (`shared/jobs.mjs`,
+  My Library → Jobs, `saveJob`'s `writes.assets`), and never `deleteAsset`: it can't ask anyone.
+  A run records the files it saved or changed.
+- The phone's AI panel shows both prompts (`mobile/lib/aiPrompts.ts`; the removal's files come as
+  the PROMPT frame's `request`, kind `assetsDelete`). A phone says so with `assetsPrompt` on its
+  REQUEST; an older one, which would show them as a drive edit, doesn't get the two tools
+  (`assetsChange` gate).
+- Both are in `PRIVATE_READS`: what they return names the user's files.
+
+Folders as a whole (rename, remove) stay on the Assets page; the AI moves the files in one.

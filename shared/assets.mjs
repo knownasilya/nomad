@@ -369,6 +369,28 @@ export function makeAsset(f, prev = null, now = new Date().toISOString()) {
   return rec
 }
 
+// `prev` with new file content in place (the user's AI's updateAsset): the same id, name, folder,
+// tags and caption, the new size and type (from its name, else `mime`), and the picture size and
+// thumbnail of the new bytes only. A thumbnail of the old bytes is dropped; a Device that has the
+// file makes a new one (needsThumb).
+/**
+ * @param {any} prev
+ * @param {{ bytes: number, mime?: string, width?: number, height?: number, thumb?: boolean }} f
+ * @param {string} [now]
+ */
+export function withContent(prev, { bytes, mime = '', width = 0, height = 0, thumb = false }, now = new Date().toISOString()) {
+  const base = makeAsset({ id: prev.id }, prev, now)
+  const { width: _w, height: _h, duration: _d, thumb: _t, ...rest } = /** @type {any} */ (base)
+  const type = mimeOf(base.name, mime)
+  /** @type {any} */
+  const rec = { ...rest, mime: type, kind: kindOf(type, base.name), bytes: posInt(bytes, MAX_BYTES) }
+  const w = posInt(width)
+  const h = posInt(height)
+  if (w && h) Object.assign(rec, { width: w, height: h })
+  if (thumb) rec.thumb = true
+  return rec
+}
+
 export function isAsset(rec) {
   return !!rec && rec.type === ASSET_TYPE && isAssetId(rec.id) && typeof rec.name === 'string' && typeof rec.takenAt === 'string'
 }

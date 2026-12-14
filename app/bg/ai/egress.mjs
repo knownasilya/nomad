@@ -55,6 +55,9 @@ export const PRIVATE_READS = new Set([
   'listContacts',
   'listAssets',
   'readAsset',
+  // What they return names the file and its folder, and a change can find one by name.
+  'updateAsset',
+  'deleteAsset',
   // The cards pinned to the home page hold what earlier chats put there.
   'getDashboard',
   'previewLiveData',

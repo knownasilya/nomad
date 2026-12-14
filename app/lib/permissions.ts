@@ -251,7 +251,7 @@ export const PERMS = {
     requiresRefresh: false,
     promptTrusted: true,
   },
-  // The AI reading the user's Assets (listAssets, readAsset; ADR-0044 amendment). It never changes them.
+  // The AI reading the user's Assets (listAssets, readAsset; ADR-0044 amendment).
   assetsRead: {
     persist: 'allow', // dont persist 'deny'
     idempotent: true,
@@ -267,6 +267,25 @@ export const PERMS = {
     idempotent: true,
     alwaysDisallow: false,
     requiresRefresh: false,
+    promptTrusted: true,
+  },
+  // The AI changing files in the user's Assets (updateAsset): new content in place, a new name,
+  // folder, tags or caption. Asked once a turn and never kept, like assetsWrite.
+  assetsEdit: {
+    persist: false,
+    idempotent: true,
+    alwaysDisallow: false,
+    requiresRefresh: false,
+    promptTrusted: true,
+  },
+  // The AI removing files from the user's Assets (deleteAsset). Nothing brings them back, so it is
+  // asked on every call, naming the files; the param numbers it. Auto mode never answers it.
+  assetsDelete: {
+    persist: false,
+    idempotent: false,
+    alwaysDisallow: false,
+    requiresRefresh: false,
+    dangerous: true,
     promptTrusted: true,
   },
   // The AI's access to the user's home page (ADR-0048): its layout and the cards pinned to it.
@@ -503,6 +522,8 @@ export const PERM_ICONS = {
   contactsRead: 'far fa-address-book',
   assetsRead: 'fas fa-folder-open',
   assetsWrite: 'fas fa-folder-open',
+  assetsEdit: 'fas fa-folder-open',
+  assetsDelete: 'fas fa-trash',
   dashboardRead: 'fas fa-home',
   dashboardWrite: 'fas fa-home',
   modsRead: 'fas fa-magic',
@@ -592,6 +613,28 @@ export function renderPermDesc({ html, bg, url, permId, permParam, permOpts }) {
             everyone in it sees</span
           >`
         : 'Let the AI assistant save files to your Assets';
+    case 'assetsEdit':
+      return permOpts?.shared
+        ? html`<span
+            >Let the AI assistant change files in the Assets of <strong>${permOpts.space || 'this Space'}</strong>,
+            which everyone in it sees: their content, names, folders and tags</span
+          >`
+        : 'Let the AI assistant change files in your Assets: their content, names, folders and tags';
+    case 'assetsDelete': {
+      const files = Array.isArray(permOpts?.files) ? permOpts.files.map(String) : [];
+      const shown = files.slice(0, 10);
+      const where = permOpts?.shared
+        ? html`the Assets of <strong>${permOpts.space || 'this Space'}</strong>, which everyone in it sees`
+        : 'your Assets';
+      return html`<span
+        >Remove ${files.length === 1 ? 'this file' : files.length ? `these ${files.length} files` : 'files'} from ${where}:
+        <ul class="plan-steps">
+          ${shown.map((f) => html`<li><strong>${f}</strong></li>`)}
+          ${files.length > shown.length ? html`<li>and ${files.length - shown.length} more</li>` : ''}
+        </ul>
+        <span class="plan-note">This can’t be undone.</span></span
+      >`;
+    }
     case 'dashboardRead':
       return 'Let the AI assistant read your home page: its layout, the cards pinned to it, and what a live card shows';
     case 'dashboardWrite':

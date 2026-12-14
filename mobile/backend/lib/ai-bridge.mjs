@@ -187,7 +187,10 @@ export function createAiBridge ({ swarm, getVault }) {
           // turn may run commands on the computer's Linux machine (ADR-0050 amendment 1).
           linuxPrompt: opts.personal === true,
           // …and the prompt to make that machine bigger (growLinuxMachine, ADR-0050 amendment 4).
-          linuxGrowPrompt: opts.personal === true
+          linuxGrowPrompt: opts.personal === true,
+          // …and the prompts to change and remove files in Assets (updateAsset, deleteAsset), so the
+          // AI panel's turn may do those.
+          assetsPrompt: opts.personal === true
         }
       })
       if (steer) {
