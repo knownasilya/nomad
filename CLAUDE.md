@@ -122,7 +122,15 @@ the folder `file:///drive` through `drive-fs.ts` (a file system overlay over `no
 paths, so it diffs cached listings), and Nomad's commands (Draft Mode status item, View file, Open in
 Terminal, Import/Export, Skip the Draft, Open in the Classic Editor) are a local extension in
 `nomad-commands.ts`. Routing and CSPs are `app/lib/editor-route.ts` and `bg/protocols/nomad.ts`
-(`?classic=1` keeps the classic editor). Tests `tests/unit/editor-vscode.test.js`.
+(`?classic=1` keeps the classic editor). The same extension has File Details (size and
+times; custom metadata fields only on old Hyperdrives, since an Autobase drive keeps none), Fork This
+Drive (offered on a read-only drive), and `window.__nomadAiHost` for the AI Sidebar (the drive, the
+open file, save before a run, reload after the AI writes); pure parts `editor-extras.ts`. Tests
+`tests/unit/editor-vscode.test.js`.
+
+Forking an Autobase drive is `forkDrive` in `bg/web-apis/bg/autobase.ts`: a new drive with a copy
+of the files, leaving out writer and invite records, `/.data/nomad/` and `/.objects/` (rules
+`app/lib/drive-fork.ts`, tests `tests/unit/drive-fork.test.js`); `prompt` opens the fork-drive dialog.
 
 ## Adding a walled.garden schema
 

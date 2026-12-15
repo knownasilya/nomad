@@ -613,7 +613,7 @@ export async function configDrive(
       autobases.getCollaborativeDrive(k) ||
       drives.find((d) => d.key === k)?.type === 'autobase'
     ) {
-      return configAutobaseDrive(url, { tags });
+      return configAutobaseDrive(url, { tags, forkOf });
     }
   }
   var release = await lock('filesystem:drives');
@@ -698,7 +698,10 @@ export async function noteAutobaseDrive(key) {
   }
 }
 
-export async function configAutobaseDrive(url: string, { tags }: { tags?: string[] } = {}) {
+export async function configAutobaseDrive(
+  url: string,
+  { tags, forkOf }: { tags?: string[]; forkOf?: DriveConfig['forkOf'] } = {}
+) {
   var release = await lock('filesystem:drives');
   try {
     var key = await hyper.drives.fromURLToKey(url, true);
@@ -706,6 +709,7 @@ export async function configAutobaseDrive(url: string, { tags }: { tags?: string
     if (!driveCfg) {
       driveCfg = { key, type: 'autobase' };
       if (tags && Array.isArray(tags)) driveCfg.tags = tags.filter(Boolean);
+      if (forkOf && typeof forkOf === 'object') driveCfg.forkOf = forkOf;
       drives.push(driveCfg);
     } else {
       driveCfg.type = 'autobase';

@@ -114,3 +114,68 @@ describe('workspaceName', () => {
     expect(workspaceName(undefined)).toBe('Drive');
   });
 });
+
+import {
+  agentContext,
+  detailRows,
+  forkedUrl,
+  formatBytes,
+  metadataEntries,
+  metadataKeyError,
+  saveBeforeAgentQuestion,
+} from '../../app/userland/editor/vscode-src/editor-extras.ts';
+
+describe('the AI sidebar hooks', () => {
+  it('tells the model the drive and the open file', () => {
+    const t = agentContext('hyper://abc/', '/app.js', false);
+    expect(t).toMatch(/editing the Nomad drive at hyper:\/\/abc\//);
+    expect(t).toMatch(/currently open in the editor is \/app\.js/);
+    expect(t).not.toMatch(/READ-ONLY/);
+    expect(agentContext('hyper://abc/', null, true)).toMatch(/No single file is open[\s\S]*READ-ONLY/);
+  });
+  it('asks to save before the assistant runs', () => {
+    expect(saveBeforeAgentQuestion(['app.js'])).toBe(
+      "Save app.js before the assistant runs? It may change the file you're editing."
+    );
+    expect(saveBeforeAgentQuestion(['a', 'b'])).toMatch(/^Save 2 unsaved files/);
+  });
+});
+
+describe('File Details', () => {
+  it('formats sizes', () => {
+    expect(formatBytes(1)).toBe('1 byte');
+    expect(formatBytes(900)).toBe('900 bytes');
+    expect(formatBytes(1536)).toBe('1.5 KB');
+    expect(formatBytes(20 * 1024 * 1024)).toBe('20 MB');
+  });
+  it('lists size, times and executable', () => {
+    const rows = detailRows({ size: 2048, mtime: 1765800000000, ctime: 1765700000000, mode: 33261 }, 'en-US');
+    expect(rows.map((r) => r.label)).toEqual(['Size', 'Modified', 'Created', 'Executable']);
+    expect(rows[0].value).toBe('2 KB');
+    expect(detailRows({ size: 0, mtime: 0, ctime: 0, mode: 32768 }).map((r) => r.label)).toEqual(['Size']);
+    expect(detailRows(null)).toEqual([]);
+  });
+  it('lists a file’s own fields without type, sorted', () => {
+    expect(metadataEntries({ metadata: { type: 'x', title: 'Hi', a: 1 } })).toEqual([
+      ['a', '1'],
+      ['title', 'Hi'],
+    ]);
+    expect(metadataEntries({ metadata: {} })).toEqual([]);
+    expect(metadataEntries(null)).toEqual([]);
+  });
+  it('checks a new field name', () => {
+    expect(metadataKeyError(' ', [])).toMatch(/Type a name/);
+    expect(metadataKeyError('type', [])).toMatch(/kept by the drive/);
+    expect(metadataKeyError('a b', [])).toMatch(/no spaces/);
+    expect(metadataKeyError('title', ['title'])).toMatch(/already there/);
+    expect(metadataKeyError('title', [])).toBe(null);
+  });
+});
+
+describe('Fork', () => {
+  it('opens the same file in the new drive', () => {
+    expect(forkedUrl('hyper://new', '/css/a b.css')).toBe('hyper://new/css/a%20b.css');
+    expect(forkedUrl({ url: 'hyper://new/' }, null)).toBe('hyper://new/');
+    expect(forkedUrl(null, '/x')).toBe(null);
+  });
+});

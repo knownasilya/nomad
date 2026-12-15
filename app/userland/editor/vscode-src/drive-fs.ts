@@ -254,6 +254,11 @@ export class DriveFileSystem implements IFileSystemProviderWithFileReadWriteCapa
     return this.refreshing;
   }
 
+  /** Something outside VS Code (the AI) wrote this file: open editors re-read it. */
+  changed(path: string) {
+    this.changes.fire([{ type: FileChangeType.UPDATED, resource: this.uri(path) } as any]);
+  }
+
   private forgetEmptyAbove(path: string) {
     for (const f of [...this.emptyFolders]) if (isInside(path, f)) this.emptyFolders.delete(f);
   }

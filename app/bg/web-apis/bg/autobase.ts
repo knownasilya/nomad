@@ -27,9 +27,16 @@ import {
   UserDeniedError,
 } from 'beaker-error-constants';
 import * as modals from '../../ui/subwindows/modals';
+import * as permissions from '../../ui/permissions';
+import { findTab } from '../../ui/tabs/manager';
+import drivesAPI from './drives';
+import { forkFields, forkSkips } from '../../../lib/drive-fork';
 
 // The largest file `{ inline: true }` stores in the view (its bytes also go into the oplog).
 const INLINE_MAX = 4096;
+
+// How long a fork waits for the files of a drive that isn't all on this computer yet.
+const FORK_COPY_TIMEOUT = 60e3;
 
 const to = (opts) =>
   opts && typeof opts.timeout !== 'undefined' ? opts.timeout : DEFAULT_DRIVE_API_TIMEOUT;
@@ -128,6 +135,86 @@ const autobaseAPI = {
         await nodefs.rm(importFolder, { recursive: true, force: true }).catch(() => {});
       }
     }
+  },
+
+  // A new drive of the user's own with a copy of this one's files (app/lib/drive-fork.ts says which
+  // records stay behind). With `prompt` the fork-drive dialog asks for a title or a label and calls
+  // back here with prompt: false.
+  async forkDrive(url, { detached, title, description, tags, label, prompt }: any = {}) {
+    if (!wcTrust.isWcTrusted(this.sender)) label = undefined;
+
+    if (prompt !== false) {
+      let res;
+      const forks = await drivesAPI.getForks.call(this, url);
+      try {
+        res = await modals.create(this.sender, 'fork-drive', {
+          url,
+          title,
+          description,
+          tags,
+          forks,
+          detached,
+          label,
+        });
+      } catch (e) {
+        if (e.name !== 'Error') throw e;
+      }
+      if (!res || !res.url) throw new UserDeniedError();
+      return res.url;
+    }
+
+    if (tags && typeof tags === 'string') tags = tags.split(' ');
+    else if (tags && !Array.isArray(tags)) tags = undefined;
+    if (tags) tags = tags.filter((v) => typeof v === 'string' && v);
+
+    if (!wcTrust.isWcTrusted(this.sender)) {
+      const allowed = await permissions.requestPermission('createDrive', this.sender, {
+        title,
+        tags,
+      });
+      if (!allowed) throw new UserDeniedError();
+    }
+
+    const src = await _lookup(url);
+    const srcKey = _keyFromUrl(url);
+    const meta = forkFields(await _readIndexJson(src).catch(() => ({})), `hyper://${srcKey}/`, {
+      title,
+      description,
+      detached,
+    });
+
+    const sess = await autobases.createCollaborativeDrive(meta);
+    let timeout;
+    try {
+      await Promise.race([
+        autobases.copyFiles(src, '/', sess, '/', (path) => !forkSkips(path)),
+        new Promise((_, reject) => {
+          timeout = setTimeout(
+            () => reject(new Error("Timed out while copying the drive's files")),
+            FORK_COPY_TIMEOUT
+          );
+        }),
+      ]);
+    } finally {
+      clearTimeout(timeout);
+    }
+
+    const spaceId =
+      findTab(this.sender)?.spaceId ?? filesystem.getSpaceIdForWebContents(this.sender?.id);
+    await filesystem.configDriveForSpace(
+      sess.url,
+      {
+        tags: ['collaborative', ...(tags || [])],
+        forkOf: detached ? undefined : { key: srcKey, label },
+      },
+      spaceId
+    );
+    await archivesDb.setMeta(_keyFromUrl(sess.url), {
+      title: meta.title || '',
+      type: 'autobase',
+      writable: true,
+    } as any);
+    return sess.url;
   },
 
   async isCollaborativeDrive(url) {
