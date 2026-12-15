@@ -2,6 +2,22 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+## [1.73.0](https://github.com/knownasilya/nomad/compare/v1.72.0...v1.73.0) (2026-12-15)
+
+
+### Features
+
+* drive widgets in My Library and on the phone's home tab ([cdf7a81](https://github.com/knownasilya/nomad/commit/cdf7a81b6a3f0f2ce6ed9aae9481596a05434183))
+* drives offer widgets for the home page (ADR-0060) ([df332f8](https://github.com/knownasilya/nomad/commit/df332f835b8cb946f583b0d32d81a3bbda6dbda8))
+* **editor:** File Details, Fork and the AI Sidebar hooks in the VS Code editor ([b136264](https://github.com/knownasilya/nomad/commit/b136264068a673acf2b9cbc8fea5a20c7122bbb7))
+* **editor:** replace on drop, and pick several files in the files panel ([ebe8741](https://github.com/knownasilya/nomad/commit/ebe87418d6793ba40e3dac8eaa2acd683ca027b3))
+* **editor:** VS Code's workbench as the drive editor (experimental) ([d040b4c](https://github.com/knownasilya/nomad/commit/d040b4cb3771d43cf6fba455eb469809788b7cf2))
+
+
+### Bug Fixes
+
+* **modals:** fork dialog's hint no longer overlaps the Label field ([0d729de](https://github.com/knownasilya/nomad/commit/0d729de844c16bb2b1c436dc74f5afdf61900436))
+
 ## [1.72.0](https://github.com/knownasilya/nomad/compare/v1.71.0...v1.72.0) (2026-12-14)
 
 
