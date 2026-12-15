@@ -65,6 +65,7 @@ import { DriveFileSystem } from './drive-fs';
 import { DRIVE_ROOT, parseTarget, workspaceName } from './drive-paths';
 import { setupNomadCommands } from './nomad-commands';
 import { userSettings } from './settings';
+import { TYPES_FILE, typesText } from './nomad-types';
 
 declare const nomad: any;
 
@@ -142,6 +143,7 @@ async function start() {
     workspaceFile,
     JSON.stringify({ folders: [{ path: DRIVE_ROOT, name: info.title || 'Drive' }] }, null, 2)
   );
+  await initFile(vscode.Uri.file(TYPES_FILE), typesText());
   await initUserConfiguration(JSON.stringify(userSettings(fsProvider.readOnly), null, 2));
 
   const container = document.getElementById('workbench')!;
@@ -187,7 +189,7 @@ async function start() {
     construct,
     { userHome: vscode.Uri.file('/') }
   );
-  await setupNomadCommands(fsProvider, info);
+  await setupNomadCommands(fsProvider, info, target.path || '/');
 }
 
 start().catch((e) => {

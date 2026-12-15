@@ -11,6 +11,7 @@ import { ExtensionHostKind } from '@codingame/monaco-vscode-extensions-service-o
 import type * as vscodeType from 'vscode';
 import { skipsDraft, toggleLivePath } from '../../../../shared/draft-rules.mjs';
 import type { DriveFileSystem } from './drive-fs';
+import { keepTypesOpen } from './nomad-types';
 import { DRIVE_ROOT, drivePath, driveUrl, pageTitle, parentPath } from './drive-paths';
 import { draftLabel, draftTooltip, publishQuestion } from './draft-status';
 import {
@@ -20,6 +21,8 @@ import {
   metadataEntries,
   pageFileCandidates,
   previewUrl,
+  PREVIEW_ON_OPEN,
+  previewOnOpen,
   metadataKeyError,
   saveBeforeAgentQuestion,
 } from './editor-extras';
@@ -52,6 +55,16 @@ const manifest = {
       C('fork', 'Fork This Drive…'),
       C('classicEditor', 'Open in the Classic Editor'),
     ],
+    configuration: {
+      title: 'Nomad',
+      properties: {
+        [PREVIEW_ON_OPEN]: {
+          type: 'boolean',
+          default: true,
+          description: 'Open the site in a pane beside the editor when the editor opens (Preview Beside).',
+        },
+      },
+    },
     menus: {
       'editor/title': [
         { command: 'nomad.preview', group: 'navigation@0', when: 'resourceScheme == file' },
@@ -73,9 +86,10 @@ const manifest = {
   },
 };
 
-export async function setupNomadCommands(fs: DriveFileSystem, info: any) {
+export async function setupNomadCommands(fs: DriveFileSystem, info: any, startPath = '/') {
   const ext = registerExtension(manifest as any, ExtensionHostKind.LocalProcess);
   const vscode: typeof vscodeType = await ext.getApi();
+  keepTypesOpen(vscode);
   const origin = fs.origin;
   const driveTitle = info.title || '';
 
@@ -406,4 +420,11 @@ export async function setupNomadCommands(fs: DriveFileSystem, info: any) {
     const pane = attachedPane();
     if (pane?.url?.startsWith(origin)) await showInPane(pane.url).catch(() => {});
   });
+
+  // The site opens beside the editor as it opens, like the classic editor's two panes, unless the
+  // editor already sits beside a page (opened from one with Ctrl/Cmd+E) or the setting is off.
+  const wanted = vscode.workspace.getConfiguration().get(PREVIEW_ON_OPEN);
+  if (previewOnOpen(wanted, !!attachedPane())) {
+    await showInPane(previewUrl(origin, openPath() || startPath)).catch(() => {});
+  }
 }

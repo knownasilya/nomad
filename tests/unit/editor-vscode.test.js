@@ -125,7 +125,12 @@ import {
   pageFileCandidates,
   previewUrl,
   saveBeforeAgentQuestion,
+  PREVIEW_ON_OPEN,
+  previewOnOpen,
 } from '../../app/userland/editor/vscode-src/editor-extras.ts';
+import { typesText, TYPES_FILE } from '../../app/userland/editor/vscode-src/nomad-types.ts';
+import { userSettings } from '../../app/userland/editor/vscode-src/settings.ts';
+import { ISOLATION_HEADERS } from '../../app/lib/cross-origin-isolation.ts';
 
 describe('the AI sidebar hooks', () => {
   it('tells the model the drive and the open file', () => {
@@ -201,5 +206,37 @@ describe('preview beside the editor', () => {
     expect(pageFileCandidates(o, 'hyper://abc/about')).toEqual(['/about', '/about.html', '/about/index.html']);
     expect(pageFileCandidates(o, 'hyper://abc/a%20b.html')).toEqual(['/a b.html']);
     expect(pageFileCandidates(o, 'hyper://other/index.html')).toEqual([]);
+  });
+});
+
+describe('preview as the editor opens', () => {
+  it('opens unless the setting is off or a page is already beside the editor', () => {
+    expect(PREVIEW_ON_OPEN).toBe('nomad.preview.openOnStart');
+    expect(previewOnOpen(undefined, false)).toBe(true);
+    expect(previewOnOpen(true, false)).toBe(true);
+    expect(previewOnOpen(false, false)).toBe(false);
+    expect(previewOnOpen(true, true)).toBe(false);
+  });
+});
+
+describe("Nomad's types in the VS Code editor", () => {
+  it('is a read-only file beside the drive folder, never inside it', () => {
+    expect(TYPES_FILE.startsWith('/drive/')).toBe(false);
+    expect(TYPES_FILE.endsWith('.d.ts')).toBe(true);
+    const dts = typesText();
+    expect(dts).toContain('declare const nomad: Nomad.Root;');
+    expect(dts).toContain('declare namespace WalledGarden');
+    expect(userSettings(false)['files.readonlyInclude']).toEqual({ [TYPES_FILE]: true });
+    expect(userSettings(true)['files.readonlyInclude']).toEqual({ '**': true, [TYPES_FILE]: true });
+  });
+  it('gives .json files the walled.garden schema and fetches no packages', () => {
+    const s = userSettings(false);
+    expect(s['json.schemas'][0].fileMatch).toEqual(['*.json']);
+    expect(s['json.schemas'][0].schema).toBeTruthy();
+    expect(s['typescript.tsserver.web.typeAcquisition.enabled']).toBe(false);
+  });
+  it('serves the editor cross-origin isolated, so the TypeScript server can read the types', () => {
+    expect(ISOLATION_HEADERS['Cross-Origin-Opener-Policy']).toBe('same-origin');
+    expect(editorRoute('nomad://editor/vscode/index.html', false).vscode).toBe(true);
   });
 });

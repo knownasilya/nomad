@@ -117,3 +117,11 @@ export function pageFileCandidates(origin: string, url: string): string[] {
   if (/\.[^/]+$/.test(path)) return [path];
   return [path, path + '.html', path + '/index.html'];
 }
+
+// The VS Code setting that opens Preview Beside as the editor opens (on unless the user turns it
+// off), and whether to: never when a page is already attached (the editor was opened beside it).
+export const PREVIEW_ON_OPEN = 'nomad.preview.openOnStart';
+
+export function previewOnOpen(setting: unknown, hasPane: boolean): boolean {
+  return setting !== false && !hasPane;
+}

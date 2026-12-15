@@ -99,6 +99,91 @@ export const WALLED_GARDEN_JSON_SCHEMA = {
             "type": "boolean",
             "description": "Manifest: whether the drive accepts new writers (multi-writer unlocked). Managed by nomad.fs.configure — every drive is multi-writer-capable but LOCKED by default."
           },
+          "crossOriginIsolated": {
+            "type": "boolean",
+            "description": "Manifest: serve every file with COOP same-origin + COEP credentialless, so pages get SharedArrayBuffer (threaded WebAssembly). Plain WebAssembly needs none of it."
+          },
+          "indexable": {
+            "type": "boolean",
+            "description": "Manifest: announce the drive for public discovery (search). Absent or false: never listed."
+          },
+          "topics": {
+            "type": "array",
+            "maxItems": 5,
+            "items": {
+              "type": "string"
+            },
+            "description": "Manifest: up to 5 lowercase slug categories for discovery"
+          },
+          "keywords": {
+            "type": "array",
+            "maxItems": 12,
+            "items": {
+              "type": "string"
+            },
+            "description": "Manifest: up to 12 free-text search terms for discovery"
+          },
+          "widgets": {
+            "type": "array",
+            "maxItems": 12,
+            "description": "Manifest: small pages of this drive people can add to their Nomad home page as cards (ADR-0060, shared/drive-widgets.mjs)",
+            "items": {
+              "type": "object",
+              "required": [
+                "id",
+                "title",
+                "src"
+              ],
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "description": "Stable id, unique in this drive"
+                },
+                "title": {
+                  "type": "string",
+                  "maxLength": 80
+                },
+                "description": {
+                  "type": "string",
+                  "maxLength": 200
+                },
+                "src": {
+                  "type": "string",
+                  "maxLength": 300,
+                  "description": "The page in this drive, e.g. /widgets/latest.html"
+                },
+                "refresh": {
+                  "enum": [
+                    "live",
+                    "polled",
+                    "static"
+                  ],
+                  "default": "static",
+                  "description": "live: reloads after the drive changes; polled: every `interval` seconds; static: by hand"
+                },
+                "interval": {
+                  "type": "number",
+                  "minimum": 60,
+                  "maximum": 86400,
+                  "description": "Seconds between loads of a polled widget"
+                },
+                "height": {
+                  "type": "number",
+                  "minimum": 80,
+                  "maximum": 600,
+                  "description": "Frame height in CSS pixels"
+                },
+                "wide": {
+                  "type": "boolean",
+                  "description": "Take the whole row"
+                },
+                "reload": {
+                  "type": "boolean",
+                  "description": "A live widget that watches its drive itself says false"
+                }
+              }
+            }
+          },
           "inbox": {
             "type": "object",
             "properties": {
@@ -233,6 +318,91 @@ export const WALLED_GARDEN_JSON_SCHEMA = {
             "type": "boolean",
             "description": "Manifest: whether the drive accepts new writers (multi-writer unlocked). Managed by nomad.fs.configure — every drive is multi-writer-capable but LOCKED by default."
           },
+          "crossOriginIsolated": {
+            "type": "boolean",
+            "description": "Manifest: serve every file with COOP same-origin + COEP credentialless, so pages get SharedArrayBuffer (threaded WebAssembly). Plain WebAssembly needs none of it."
+          },
+          "indexable": {
+            "type": "boolean",
+            "description": "Manifest: announce the drive for public discovery (search). Absent or false: never listed."
+          },
+          "topics": {
+            "type": "array",
+            "maxItems": 5,
+            "items": {
+              "type": "string"
+            },
+            "description": "Manifest: up to 5 lowercase slug categories for discovery"
+          },
+          "keywords": {
+            "type": "array",
+            "maxItems": 12,
+            "items": {
+              "type": "string"
+            },
+            "description": "Manifest: up to 12 free-text search terms for discovery"
+          },
+          "widgets": {
+            "type": "array",
+            "maxItems": 12,
+            "description": "Manifest: small pages of this drive people can add to their Nomad home page as cards (ADR-0060, shared/drive-widgets.mjs)",
+            "items": {
+              "type": "object",
+              "required": [
+                "id",
+                "title",
+                "src"
+              ],
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "description": "Stable id, unique in this drive"
+                },
+                "title": {
+                  "type": "string",
+                  "maxLength": 80
+                },
+                "description": {
+                  "type": "string",
+                  "maxLength": 200
+                },
+                "src": {
+                  "type": "string",
+                  "maxLength": 300,
+                  "description": "The page in this drive, e.g. /widgets/latest.html"
+                },
+                "refresh": {
+                  "enum": [
+                    "live",
+                    "polled",
+                    "static"
+                  ],
+                  "default": "static",
+                  "description": "live: reloads after the drive changes; polled: every `interval` seconds; static: by hand"
+                },
+                "interval": {
+                  "type": "number",
+                  "minimum": 60,
+                  "maximum": 86400,
+                  "description": "Seconds between loads of a polled widget"
+                },
+                "height": {
+                  "type": "number",
+                  "minimum": 80,
+                  "maximum": 600,
+                  "description": "Frame height in CSS pixels"
+                },
+                "wide": {
+                  "type": "boolean",
+                  "description": "Take the whole row"
+                },
+                "reload": {
+                  "type": "boolean",
+                  "description": "A live widget that watches its drive itself says false"
+                }
+              }
+            }
+          },
           "summary": {
             "type": "string",
             "maxLength": 560
@@ -363,20 +533,9 @@ export const WALLED_GARDEN_JSON_SCHEMA = {
             "type": "boolean",
             "description": "Manifest: whether the drive accepts new writers (multi-writer unlocked). Managed by nomad.fs.configure — every drive is multi-writer-capable but LOCKED by default."
           },
-          "itemsPath": {
-            "type": "string",
-            "maxLength": 280
-          },
-          "itemType": {
-            "type": "string",
-            "maxLength": 100
-          },
-          "language": {
-            "type": "string",
-            "maxLength": 20
-          },
-          "icon": {
-            "type": "string"
+          "crossOriginIsolated": {
+            "type": "boolean",
+            "description": "Manifest: serve every file with COOP same-origin + COEP credentialless, so pages get SharedArrayBuffer (threaded WebAssembly). Plain WebAssembly needs none of it."
           },
           "indexable": {
             "type": "boolean"
@@ -396,6 +555,82 @@ export const WALLED_GARDEN_JSON_SCHEMA = {
               "type": "string",
               "maxLength": 40
             }
+          },
+          "widgets": {
+            "type": "array",
+            "maxItems": 12,
+            "description": "Manifest: small pages of this drive people can add to their Nomad home page as cards (ADR-0060, shared/drive-widgets.mjs)",
+            "items": {
+              "type": "object",
+              "required": [
+                "id",
+                "title",
+                "src"
+              ],
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "description": "Stable id, unique in this drive"
+                },
+                "title": {
+                  "type": "string",
+                  "maxLength": 80
+                },
+                "description": {
+                  "type": "string",
+                  "maxLength": 200
+                },
+                "src": {
+                  "type": "string",
+                  "maxLength": 300,
+                  "description": "The page in this drive, e.g. /widgets/latest.html"
+                },
+                "refresh": {
+                  "enum": [
+                    "live",
+                    "polled",
+                    "static"
+                  ],
+                  "default": "static",
+                  "description": "live: reloads after the drive changes; polled: every `interval` seconds; static: by hand"
+                },
+                "interval": {
+                  "type": "number",
+                  "minimum": 60,
+                  "maximum": 86400,
+                  "description": "Seconds between loads of a polled widget"
+                },
+                "height": {
+                  "type": "number",
+                  "minimum": 80,
+                  "maximum": 600,
+                  "description": "Frame height in CSS pixels"
+                },
+                "wide": {
+                  "type": "boolean",
+                  "description": "Take the whole row"
+                },
+                "reload": {
+                  "type": "boolean",
+                  "description": "A live widget that watches its drive itself says false"
+                }
+              }
+            }
+          },
+          "itemsPath": {
+            "type": "string",
+            "maxLength": 280
+          },
+          "itemType": {
+            "type": "string",
+            "maxLength": 100
+          },
+          "language": {
+            "type": "string",
+            "maxLength": 20
+          },
+          "icon": {
+            "type": "string"
           }
         },
         "required": [
@@ -490,6 +725,91 @@ export const WALLED_GARDEN_JSON_SCHEMA = {
           "collaborative": {
             "type": "boolean",
             "description": "Manifest: whether the drive accepts new writers (multi-writer unlocked). Managed by nomad.fs.configure — every drive is multi-writer-capable but LOCKED by default."
+          },
+          "crossOriginIsolated": {
+            "type": "boolean",
+            "description": "Manifest: serve every file with COOP same-origin + COEP credentialless, so pages get SharedArrayBuffer (threaded WebAssembly). Plain WebAssembly needs none of it."
+          },
+          "indexable": {
+            "type": "boolean",
+            "description": "Manifest: announce the drive for public discovery (search). Absent or false: never listed."
+          },
+          "topics": {
+            "type": "array",
+            "maxItems": 5,
+            "items": {
+              "type": "string"
+            },
+            "description": "Manifest: up to 5 lowercase slug categories for discovery"
+          },
+          "keywords": {
+            "type": "array",
+            "maxItems": 12,
+            "items": {
+              "type": "string"
+            },
+            "description": "Manifest: up to 12 free-text search terms for discovery"
+          },
+          "widgets": {
+            "type": "array",
+            "maxItems": 12,
+            "description": "Manifest: small pages of this drive people can add to their Nomad home page as cards (ADR-0060, shared/drive-widgets.mjs)",
+            "items": {
+              "type": "object",
+              "required": [
+                "id",
+                "title",
+                "src"
+              ],
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "description": "Stable id, unique in this drive"
+                },
+                "title": {
+                  "type": "string",
+                  "maxLength": 80
+                },
+                "description": {
+                  "type": "string",
+                  "maxLength": 200
+                },
+                "src": {
+                  "type": "string",
+                  "maxLength": 300,
+                  "description": "The page in this drive, e.g. /widgets/latest.html"
+                },
+                "refresh": {
+                  "enum": [
+                    "live",
+                    "polled",
+                    "static"
+                  ],
+                  "default": "static",
+                  "description": "live: reloads after the drive changes; polled: every `interval` seconds; static: by hand"
+                },
+                "interval": {
+                  "type": "number",
+                  "minimum": 60,
+                  "maximum": 86400,
+                  "description": "Seconds between loads of a polled widget"
+                },
+                "height": {
+                  "type": "number",
+                  "minimum": 80,
+                  "maximum": 600,
+                  "description": "Frame height in CSS pixels"
+                },
+                "wide": {
+                  "type": "boolean",
+                  "description": "Take the whole row"
+                },
+                "reload": {
+                  "type": "boolean",
+                  "description": "A live widget that watches its drive itself says false"
+                }
+              }
+            }
           },
           "href": {
             "type": "string",
@@ -610,6 +930,91 @@ export const WALLED_GARDEN_JSON_SCHEMA = {
             "type": "boolean",
             "description": "Manifest: whether the drive accepts new writers (multi-writer unlocked). Managed by nomad.fs.configure — every drive is multi-writer-capable but LOCKED by default."
           },
+          "crossOriginIsolated": {
+            "type": "boolean",
+            "description": "Manifest: serve every file with COOP same-origin + COEP credentialless, so pages get SharedArrayBuffer (threaded WebAssembly). Plain WebAssembly needs none of it."
+          },
+          "indexable": {
+            "type": "boolean",
+            "description": "Manifest: announce the drive for public discovery (search). Absent or false: never listed."
+          },
+          "topics": {
+            "type": "array",
+            "maxItems": 5,
+            "items": {
+              "type": "string"
+            },
+            "description": "Manifest: up to 5 lowercase slug categories for discovery"
+          },
+          "keywords": {
+            "type": "array",
+            "maxItems": 12,
+            "items": {
+              "type": "string"
+            },
+            "description": "Manifest: up to 12 free-text search terms for discovery"
+          },
+          "widgets": {
+            "type": "array",
+            "maxItems": 12,
+            "description": "Manifest: small pages of this drive people can add to their Nomad home page as cards (ADR-0060, shared/drive-widgets.mjs)",
+            "items": {
+              "type": "object",
+              "required": [
+                "id",
+                "title",
+                "src"
+              ],
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "description": "Stable id, unique in this drive"
+                },
+                "title": {
+                  "type": "string",
+                  "maxLength": 80
+                },
+                "description": {
+                  "type": "string",
+                  "maxLength": 200
+                },
+                "src": {
+                  "type": "string",
+                  "maxLength": 300,
+                  "description": "The page in this drive, e.g. /widgets/latest.html"
+                },
+                "refresh": {
+                  "enum": [
+                    "live",
+                    "polled",
+                    "static"
+                  ],
+                  "default": "static",
+                  "description": "live: reloads after the drive changes; polled: every `interval` seconds; static: by hand"
+                },
+                "interval": {
+                  "type": "number",
+                  "minimum": 60,
+                  "maximum": 86400,
+                  "description": "Seconds between loads of a polled widget"
+                },
+                "height": {
+                  "type": "number",
+                  "minimum": 80,
+                  "maximum": 600,
+                  "description": "Frame height in CSS pixels"
+                },
+                "wide": {
+                  "type": "boolean",
+                  "description": "Take the whole row"
+                },
+                "reload": {
+                  "type": "boolean",
+                  "description": "A live widget that watches its drive itself says false"
+                }
+              }
+            }
+          },
           "topic": {
             "type": "string",
             "format": "uri"
@@ -727,6 +1132,91 @@ export const WALLED_GARDEN_JSON_SCHEMA = {
             "type": "boolean",
             "description": "Manifest: whether the drive accepts new writers (multi-writer unlocked). Managed by nomad.fs.configure — every drive is multi-writer-capable but LOCKED by default."
           },
+          "crossOriginIsolated": {
+            "type": "boolean",
+            "description": "Manifest: serve every file with COOP same-origin + COEP credentialless, so pages get SharedArrayBuffer (threaded WebAssembly). Plain WebAssembly needs none of it."
+          },
+          "indexable": {
+            "type": "boolean",
+            "description": "Manifest: announce the drive for public discovery (search). Absent or false: never listed."
+          },
+          "topics": {
+            "type": "array",
+            "maxItems": 5,
+            "items": {
+              "type": "string"
+            },
+            "description": "Manifest: up to 5 lowercase slug categories for discovery"
+          },
+          "keywords": {
+            "type": "array",
+            "maxItems": 12,
+            "items": {
+              "type": "string"
+            },
+            "description": "Manifest: up to 12 free-text search terms for discovery"
+          },
+          "widgets": {
+            "type": "array",
+            "maxItems": 12,
+            "description": "Manifest: small pages of this drive people can add to their Nomad home page as cards (ADR-0060, shared/drive-widgets.mjs)",
+            "items": {
+              "type": "object",
+              "required": [
+                "id",
+                "title",
+                "src"
+              ],
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "description": "Stable id, unique in this drive"
+                },
+                "title": {
+                  "type": "string",
+                  "maxLength": 80
+                },
+                "description": {
+                  "type": "string",
+                  "maxLength": 200
+                },
+                "src": {
+                  "type": "string",
+                  "maxLength": 300,
+                  "description": "The page in this drive, e.g. /widgets/latest.html"
+                },
+                "refresh": {
+                  "enum": [
+                    "live",
+                    "polled",
+                    "static"
+                  ],
+                  "default": "static",
+                  "description": "live: reloads after the drive changes; polled: every `interval` seconds; static: by hand"
+                },
+                "interval": {
+                  "type": "number",
+                  "minimum": 60,
+                  "maximum": 86400,
+                  "description": "Seconds between loads of a polled widget"
+                },
+                "height": {
+                  "type": "number",
+                  "minimum": 80,
+                  "maximum": 600,
+                  "description": "Frame height in CSS pixels"
+                },
+                "wide": {
+                  "type": "boolean",
+                  "description": "Take the whole row"
+                },
+                "reload": {
+                  "type": "boolean",
+                  "description": "A live widget that watches its drive itself says false"
+                }
+              }
+            }
+          },
           "urls": {
             "type": "array",
             "items": {
@@ -827,6 +1317,91 @@ export const WALLED_GARDEN_JSON_SCHEMA = {
           "collaborative": {
             "type": "boolean",
             "description": "Manifest: whether the drive accepts new writers (multi-writer unlocked). Managed by nomad.fs.configure — every drive is multi-writer-capable but LOCKED by default."
+          },
+          "crossOriginIsolated": {
+            "type": "boolean",
+            "description": "Manifest: serve every file with COOP same-origin + COEP credentialless, so pages get SharedArrayBuffer (threaded WebAssembly). Plain WebAssembly needs none of it."
+          },
+          "indexable": {
+            "type": "boolean",
+            "description": "Manifest: announce the drive for public discovery (search). Absent or false: never listed."
+          },
+          "topics": {
+            "type": "array",
+            "maxItems": 5,
+            "items": {
+              "type": "string"
+            },
+            "description": "Manifest: up to 5 lowercase slug categories for discovery"
+          },
+          "keywords": {
+            "type": "array",
+            "maxItems": 12,
+            "items": {
+              "type": "string"
+            },
+            "description": "Manifest: up to 12 free-text search terms for discovery"
+          },
+          "widgets": {
+            "type": "array",
+            "maxItems": 12,
+            "description": "Manifest: small pages of this drive people can add to their Nomad home page as cards (ADR-0060, shared/drive-widgets.mjs)",
+            "items": {
+              "type": "object",
+              "required": [
+                "id",
+                "title",
+                "src"
+              ],
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "description": "Stable id, unique in this drive"
+                },
+                "title": {
+                  "type": "string",
+                  "maxLength": 80
+                },
+                "description": {
+                  "type": "string",
+                  "maxLength": 200
+                },
+                "src": {
+                  "type": "string",
+                  "maxLength": 300,
+                  "description": "The page in this drive, e.g. /widgets/latest.html"
+                },
+                "refresh": {
+                  "enum": [
+                    "live",
+                    "polled",
+                    "static"
+                  ],
+                  "default": "static",
+                  "description": "live: reloads after the drive changes; polled: every `interval` seconds; static: by hand"
+                },
+                "interval": {
+                  "type": "number",
+                  "minimum": 60,
+                  "maximum": 86400,
+                  "description": "Seconds between loads of a polled widget"
+                },
+                "height": {
+                  "type": "number",
+                  "minimum": 80,
+                  "maximum": 600,
+                  "description": "Frame height in CSS pixels"
+                },
+                "wide": {
+                  "type": "boolean",
+                  "description": "Take the whole row"
+                },
+                "reload": {
+                  "type": "boolean",
+                  "description": "A live widget that watches its drive itself says false"
+                }
+              }
+            }
           },
           "topic": {
             "type": "string",
@@ -934,6 +1509,91 @@ export const WALLED_GARDEN_JSON_SCHEMA = {
           "collaborative": {
             "type": "boolean",
             "description": "Manifest: whether the drive accepts new writers (multi-writer unlocked). Managed by nomad.fs.configure — every drive is multi-writer-capable but LOCKED by default."
+          },
+          "crossOriginIsolated": {
+            "type": "boolean",
+            "description": "Manifest: serve every file with COOP same-origin + COEP credentialless, so pages get SharedArrayBuffer (threaded WebAssembly). Plain WebAssembly needs none of it."
+          },
+          "indexable": {
+            "type": "boolean",
+            "description": "Manifest: announce the drive for public discovery (search). Absent or false: never listed."
+          },
+          "topics": {
+            "type": "array",
+            "maxItems": 5,
+            "items": {
+              "type": "string"
+            },
+            "description": "Manifest: up to 5 lowercase slug categories for discovery"
+          },
+          "keywords": {
+            "type": "array",
+            "maxItems": 12,
+            "items": {
+              "type": "string"
+            },
+            "description": "Manifest: up to 12 free-text search terms for discovery"
+          },
+          "widgets": {
+            "type": "array",
+            "maxItems": 12,
+            "description": "Manifest: small pages of this drive people can add to their Nomad home page as cards (ADR-0060, shared/drive-widgets.mjs)",
+            "items": {
+              "type": "object",
+              "required": [
+                "id",
+                "title",
+                "src"
+              ],
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "description": "Stable id, unique in this drive"
+                },
+                "title": {
+                  "type": "string",
+                  "maxLength": 80
+                },
+                "description": {
+                  "type": "string",
+                  "maxLength": 200
+                },
+                "src": {
+                  "type": "string",
+                  "maxLength": 300,
+                  "description": "The page in this drive, e.g. /widgets/latest.html"
+                },
+                "refresh": {
+                  "enum": [
+                    "live",
+                    "polled",
+                    "static"
+                  ],
+                  "default": "static",
+                  "description": "live: reloads after the drive changes; polled: every `interval` seconds; static: by hand"
+                },
+                "interval": {
+                  "type": "number",
+                  "minimum": 60,
+                  "maximum": 86400,
+                  "description": "Seconds between loads of a polled widget"
+                },
+                "height": {
+                  "type": "number",
+                  "minimum": 80,
+                  "maximum": 600,
+                  "description": "Frame height in CSS pixels"
+                },
+                "wide": {
+                  "type": "boolean",
+                  "description": "Take the whole row"
+                },
+                "reload": {
+                  "type": "boolean",
+                  "description": "A live widget that watches its drive itself says false"
+                }
+              }
+            }
           },
           "body": {
             "type": "string",
@@ -1043,6 +1703,91 @@ export const WALLED_GARDEN_JSON_SCHEMA = {
           "collaborative": {
             "type": "boolean",
             "description": "Manifest: whether the drive accepts new writers (multi-writer unlocked). Managed by nomad.fs.configure — every drive is multi-writer-capable but LOCKED by default."
+          },
+          "crossOriginIsolated": {
+            "type": "boolean",
+            "description": "Manifest: serve every file with COOP same-origin + COEP credentialless, so pages get SharedArrayBuffer (threaded WebAssembly). Plain WebAssembly needs none of it."
+          },
+          "indexable": {
+            "type": "boolean",
+            "description": "Manifest: announce the drive for public discovery (search). Absent or false: never listed."
+          },
+          "topics": {
+            "type": "array",
+            "maxItems": 5,
+            "items": {
+              "type": "string"
+            },
+            "description": "Manifest: up to 5 lowercase slug categories for discovery"
+          },
+          "keywords": {
+            "type": "array",
+            "maxItems": 12,
+            "items": {
+              "type": "string"
+            },
+            "description": "Manifest: up to 12 free-text search terms for discovery"
+          },
+          "widgets": {
+            "type": "array",
+            "maxItems": 12,
+            "description": "Manifest: small pages of this drive people can add to their Nomad home page as cards (ADR-0060, shared/drive-widgets.mjs)",
+            "items": {
+              "type": "object",
+              "required": [
+                "id",
+                "title",
+                "src"
+              ],
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "description": "Stable id, unique in this drive"
+                },
+                "title": {
+                  "type": "string",
+                  "maxLength": 80
+                },
+                "description": {
+                  "type": "string",
+                  "maxLength": 200
+                },
+                "src": {
+                  "type": "string",
+                  "maxLength": 300,
+                  "description": "The page in this drive, e.g. /widgets/latest.html"
+                },
+                "refresh": {
+                  "enum": [
+                    "live",
+                    "polled",
+                    "static"
+                  ],
+                  "default": "static",
+                  "description": "live: reloads after the drive changes; polled: every `interval` seconds; static: by hand"
+                },
+                "interval": {
+                  "type": "number",
+                  "minimum": 60,
+                  "maximum": 86400,
+                  "description": "Seconds between loads of a polled widget"
+                },
+                "height": {
+                  "type": "number",
+                  "minimum": 80,
+                  "maximum": 600,
+                  "description": "Frame height in CSS pixels"
+                },
+                "wide": {
+                  "type": "boolean",
+                  "description": "Take the whole row"
+                },
+                "reload": {
+                  "type": "boolean",
+                  "description": "A live widget that watches its drive itself says false"
+                }
+              }
+            }
           },
           "topic": {
             "type": "string",
@@ -1165,6 +1910,91 @@ export const WALLED_GARDEN_JSON_SCHEMA = {
           "collaborative": {
             "type": "boolean",
             "description": "Manifest: whether the drive accepts new writers (multi-writer unlocked). Managed by nomad.fs.configure — every drive is multi-writer-capable but LOCKED by default."
+          },
+          "crossOriginIsolated": {
+            "type": "boolean",
+            "description": "Manifest: serve every file with COOP same-origin + COEP credentialless, so pages get SharedArrayBuffer (threaded WebAssembly). Plain WebAssembly needs none of it."
+          },
+          "indexable": {
+            "type": "boolean",
+            "description": "Manifest: announce the drive for public discovery (search). Absent or false: never listed."
+          },
+          "topics": {
+            "type": "array",
+            "maxItems": 5,
+            "items": {
+              "type": "string"
+            },
+            "description": "Manifest: up to 5 lowercase slug categories for discovery"
+          },
+          "keywords": {
+            "type": "array",
+            "maxItems": 12,
+            "items": {
+              "type": "string"
+            },
+            "description": "Manifest: up to 12 free-text search terms for discovery"
+          },
+          "widgets": {
+            "type": "array",
+            "maxItems": 12,
+            "description": "Manifest: small pages of this drive people can add to their Nomad home page as cards (ADR-0060, shared/drive-widgets.mjs)",
+            "items": {
+              "type": "object",
+              "required": [
+                "id",
+                "title",
+                "src"
+              ],
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "description": "Stable id, unique in this drive"
+                },
+                "title": {
+                  "type": "string",
+                  "maxLength": 80
+                },
+                "description": {
+                  "type": "string",
+                  "maxLength": 200
+                },
+                "src": {
+                  "type": "string",
+                  "maxLength": 300,
+                  "description": "The page in this drive, e.g. /widgets/latest.html"
+                },
+                "refresh": {
+                  "enum": [
+                    "live",
+                    "polled",
+                    "static"
+                  ],
+                  "default": "static",
+                  "description": "live: reloads after the drive changes; polled: every `interval` seconds; static: by hand"
+                },
+                "interval": {
+                  "type": "number",
+                  "minimum": 60,
+                  "maximum": 86400,
+                  "description": "Seconds between loads of a polled widget"
+                },
+                "height": {
+                  "type": "number",
+                  "minimum": 80,
+                  "maximum": 600,
+                  "description": "Frame height in CSS pixels"
+                },
+                "wide": {
+                  "type": "boolean",
+                  "description": "Take the whole row"
+                },
+                "reload": {
+                  "type": "boolean",
+                  "description": "A live widget that watches its drive itself says false"
+                }
+              }
+            }
           },
           "id": {
             "type": "string",
@@ -1345,6 +2175,91 @@ export const WALLED_GARDEN_JSON_SCHEMA = {
             "type": "boolean",
             "description": "Manifest: whether the drive accepts new writers (multi-writer unlocked). Managed by nomad.fs.configure — every drive is multi-writer-capable but LOCKED by default."
           },
+          "crossOriginIsolated": {
+            "type": "boolean",
+            "description": "Manifest: serve every file with COOP same-origin + COEP credentialless, so pages get SharedArrayBuffer (threaded WebAssembly). Plain WebAssembly needs none of it."
+          },
+          "indexable": {
+            "type": "boolean",
+            "description": "Manifest: announce the drive for public discovery (search). Absent or false: never listed."
+          },
+          "topics": {
+            "type": "array",
+            "maxItems": 5,
+            "items": {
+              "type": "string"
+            },
+            "description": "Manifest: up to 5 lowercase slug categories for discovery"
+          },
+          "keywords": {
+            "type": "array",
+            "maxItems": 12,
+            "items": {
+              "type": "string"
+            },
+            "description": "Manifest: up to 12 free-text search terms for discovery"
+          },
+          "widgets": {
+            "type": "array",
+            "maxItems": 12,
+            "description": "Manifest: small pages of this drive people can add to their Nomad home page as cards (ADR-0060, shared/drive-widgets.mjs)",
+            "items": {
+              "type": "object",
+              "required": [
+                "id",
+                "title",
+                "src"
+              ],
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "description": "Stable id, unique in this drive"
+                },
+                "title": {
+                  "type": "string",
+                  "maxLength": 80
+                },
+                "description": {
+                  "type": "string",
+                  "maxLength": 200
+                },
+                "src": {
+                  "type": "string",
+                  "maxLength": 300,
+                  "description": "The page in this drive, e.g. /widgets/latest.html"
+                },
+                "refresh": {
+                  "enum": [
+                    "live",
+                    "polled",
+                    "static"
+                  ],
+                  "default": "static",
+                  "description": "live: reloads after the drive changes; polled: every `interval` seconds; static: by hand"
+                },
+                "interval": {
+                  "type": "number",
+                  "minimum": 60,
+                  "maximum": 86400,
+                  "description": "Seconds between loads of a polled widget"
+                },
+                "height": {
+                  "type": "number",
+                  "minimum": 80,
+                  "maximum": 600,
+                  "description": "Frame height in CSS pixels"
+                },
+                "wide": {
+                  "type": "boolean",
+                  "description": "Take the whole row"
+                },
+                "reload": {
+                  "type": "boolean",
+                  "description": "A live widget that watches its drive itself says false"
+                }
+              }
+            }
+          },
           "v": {
             "type": "number",
             "const": 1
@@ -1480,6 +2395,91 @@ export const WALLED_GARDEN_JSON_SCHEMA = {
             "type": "boolean",
             "description": "Manifest: whether the drive accepts new writers (multi-writer unlocked). Managed by nomad.fs.configure — every drive is multi-writer-capable but LOCKED by default."
           },
+          "crossOriginIsolated": {
+            "type": "boolean",
+            "description": "Manifest: serve every file with COOP same-origin + COEP credentialless, so pages get SharedArrayBuffer (threaded WebAssembly). Plain WebAssembly needs none of it."
+          },
+          "indexable": {
+            "type": "boolean",
+            "description": "Manifest: announce the drive for public discovery (search). Absent or false: never listed."
+          },
+          "topics": {
+            "type": "array",
+            "maxItems": 5,
+            "items": {
+              "type": "string"
+            },
+            "description": "Manifest: up to 5 lowercase slug categories for discovery"
+          },
+          "keywords": {
+            "type": "array",
+            "maxItems": 12,
+            "items": {
+              "type": "string"
+            },
+            "description": "Manifest: up to 12 free-text search terms for discovery"
+          },
+          "widgets": {
+            "type": "array",
+            "maxItems": 12,
+            "description": "Manifest: small pages of this drive people can add to their Nomad home page as cards (ADR-0060, shared/drive-widgets.mjs)",
+            "items": {
+              "type": "object",
+              "required": [
+                "id",
+                "title",
+                "src"
+              ],
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "description": "Stable id, unique in this drive"
+                },
+                "title": {
+                  "type": "string",
+                  "maxLength": 80
+                },
+                "description": {
+                  "type": "string",
+                  "maxLength": 200
+                },
+                "src": {
+                  "type": "string",
+                  "maxLength": 300,
+                  "description": "The page in this drive, e.g. /widgets/latest.html"
+                },
+                "refresh": {
+                  "enum": [
+                    "live",
+                    "polled",
+                    "static"
+                  ],
+                  "default": "static",
+                  "description": "live: reloads after the drive changes; polled: every `interval` seconds; static: by hand"
+                },
+                "interval": {
+                  "type": "number",
+                  "minimum": 60,
+                  "maximum": 86400,
+                  "description": "Seconds between loads of a polled widget"
+                },
+                "height": {
+                  "type": "number",
+                  "minimum": 80,
+                  "maximum": 600,
+                  "description": "Frame height in CSS pixels"
+                },
+                "wide": {
+                  "type": "boolean",
+                  "description": "Take the whole row"
+                },
+                "reload": {
+                  "type": "boolean",
+                  "description": "A live widget that watches its drive itself says false"
+                }
+              }
+            }
+          },
           "v": {
             "type": "number",
             "const": 1
@@ -1585,6 +2585,91 @@ export const WALLED_GARDEN_JSON_SCHEMA = {
           "collaborative": {
             "type": "boolean",
             "description": "Manifest: whether the drive accepts new writers (multi-writer unlocked). Managed by nomad.fs.configure — every drive is multi-writer-capable but LOCKED by default."
+          },
+          "crossOriginIsolated": {
+            "type": "boolean",
+            "description": "Manifest: serve every file with COOP same-origin + COEP credentialless, so pages get SharedArrayBuffer (threaded WebAssembly). Plain WebAssembly needs none of it."
+          },
+          "indexable": {
+            "type": "boolean",
+            "description": "Manifest: announce the drive for public discovery (search). Absent or false: never listed."
+          },
+          "topics": {
+            "type": "array",
+            "maxItems": 5,
+            "items": {
+              "type": "string"
+            },
+            "description": "Manifest: up to 5 lowercase slug categories for discovery"
+          },
+          "keywords": {
+            "type": "array",
+            "maxItems": 12,
+            "items": {
+              "type": "string"
+            },
+            "description": "Manifest: up to 12 free-text search terms for discovery"
+          },
+          "widgets": {
+            "type": "array",
+            "maxItems": 12,
+            "description": "Manifest: small pages of this drive people can add to their Nomad home page as cards (ADR-0060, shared/drive-widgets.mjs)",
+            "items": {
+              "type": "object",
+              "required": [
+                "id",
+                "title",
+                "src"
+              ],
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "description": "Stable id, unique in this drive"
+                },
+                "title": {
+                  "type": "string",
+                  "maxLength": 80
+                },
+                "description": {
+                  "type": "string",
+                  "maxLength": 200
+                },
+                "src": {
+                  "type": "string",
+                  "maxLength": 300,
+                  "description": "The page in this drive, e.g. /widgets/latest.html"
+                },
+                "refresh": {
+                  "enum": [
+                    "live",
+                    "polled",
+                    "static"
+                  ],
+                  "default": "static",
+                  "description": "live: reloads after the drive changes; polled: every `interval` seconds; static: by hand"
+                },
+                "interval": {
+                  "type": "number",
+                  "minimum": 60,
+                  "maximum": 86400,
+                  "description": "Seconds between loads of a polled widget"
+                },
+                "height": {
+                  "type": "number",
+                  "minimum": 80,
+                  "maximum": 600,
+                  "description": "Frame height in CSS pixels"
+                },
+                "wide": {
+                  "type": "boolean",
+                  "description": "Take the whole row"
+                },
+                "reload": {
+                  "type": "boolean",
+                  "description": "A live widget that watches its drive itself says false"
+                }
+              }
+            }
           },
           "v": {
             "type": "number",
@@ -1743,16 +2828,9 @@ export const WALLED_GARDEN_JSON_SCHEMA = {
             "type": "boolean",
             "description": "Manifest: whether the drive accepts new writers (multi-writer unlocked). Managed by nomad.fs.configure — every drive is multi-writer-capable but LOCKED by default."
           },
-          "color": {
-            "type": "string",
-            "pattern": "^#[0-9a-fA-F]{6}$"
-          },
-          "eventsPath": {
-            "type": "string",
-            "maxLength": 200
-          },
-          "icon": {
-            "type": "string"
+          "crossOriginIsolated": {
+            "type": "boolean",
+            "description": "Manifest: serve every file with COOP same-origin + COEP credentialless, so pages get SharedArrayBuffer (threaded WebAssembly). Plain WebAssembly needs none of it."
           },
           "indexable": {
             "type": "boolean"
@@ -1772,6 +2850,78 @@ export const WALLED_GARDEN_JSON_SCHEMA = {
               "type": "string",
               "maxLength": 40
             }
+          },
+          "widgets": {
+            "type": "array",
+            "maxItems": 12,
+            "description": "Manifest: small pages of this drive people can add to their Nomad home page as cards (ADR-0060, shared/drive-widgets.mjs)",
+            "items": {
+              "type": "object",
+              "required": [
+                "id",
+                "title",
+                "src"
+              ],
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "description": "Stable id, unique in this drive"
+                },
+                "title": {
+                  "type": "string",
+                  "maxLength": 80
+                },
+                "description": {
+                  "type": "string",
+                  "maxLength": 200
+                },
+                "src": {
+                  "type": "string",
+                  "maxLength": 300,
+                  "description": "The page in this drive, e.g. /widgets/latest.html"
+                },
+                "refresh": {
+                  "enum": [
+                    "live",
+                    "polled",
+                    "static"
+                  ],
+                  "default": "static",
+                  "description": "live: reloads after the drive changes; polled: every `interval` seconds; static: by hand"
+                },
+                "interval": {
+                  "type": "number",
+                  "minimum": 60,
+                  "maximum": 86400,
+                  "description": "Seconds between loads of a polled widget"
+                },
+                "height": {
+                  "type": "number",
+                  "minimum": 80,
+                  "maximum": 600,
+                  "description": "Frame height in CSS pixels"
+                },
+                "wide": {
+                  "type": "boolean",
+                  "description": "Take the whole row"
+                },
+                "reload": {
+                  "type": "boolean",
+                  "description": "A live widget that watches its drive itself says false"
+                }
+              }
+            }
+          },
+          "color": {
+            "type": "string",
+            "pattern": "^#[0-9a-fA-F]{6}$"
+          },
+          "eventsPath": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "icon": {
+            "type": "string"
           }
         },
         "required": [
@@ -1866,6 +3016,91 @@ export const WALLED_GARDEN_JSON_SCHEMA = {
           "collaborative": {
             "type": "boolean",
             "description": "Manifest: whether the drive accepts new writers (multi-writer unlocked). Managed by nomad.fs.configure — every drive is multi-writer-capable but LOCKED by default."
+          },
+          "crossOriginIsolated": {
+            "type": "boolean",
+            "description": "Manifest: serve every file with COOP same-origin + COEP credentialless, so pages get SharedArrayBuffer (threaded WebAssembly). Plain WebAssembly needs none of it."
+          },
+          "indexable": {
+            "type": "boolean",
+            "description": "Manifest: announce the drive for public discovery (search). Absent or false: never listed."
+          },
+          "topics": {
+            "type": "array",
+            "maxItems": 5,
+            "items": {
+              "type": "string"
+            },
+            "description": "Manifest: up to 5 lowercase slug categories for discovery"
+          },
+          "keywords": {
+            "type": "array",
+            "maxItems": 12,
+            "items": {
+              "type": "string"
+            },
+            "description": "Manifest: up to 12 free-text search terms for discovery"
+          },
+          "widgets": {
+            "type": "array",
+            "maxItems": 12,
+            "description": "Manifest: small pages of this drive people can add to their Nomad home page as cards (ADR-0060, shared/drive-widgets.mjs)",
+            "items": {
+              "type": "object",
+              "required": [
+                "id",
+                "title",
+                "src"
+              ],
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "description": "Stable id, unique in this drive"
+                },
+                "title": {
+                  "type": "string",
+                  "maxLength": 80
+                },
+                "description": {
+                  "type": "string",
+                  "maxLength": 200
+                },
+                "src": {
+                  "type": "string",
+                  "maxLength": 300,
+                  "description": "The page in this drive, e.g. /widgets/latest.html"
+                },
+                "refresh": {
+                  "enum": [
+                    "live",
+                    "polled",
+                    "static"
+                  ],
+                  "default": "static",
+                  "description": "live: reloads after the drive changes; polled: every `interval` seconds; static: by hand"
+                },
+                "interval": {
+                  "type": "number",
+                  "minimum": 60,
+                  "maximum": 86400,
+                  "description": "Seconds between loads of a polled widget"
+                },
+                "height": {
+                  "type": "number",
+                  "minimum": 80,
+                  "maximum": 600,
+                  "description": "Frame height in CSS pixels"
+                },
+                "wide": {
+                  "type": "boolean",
+                  "description": "Take the whole row"
+                },
+                "reload": {
+                  "type": "boolean",
+                  "description": "A live widget that watches its drive itself says false"
+                }
+              }
+            }
           },
           "start": {
             "type": "string",
@@ -2064,6 +3299,91 @@ export const WALLED_GARDEN_JSON_SCHEMA = {
           "collaborative": {
             "type": "boolean",
             "description": "Manifest: whether the drive accepts new writers (multi-writer unlocked). Managed by nomad.fs.configure — every drive is multi-writer-capable but LOCKED by default."
+          },
+          "crossOriginIsolated": {
+            "type": "boolean",
+            "description": "Manifest: serve every file with COOP same-origin + COEP credentialless, so pages get SharedArrayBuffer (threaded WebAssembly). Plain WebAssembly needs none of it."
+          },
+          "indexable": {
+            "type": "boolean",
+            "description": "Manifest: announce the drive for public discovery (search). Absent or false: never listed."
+          },
+          "topics": {
+            "type": "array",
+            "maxItems": 5,
+            "items": {
+              "type": "string"
+            },
+            "description": "Manifest: up to 5 lowercase slug categories for discovery"
+          },
+          "keywords": {
+            "type": "array",
+            "maxItems": 12,
+            "items": {
+              "type": "string"
+            },
+            "description": "Manifest: up to 12 free-text search terms for discovery"
+          },
+          "widgets": {
+            "type": "array",
+            "maxItems": 12,
+            "description": "Manifest: small pages of this drive people can add to their Nomad home page as cards (ADR-0060, shared/drive-widgets.mjs)",
+            "items": {
+              "type": "object",
+              "required": [
+                "id",
+                "title",
+                "src"
+              ],
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "description": "Stable id, unique in this drive"
+                },
+                "title": {
+                  "type": "string",
+                  "maxLength": 80
+                },
+                "description": {
+                  "type": "string",
+                  "maxLength": 200
+                },
+                "src": {
+                  "type": "string",
+                  "maxLength": 300,
+                  "description": "The page in this drive, e.g. /widgets/latest.html"
+                },
+                "refresh": {
+                  "enum": [
+                    "live",
+                    "polled",
+                    "static"
+                  ],
+                  "default": "static",
+                  "description": "live: reloads after the drive changes; polled: every `interval` seconds; static: by hand"
+                },
+                "interval": {
+                  "type": "number",
+                  "minimum": 60,
+                  "maximum": 86400,
+                  "description": "Seconds between loads of a polled widget"
+                },
+                "height": {
+                  "type": "number",
+                  "minimum": 80,
+                  "maximum": 600,
+                  "description": "Frame height in CSS pixels"
+                },
+                "wide": {
+                  "type": "boolean",
+                  "description": "Take the whole row"
+                },
+                "reload": {
+                  "type": "boolean",
+                  "description": "A live widget that watches its drive itself says false"
+                }
+              }
+            }
           }
         }
       }

@@ -173,6 +173,28 @@ const html = await drive.readFile('/index.html', { draft: true })   // preview t
 const { mode, changes } = await drive.draftStatus()    // changes: [{ path, op, conflict }]
 await drive.publishDraft({ paths: ['/posts/x/'] })     // fold a subtree onto the drive (goes live)
 await drive.discardDraft()                             // throw the whole Draft away
+await drive.endDraft()                                 // Draft Mode off; what's staged waits for publish or discard
+await drive.setDraftPreview(true)                      // this device's tab shows the drive with its Draft merged in
+drive.watchDraft(() => { /* the Draft changed */ })
+
+// The rest of the surface
+drive.url                                              // 'hyper://<key>/'
+const raw = await drive.entry('/a.txt')                // the stored record, or null
+await drive.unlink('/a.txt')                           // same as del
+await drive.mkdir('/notes')                            // folders exist while a file is in them; this is a no-op
+await drive.rmdir('/notes')                            // removes the folder and every file in it
+const changed = await drive.diff(version)              // [{ change, type, path }] (old Hyperdrives; [] on others)
+const fork = await nomad.fs.forkDrive(url, { title })  // a copy this device owns (a scoped handle); also drive.forkDrive()
+const team = await nomad.fs.createCollaborativeDrive({ title }) // createDrive with collaborative: true
+await nomad.fs.loadDrive(url)                          // open a drive this device hasn't loaded yet, so it syncs
+await nomad.fs.isCollaborativeDrive(url)               // true for a multi-writer drive (every new drive)
+const { writerKey: mine } = await nomad.fs.requestAccess(url) // ask the drive's writers to let this device write
+drive.watchRequests(() => { /* a request came or went */ })
+await drive.denyRequest(writerKey); await drive.removeWriter(writerKey)
+// Old Hyperdrives only (no-ops on newer drives): drive.updateMetadata(path, { k: 'v' }),
+// drive.deleteMetadata(path, ['k']), drive.symlink(target, linkname).
+// nomad:// pages only: nomad.fs.importFromFilesystem({ src, dst }), nomad.fs.exportToFilesystem({ src, dst }),
+// nomad.fs.exportToDrive({ src, dst }).
 
 // Capability URLs (nomad.capabilities): let another app (e.g. in an iframe) read a drive without
 // learning its key, then revoke it. Read-only through nomad.fs; in memory, gone on restart.
@@ -180,6 +202,7 @@ const capUrl = await nomad.capabilities.create('hyper://key.../')   // 'hyper://
 await nomad.fs.drive(capUrl).readdir('/')
 await nomad.capabilities.delete(capUrl)                // later reads through it fail
 const mine = await nomad.capabilities.list()           // [{ url, path, picked, title, createdAt }]
+await nomad.capabilities.modify(capUrl, 'hyper://other.../') // point one this page made somewhere else
 \`\`\`
 
 ## nomad.shell — Browser dialogs and library management
@@ -232,6 +255,7 @@ const { models, current, labels } = await nomad.ai.listModels() // models for th
 const { active, runtimes } = await nomad.ai.listRuntimes() // detected Claude/Cursor/Ollama/LM Studio, plus named OpenAI servers
 const { builtin, capabilities, page } = await nomad.ai.listTools() // search and execute, the capabilities behind them, and this page's tools
 const { reasoning, vision } = await nomad.ai.modelInfo(model) // reasoning, and vision (Ollama /api/show only)
+const { ok, error } = await nomad.ai.testConnection('http://localhost:11434/v1') // reach an OpenAI-style server ('claude'/'cursor' test those CLIs)
 \`\`\`
 
 ## nomad.session — Log the user in with one of their Personas
@@ -270,6 +294,7 @@ nomad.session.addEventListener('change', e => { /* e.session: the new Session or
 
 \`\`\`js
 nomad.panes.setAttachable()                               // mark this pane as attachable
+const attached = nomad.panes.getAttachedPane()            // { id, url } of the attached pane, or null (sync)
 const pane = await nomad.panes.attachToLastActivePane()   // attach to the previously focused pane
 const pane = await nomad.panes.create(url, { attach: true }) // open url in a new pane
 await nomad.panes.navigate(pane.id, url)
@@ -341,6 +366,35 @@ await orders.info()                                   // ready, host, alarms, re
 
 A Device that doesn't write the drive relays its call to a Writer online (ctx.caller is null then).
 Editing the code folds the whole history again under the new code.
+
+## nomad.markdown, nomad.schemas, nomad.contacts, nomad.terminal, experimental — Smaller APIs
+
+\`\`\`js
+const html = nomad.markdown.toHTML('# Hello')          // sync: Markdown to HTML
+
+// walled.garden records (sync). Validate before you write one.
+const r = nomad.schemas.validate('walled.garden/post', { type: 'walled.garden/post', title, body, createdAt })
+if (r.success) await drive.writeFile('/posts/x/post.json', JSON.stringify(r.data))  // else r.error says why
+nomad.schemas.list()                                   // ['walled.garden/person', 'walled.garden/post', …]
+
+// Contacts: profile drives the user saved with the 'contact' tag (older API; nomad.shell does the same)
+const person = await nomad.contacts.requestProfile()   // pick one profile drive: { url, title, description }
+const one = await nomad.contacts.requestContact()      // pick one contact
+const some = await nomad.contacts.requestContacts()    // pick several
+await nomad.contacts.requestAddContact(url)            // the save dialog, tagged 'contact'
+const all = await nomad.contacts.list()                // asks the user first
+await nomad.contacts.remove(url)
+
+// The drive terminal (Ctrl+\`) runs commands a page registers, typed as @name
+nomad.terminal.registerCommand({ name: 'alert', help: 'Show an alert', usage: 'alert {message}',
+  async handle (opts = {}, message = '') { alert(message) } })
+nomad.terminal.getCommands()                           // the page's registered commands
+nomad.terminal.unregisterCommand('alert')
+
+// \`experimental\` (its own global, on hyper:// and nomad:// pages): labs APIs that ask the user first
+const res = await experimental.globalFetch('https://example.com/data.json')   // GET/HEAD without CORS
+const png = await experimental.capturePage('https://example.com', { width: 1200, height: 800 })
+\`\`\`
 
 ## Page-provided tools (WebMCP)
 

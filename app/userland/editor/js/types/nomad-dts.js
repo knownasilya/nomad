@@ -73,114 +73,11 @@ declare namespace Nomad {
     limit?: number;
     offset?: number;
   }
-  interface QueryResult { type: string; path: string; url: string; stat: Stat; drive: string; }
   interface DiffEntry { change: 'add' | 'del' | 'mod'; type: 'file' | 'dir'; path: string; }
 
   /** A watcher returned by drive.watch(); an EventTarget that emits 'changed'. */
   interface DriveWatcher extends EventTarget {}
 
-  /** Operations scoped to a single hyperdrive. Paths are relative to the drive root. */
-  interface Drive {
-    url: string;
-    version: number | null;
-    getInfo(opts?: object): Promise<DriveInfo>;
-    configure(info: Partial<Pick<DriveInfo, 'title' | 'description'>>, opts?: object): Promise<void>;
-    /** Return a read-only view of the drive at a historical version. */
-    checkout(version: number): Drive;
-    diff(prefix: string, other?: number, opts?: object): Promise<DiffEntry[]>;
-    stat(path: string, opts?: object): Promise<Stat>;
-    readFile(path: string, opts?: ReadOptions['encoding'] | ReadOptions): Promise<any>;
-    writeFile(path: string, data: string | ArrayBuffer | Uint8Array, opts?: ReadOptions['encoding'] | object): Promise<void>;
-    unlink(path: string, opts?: object): Promise<void>;
-    copy(path: string, dstPath: string, opts?: object): Promise<void>;
-    rename(path: string, dstPath: string, opts?: object): Promise<void>;
-    updateMetadata(path: string, metadata: Record<string, string>, opts?: object): Promise<void>;
-    deleteMetadata(path: string, keys: string | string[], opts?: object): Promise<void>;
-    readdir(path?: string, opts?: ReaddirOptions): Promise<string[] | DirEntry[]>;
-    mkdir(path: string, opts?: object): Promise<void>;
-    rmdir(path: string, opts?: { recursive?: boolean }): Promise<void>;
-    symlink(path: string, linkname: string, opts?: object): Promise<void>;
-    query(opts: QueryOptions): Promise<QueryResult[]>;
-    /** Watch for changes. Returns an EventTarget emitting 'changed'. */
-    watch(pathSpec?: string | ((path: string) => void) | null, onChanged?: (path: string) => void): DriveWatcher;
-  }
-
-  /** Read/write Hyperdrive files. Methods accept full hyper:// URLs or plain paths. */
-  interface Hyperdrive {
-    /** Get a Drive instance to scope operations to one drive. */
-    drive(url: string | { url: string }): Drive;
-    /** Create a new writable drive. */
-    createDrive(opts?: { title?: string; description?: string; tags?: string | string[] }): Promise<Drive>;
-    /** Create a writable fork of an existing drive. */
-    forkDrive(url: string, opts?: { title?: string; description?: string; detached?: boolean }): Promise<Drive>;
-    /** Get drive metadata: { key, url, writable, version, title, description }. */
-    getInfo(url: string, opts?: object): Promise<DriveInfo>;
-    configure(url: string, info: Partial<Pick<DriveInfo, 'title' | 'description'>>, opts?: object): Promise<void>;
-    checkout(url: string, version: number): Drive;
-    diff(url: string, other?: number, opts?: object): Promise<DiffEntry[]>;
-    /** Stat a path: { isFile(), isDirectory(), size, mtime, metadata }. */
-    stat(url: string, opts?: object): Promise<Stat>;
-    /** Read a file. Defaults to utf8; pass 'binary'/'base64'/'hex' for other encodings. */
-    readFile(url: string, opts?: ReadOptions['encoding'] | ReadOptions): Promise<any>;
-    /** Write a file (writing to other drives requires permission). */
-    writeFile(url: string, data: string | ArrayBuffer | Uint8Array, opts?: ReadOptions['encoding'] | object): Promise<void>;
-    unlink(url: string, opts?: object): Promise<void>;
-    copy(url: string, dstPath: string, opts?: object): Promise<void>;
-    rename(url: string, dstPath: string, opts?: object): Promise<void>;
-    updateMetadata(url: string, metadata: Record<string, string>, opts?: object): Promise<void>;
-    deleteMetadata(url: string, keys: string | string[], opts?: object): Promise<void>;
-    /** List a directory. Returns string[], or { name, stat }[] with { includeStats: true }. */
-    readdir(url: string, opts?: ReaddirOptions): Promise<string[] | DirEntry[]>;
-    mkdir(url: string, opts?: object): Promise<void>;
-    rmdir(url: string, opts?: { recursive?: boolean }): Promise<void>;
-    symlink(url: string, linkname: string, opts?: object): Promise<void>;
-    query(opts: QueryOptions): Promise<QueryResult[]>;
-    watch(pathSpec?: string | ((path: string) => void) | null, onChanged?: (path: string) => void): DriveWatcher;
-  }
-
-  /** A collaborative (multi-writer) drive built on Autobase. */
-  interface CollaborativeDrive {
-    url: string;
-    getInfo(opts?: object): Promise<DriveInfo>;
-    configure(info: object, opts?: object): Promise<void>;
-    entry(path: string, opts?: object): Promise<any>;
-    get(path: string, opts?: object): Promise<any>;
-    put(path: string, data: any, opts?: object): Promise<void>;
-    del(path: string, opts?: object): Promise<void>;
-    list(path?: string, opts?: object): Promise<any[]>;
-    mkdir(path: string, opts?: object): Promise<void>;
-    rmdir(path: string, opts?: object): Promise<void>;
-    copy(path: string, dstPath: string, opts?: object): Promise<void>;
-    rename(path: string, dstPath: string, opts?: object): Promise<void>;
-    diff(other: number, opts?: object): Promise<DiffEntry[]>;
-    updateMetadata(path: string, metadata: Record<string, string>, opts?: object): Promise<void>;
-    deleteMetadata(path: string, keys: string | string[], opts?: object): Promise<void>;
-    watch(pathSpec?: string | ((path: string) => void) | null, onChanged?: (path: string) => void): DriveWatcher;
-    stat(path: string, opts?: object): Promise<Stat>;
-    readFile(path: string, opts?: ReadOptions['encoding'] | ReadOptions): Promise<any>;
-    writeFile(path: string, data: any, opts?: object): Promise<void>;
-    unlink(path: string, opts?: object): Promise<void>;
-    readdir(path?: string, opts?: ReaddirOptions): Promise<string[] | DirEntry[]>;
-    /** An invite link to edit this drive. Whoever claims it is added at once: once, for 7 days, unless multiUse or days (1 to 30). */
-    createInvite(opts?: { multiUse?: boolean; days?: number; note?: string }): Promise<string>;
-    listRequests(): Promise<any[]>;
-    /** Watch for writer-access requests arriving over the network; emits 'changed'. */
-    watchRequests(onRequest?: (e: any) => void): DriveWatcher;
-    approveRequest(writerKey: string, opts?: object): Promise<void>;
-    denyRequest(writerKey: string): Promise<void>;
-    removeWriter(writerKey: string): Promise<void>;
-    listWriters(): Promise<any[]>;
-  }
-
-  interface Autobase {
-    collaborativeDrive(url: string): CollaborativeDrive;
-    createCollaborativeDrive(opts?: { title?: string; description?: string; prompt?: false }): Promise<CollaborativeDrive>;
-    claimInvite(inviteUrl: string, opts?: object): Promise<any>;
-    requestAccess(url: string, opts?: object): Promise<any>;
-    getInfo(url: string, opts?: object): Promise<DriveInfo>;
-    listWriters(url: string): Promise<any[]>;
-    isCollaborativeDrive(url: string): Promise<boolean>;
-  }
 
   type AiContentPart =
     | { type: 'text'; text: string }
@@ -462,12 +359,14 @@ declare namespace Nomad {
     entry(path: string, opts?: object): Promise<any>;
     stat(path: string, opts?: object): Promise<Stat>;
     /** Read a file. encoding 'utf8'|'binary'|'base64'|'hex'|'json' (json parses for you). */
-    get(path: string, opts?: object | string): Promise<any>;
-    readFile(path: string, opts?: object | string): Promise<any>;
+    get(path: string, opts?: ReadOptions['encoding'] | ReadOptions | { draft?: boolean }): Promise<any>;
+    readFile(path: string, opts?: ReadOptions['encoding'] | ReadOptions | { draft?: boolean }): Promise<any>;
     list(path?: string, opts?: object): Promise<any[]>;
-    readdir(path?: string, opts?: object): Promise<any[]>;
+    /** Names, or { name, stat } entries with includeStats. */
+    readdir(path?: string, opts?: ReaddirOptions): Promise<string[] | DirEntry[]>;
+    /** Entries under a path. */
     query(path?: string, opts?: object): Promise<any[]>;
-    diff(other: string, opts?: object): Promise<any[]>;
+    diff(other: string | number, opts?: object): Promise<DiffEntry[]>;
     put(path: string, data: any, opts?: WriteOptions | string): Promise<void>;
     writeFile(path: string, data: any, opts?: WriteOptions | string): Promise<void>;
     del(path: string, opts?: object): Promise<void>;
@@ -476,11 +375,16 @@ declare namespace Nomad {
     rmdir(path: string, opts?: object): Promise<void>;
     copy(src: string, dst: string, opts?: object): Promise<void>;
     rename(src: string, dst: string, opts?: object): Promise<void>;
-    watch(pathSpec?: string | null, onChanged?: (e: any) => void): EventTarget;
+    /** Watch for changes. Returns an EventTarget emitting 'changed'. */
+    watch(pathSpec?: string | ((e: any) => void) | null, onChanged?: (e: any) => void): DriveWatcher;
     configure(info: object, opts?: object): Promise<void>;
     forkDrive(opts?: object): Promise<FsDrive>;
-    updateMetadata(path: string, metadata: object, opts?: object): Promise<void>;
-    deleteMetadata(path: string, keys: string[], opts?: object): Promise<void>;
+    /** Set custom metadata on a file. Only drives made before ADR-0010 (old Hyperdrives) keep it; elsewhere a no-op. */
+    updateMetadata(path: string, metadata: Record<string, string>, opts?: object): Promise<void>;
+    /** Remove custom metadata keys from a file (old Hyperdrives only, like updateMetadata). */
+    deleteMetadata(path: string, keys: string | string[], opts?: object): Promise<void>;
+    /** Make \`linkname\` a symlink to \`target\` (old Hyperdrives only; a no-op on other drives). */
+    symlink(target: string, linkname: string, opts?: object): Promise<void>;
     // collaborative-drive writer management (this drive)
     createInvite(opts?: object): Promise<string>;
     listRequests(): Promise<any[]>;
@@ -516,7 +420,8 @@ declare namespace Nomad {
     readFile(url: string, opts?: object | string): Promise<any>;
     list(url: string, opts?: object): Promise<any[]>;
     readdir(url: string, opts?: object): Promise<any[]>;
-    query(url: string, opts?: object): Promise<any[]>;
+    /** Entries under a URL, or a glob query across drives: query({ drive, path, type, sort, limit, … }). */
+    query(url: string | QueryOptions, opts?: object): Promise<any[]>;
     diff(url: string, other: string, opts?: object): Promise<any[]>;
     put(url: string, data: any, opts?: WriteOptions | string): Promise<void>;
     writeFile(url: string, data: any, opts?: WriteOptions | string): Promise<void>;
@@ -534,11 +439,12 @@ declare namespace Nomad {
     loadDrive(url: string): Promise<any>;
     configure(url: string, info: object, opts?: object): Promise<void>;
     isCollaborativeDrive(url: string): Promise<boolean>;
-    updateMetadata(url: string, metadata: object, opts?: object): Promise<void>;
-    deleteMetadata(url: string, keys: string[], opts?: object): Promise<void>;
-    importFromFilesystem(opts?: object): Promise<any>;
-    exportToFilesystem(opts?: object): Promise<any>;
-    exportToDrive(opts?: object): Promise<any>;
+    /** nomad:// pages only: copy a folder on this computer into a drive ({ src, dst, ignore? }). */
+    importFromFilesystem?(opts: { src: string; dst: string; ignore?: string[] }): Promise<any>;
+    /** nomad:// pages only: copy a drive folder to this computer ({ src, dst, ignore?, overwriteExisting? }). */
+    exportToFilesystem?(opts: { src: string; dst: string; ignore?: string[]; overwriteExisting?: boolean }): Promise<any>;
+    /** nomad:// pages only: copy a drive folder into another drive ({ src, dst, ignore? }). */
+    exportToDrive?(opts: { src: string; dst: string; ignore?: string[] }): Promise<any>;
     // collaborative-drive writer management (url-first)
     /** An invite link to edit the drive. Whoever claims it is added at once: once, for 7 days, unless multiUse or days (1 to 30). */
     createInvite(url: string, opts?: { multiUse?: boolean; days?: number; note?: string }): Promise<string>;
@@ -573,6 +479,14 @@ declare namespace Nomad {
   }
 
   /** The global nomad object. Some namespaces are gated by page protocol. */
+  /** \`experimental\` (a global of its own, on hyper:// and nomad:// pages): labs APIs that ask the user first. */
+  interface Experimental {
+    /** fetch() for GET and HEAD to any http(s) site, without CORS. hyper:// URLs use plain fetch. */
+    globalFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response>;
+    /** A PNG of an http(s) or hyper:// page, rendered off screen. width up to 1600, height up to 1200. */
+    capturePage(url: string, opts?: { width?: number; height?: number; resizeTo?: { width?: number; height?: number } }): Promise<Uint8Array>;
+  }
+
   interface Root {
     /**
      * This page's own identity — the authoritative way for a drive frontend to learn its drive and
@@ -602,6 +516,7 @@ declare namespace Nomad {
 }
 
 declare const nomad: Nomad.Root;
+declare const experimental: Nomad.Experimental | undefined;
 
 // --- WebMCP (document.modelContext) ---
 // A DOM polyfill Nomad injects into every eligible page (not a nomad.* API), so page
