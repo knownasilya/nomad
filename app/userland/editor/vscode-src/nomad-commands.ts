@@ -1,7 +1,9 @@
 // Nomad's own commands in the VS Code editor, as a small built-in extension: Draft Mode (a status
 // bar item: turn it on or off, Publish, Discard), View file, Open in New Tab, Copy Link, Open in
-// Terminal, Import, Export, and "Skip the Draft" for a file or folder. Also the tab title and the
-// attached pane's reload on save, as the classic editor did. Wording is ./draft-status.ts.
+// Terminal, Import, Export, "Skip the Draft" for a file or folder, File Details (and a file's own
+// metadata where the drive keeps it) and Fork. Also the tab title, the attached pane's reload on
+// save, and the AI sidebar's hooks (window.__nomadAiHost), as the classic editor did. Wording is
+// ./draft-status.ts and ./editor-extras.ts.
 
 import { registerExtension } from '@codingame/monaco-vscode-api/extensions';
 import { ExtensionHostKind } from '@codingame/monaco-vscode-extensions-service-override';
@@ -10,6 +12,14 @@ import { skipsDraft, toggleLivePath } from '../../../../shared/draft-rules.mjs';
 import type { DriveFileSystem } from './drive-fs';
 import { DRIVE_ROOT, drivePath, driveUrl, pageTitle, parentPath } from './drive-paths';
 import { draftLabel, draftTooltip, publishQuestion } from './draft-status';
+import {
+  agentContext,
+  detailRows,
+  forkedUrl,
+  metadataEntries,
+  metadataKeyError,
+  saveBeforeAgentQuestion,
+} from './editor-extras';
 
 declare const nomad: any;
 
@@ -34,10 +44,15 @@ const manifest = {
       C('draft.toggle', 'Turn Draft Mode On or Off'),
       C('draft.publish', 'Publish the Draft'),
       C('draft.discard', 'Discard the Draft'),
+      C('fileDetails', 'File Details', '$(info)'),
+      C('fork', 'Fork This Drive…'),
       C('classicEditor', 'Open in the Classic Editor'),
     ],
     menus: {
-      'editor/title': [{ command: 'nomad.viewFile', group: 'navigation', when: 'resourceScheme == file' }],
+      'editor/title': [
+        { command: 'nomad.viewFile', group: 'navigation', when: 'resourceScheme == file' },
+        { command: 'nomad.fileDetails', group: 'navigation@1', when: 'resourceScheme == file' },
+      ],
       'explorer/context': [
         { command: 'nomad.openInNewTab', group: 'navigation@90' },
         { command: 'nomad.copyLink', group: '6_copypath@0' },
@@ -46,6 +61,7 @@ const manifest = {
         { command: 'nomad.importFolders', group: '2_workspace@11' },
         { command: 'nomad.export', group: '2_workspace@12' },
         { command: 'nomad.toggleSkipDraft', group: '2_workspace@13', when: 'nomad.draftMode' },
+        { command: 'nomad.fileDetails', group: '7_modification@99', when: '!explorerResourceIsFolder' },
       ],
     },
   },
@@ -113,6 +129,20 @@ export async function setupNomadCommands(fs: DriveFileSystem, info: any) {
   reg('export', async (uri, uris) => {
     const urls = (uris?.length ? uris : [uri || vscode.Uri.file(DRIVE_ROOT)]).map((u: any) => urlOf(u)).filter(Boolean);
     await nomad.shell.exportFilesDialog(urls);
+  });
+  reg('fileDetails', (uri) => showFileDetails(uri));
+  reg('fork', async () => {
+    const doc = vscode.window.activeTextEditor?.document;
+    const res = await nomad.fs.forkDrive(origin);
+    const url = forkedUrl(res, doc ? drivePath(doc.uri.path) : null);
+    if (!url) return;
+    let pane: any = null;
+    try {
+      pane = nomad.panes.getAttachedPane();
+    } catch {}
+    // the editor follows its attached page to the new drive; with none, it goes there itself
+    if (pane) nomad.panes.navigate(pane.id, url);
+    else location.replace(`?url=${encodeURIComponent(url)}`);
   });
   reg('classicEditor', () => {
     const url = urlOf() || origin;
@@ -216,6 +246,84 @@ export async function setupNomadCommands(fs: DriveFileSystem, info: any) {
       added ? `${path} saves straight to the drive, even in Draft Mode` : `${path} goes through the Draft again`
     );
   });
+
+  // --- File Details: size and times, and a file's own metadata where the drive keeps it ---
+  // An Autobase drive (every drive made since ADR-0010) stores only mtime, ctime and executable
+  // per file, so its custom fields can't be kept; the classic editor's Metadata panel only
+  // worked on older Hyperdrives, and so does editing here.
+  const keepsMetadata = !(await nomad.fs.isCollaborativeDrive(origin).catch(() => true));
+  type DetailItem = vscodeType.QuickPickItem & { key?: string; add?: boolean };
+  async function showFileDetails(uri?: vscodeType.Uri) {
+    const u = uri || vscode.window.activeTextEditor?.document.uri;
+    const path = u ? drivePath(u.path) : null;
+    if (!path || path === '/') return;
+    const name = path.split('/').pop()!;
+    const editable = keepsMetadata && !fs.readOnly;
+    for (;;) {
+      const st = await fs.drive.stat(path, { draft: fs.draft });
+      const isDir = typeof st?.isDirectory === 'function' ? st.isDirectory() : false;
+      if (!st || isDir) return;
+      const entries = metadataEntries(st);
+      const items: DetailItem[] = detailRows(st).map((r) => ({ label: r.label, description: r.value }));
+      items.push({ label: 'Metadata', kind: vscode.QuickPickItemKind.Separator });
+      for (const [k, v] of entries) items.push({ label: k, description: v, key: k, detail: editable ? 'Change or remove' : undefined });
+      if (editable) items.push({ label: '$(add) Add a field', add: true });
+      else if (!keepsMetadata) items.push({ label: '$(info) This drive keeps no fields of its own on files' });
+      else if (!entries.length) items.push({ label: 'No metadata' });
+      const pick = await vscode.window.showQuickPick(items, { title: `${name} · Details`, placeHolder: path });
+      if (!pick || !editable || (!pick.key && !pick.add)) return;
+      let key = pick.key;
+      if (pick.add) {
+        key = await vscode.window.showInputBox({
+          title: `${name} · Add a field`,
+          prompt: 'Field name',
+          validateInput: (k) => metadataKeyError(k, entries.map(([e]) => e)),
+        });
+        if (!key) continue;
+        key = key.trim();
+      }
+      const before = entries.find(([k]) => k === key)?.[1] ?? '';
+      const value = await vscode.window.showInputBox({
+        title: `${name} · ${key}`,
+        prompt: pick.add ? 'Value' : 'Value (leave empty to remove the field)',
+        value: before,
+      });
+      if (value === undefined) continue;
+      if (value === '') await fs.drive.deleteMetadata(path, [key]);
+      else await fs.drive.updateMetadata(path, { [key!]: value });
+    }
+  }
+  if (fs.readOnly && !state.approval) {
+    vscode.window
+      .showInformationMessage('This drive is read-only. Fork it to make a copy of your own that you can edit.', 'Fork…')
+      .then((yes) => yes && vscode.commands.executeCommand('nomad.fork'));
+  }
+
+  // --- The AI sidebar (app/bg/ai/active-tab.mjs asks these, as it does the classic editor) ---
+  const openPath = () => {
+    const doc = vscode.window.activeTextEditor?.document;
+    const path = doc ? drivePath(doc.uri.path) : null;
+    return path && path !== '/' ? path : null;
+  };
+  (window as any).__nomadAiHost = {
+    getAgentDrive: () => ({ url: origin, writable: !fs.readOnly }),
+    getAgentContext: () => agentContext(origin, openPath(), fs.readOnly),
+    // the assistant writes straight to the drive: unsaved edits are saved first, or it doesn't run
+    prepareForAgentRun: async () => {
+      const dirty = vscode.workspace.textDocuments.filter((d) => d.isDirty && drivePath(d.uri.path) != null);
+      if (!dirty.length) return true;
+      const names = dirty.map((d) => d.uri.path.split('/').pop()!);
+      const yes = await vscode.window.showWarningMessage(saveBeforeAgentQuestion(names), { modal: true }, 'Save and Continue');
+      if (yes !== 'Save and Continue') return false;
+      const saved = await Promise.all(dirty.map((d) => d.save()));
+      return saved.every(Boolean);
+    },
+    onAgentWroteFile: async (path: string) => {
+      await refreshDraft();
+      if (typeof path === 'string' && path.startsWith('/')) fs.changed(path);
+      await fs.refresh();
+    },
+  };
 
   // --- The tab's title, and the pane attached to the editor ---
   const setTitle = () => {
