@@ -42,6 +42,7 @@ import { createAiChats } from './lib/ai-chats.mjs'
 import { createDriveHistory } from './lib/drive-history.mjs'
 import { createDriveSearch } from './lib/drive-search.mjs'
 import { createDriveTitles } from './lib/drive-titles.mjs'
+import { createHomeWidgets } from './lib/home-widgets.mjs'
 import { createPhoneLiveNotes } from './lib/live-notes.mjs'
 import { createPhoneChat } from './lib/space-chat.mjs'
 import { createPeersockets } from './lib/peersockets.mjs'
@@ -1001,6 +1002,13 @@ async function homeDashboard (space, now) {
 const driveHistory = createDriveHistory(manager)
 const driveSearch = createDriveSearch(manager)
 const driveTitles = createDriveTitles(manager)
+// A drive's widgets on the home tab and in My Library (lib/home-widgets.mjs, ADR-0060).
+const homeWidgets = createHomeWidgets({
+  manager,
+  gateway,
+  homeCards: (space) => vaultApps.homeCards(vault, space),
+  allHomes: () => vaultApps.allHomeCards(vault)
+})
 
 async function handleDrives (action, args) {
   const drive = args.drive || {}
@@ -1120,6 +1128,9 @@ async function handleApps ({ reqId, app, action, ...args }) {
     else if (app === 'calendar' && action === 'deleteFeed') value = await calendar.deleteFeed(vault, space, args.id)
     else if (app === 'calendar' && action === 'feedFetched') value = await calendar.feedFetched(vault, space, { id: args.id, text: args.text, error: args.error })
     else if (app === 'home' && action === 'dashboard') value = await homeDashboard(space, args.now)
+    else if (app === 'home' && action === 'widgets') value = space ? await homeWidgets.widgets(space) : []
+    else if (app === 'home' && action === 'widgetVersions') value = await homeWidgets.versions(args.drives)
+    else if (app === 'home' && action === 'widgetPlaces') value = await homeWidgets.places()
     else if (app === 'home' && action === 'dismiss') { value = await vaultApps.dismissHomeNotifications(vault, args.items); vaultChanged() }
     else if (app === 'assets' && action === 'list') value = await assets.list(space)
     else if (app === 'assets' && action === 'read') value = await assets.read(space, args.id, { thumb: !!args.thumb })

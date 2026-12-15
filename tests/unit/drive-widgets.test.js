@@ -264,3 +264,54 @@ describe('the frame', () => {
     expect(page.frameHeight({ height: 9999 })).toBe(dw.MAX_HEIGHT)
   })
 })
+
+describe("My Library's drives: where widgets are", () => {
+  const A = 'a'.repeat(64);
+  const B = 'b'.repeat(64);
+  const S1 = '1'.repeat(64);
+  const S2 = '2'.repeat(64);
+  const ref = (drive, id, title) => ({ drive, id, title, src: `/w/${id}.html`, refresh: 'static', height: 200 });
+
+  it('groups cards by drive, then Space, in order', () => {
+    const places = dw.widgetPlaces([
+      { space: S1, name: 'Personal', cards: [
+        { id: 'c1', title: 'Latest posts', widget: ref(A, 'latest', 'Latest posts') },
+        { id: 'c2', source: 'root = Card([])' },
+        { id: 'c3', title: '', widget: ref(A, 'station', 'Weather station') },
+      ] },
+      { space: S2, name: 'Garden', cards: [
+        { id: 'c4', title: 'Latest posts', widget: ref(A, 'latest', 'Latest posts') },
+        { id: 'c5', title: 'Rota', widget: ref(B, 'rota', 'Rota') },
+        { id: 'c6', widget: { drive: 'nope', id: 'x' } },
+      ] },
+    ]);
+    expect(Object.keys(places).sort()).toEqual([A, B]);
+    expect(places[A]).toEqual([
+      { space: S1, name: 'Personal', widgets: ['Latest posts', 'Weather station'] },
+      { space: S2, name: 'Garden', widgets: ['Latest posts'] },
+    ]);
+    expect(places[B]).toEqual([{ space: S2, name: 'Garden', widgets: ['Rota'] }]);
+    expect(dw.widgetPlaces(null)).toEqual({});
+  });
+
+  it('says what a drive offers and where it shows', () => {
+    const widgets = [{ title: 'Latest posts' }, { title: 'Weather station' }, { title: 'Rota' }];
+    expect(dw.widgetBadges(widgets, [])).toEqual({
+      has: { label: '3 widgets', detail: 'Widgets for the home page: Latest posts, Weather station and Rota' },
+      on: null,
+    });
+    expect(dw.widgetBadges([{ title: 'Rota' }], null).has.label).toBe('1 widget');
+    const one = dw.widgetBadges(widgets, [{ name: 'Personal', widgets: ['Latest posts', 'Rota'] }]);
+    expect(one.on).toEqual({ label: 'On Personal’s home', detail: 'Latest posts and Rota on Personal’s home page.' });
+    const two = dw.widgetBadges(null, [
+      { name: 'Personal', widgets: ['Latest posts'] },
+      { name: 'Garden', widgets: ['Rota'] },
+    ]);
+    expect(two.has).toBeNull();
+    expect(two.on).toEqual({
+      label: 'On 2 home pages',
+      detail: 'Latest posts on Personal’s home page. Rota on Garden’s home page.',
+    });
+    expect(dw.widgetBadges([], [])).toEqual({ has: null, on: null });
+  });
+});

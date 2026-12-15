@@ -251,3 +251,67 @@ export function heightRequest(data) {
   if (typeof h !== 'number' || !Number.isFinite(h)) return null
   return Math.min(MAX_HEIGHT, Math.max(MIN_HEIGHT, Math.round(h)))
 }
+
+// My Library's drives (ADR-0060 amendment)
+// =
+//
+// The Drives page says which drives offer widgets and which home pages show one. Home pages are
+// per Space, so a drive's widget may be on several.
+
+// "A", "A and B", "A, B and C".
+export function listNames(names) {
+  const list = (Array.isArray(names) ? names : []).map((n) => String(n || '').trim()).filter(Boolean)
+  if (list.length <= 1) return list[0] || ''
+  return list.slice(0, -1).join(', ') + ' and ' + list[list.length - 1]
+}
+
+/**
+ * Where each drive's widgets are on a home page: by drive key, the Spaces whose home page shows
+ * one of its widgets, each { space, name, widgets } (`widgets` the cards' titles), in `homes` order.
+ * @param {{ space: string | null, name: string, cards: any[] }[]} homes every Space's home page cards
+ * @returns {Record<string, { space: string | null, name: string, widgets: string[] }[]>}
+ */
+export function widgetPlaces(homes) {
+  /** @type {Record<string, { space: string | null, name: string, widgets: string[] }[]>} */
+  const out = {}
+  for (const home of Array.isArray(homes) ? homes : []) {
+    const space = home?.space ?? null
+    for (const card of Array.isArray(home?.cards) ? home.cards : []) {
+      const ref = cleanWidgetRef(card?.widget)
+      if (!ref) continue
+      const list = (out[ref.drive] ||= [])
+      let at = list.find((p) => p.space === space)
+      if (!at) {
+        at = { space, name: clip(home?.name, MAX_WIDGET_TITLE) || 'a Space', widgets: [] }
+        list.push(at)
+      }
+      const title = clip(card?.title, MAX_WIDGET_TITLE) || ref.title
+      if (!at.widgets.includes(title)) at.widgets.push(title)
+    }
+  }
+  return out
+}
+
+/**
+ * What a drive's row in My Library says about its widgets: `has` (it lists some) and `on` (one is
+ * on a home page), each { label, detail } or null. `label` is the short chip, `detail` its tooltip.
+ * @param {{ title: string }[] | null} widgets what the drive lists now (null: not read)
+ * @param {{ name: string, widgets: string[] }[] | null | undefined} places widgetPlaces()[drive]
+ */
+export function widgetBadges(widgets, places) {
+  const list = Array.isArray(widgets) ? widgets : []
+  const at = Array.isArray(places) ? places.filter((p) => p && p.widgets?.length) : []
+  const has = list.length
+    ? {
+        label: list.length === 1 ? '1 widget' : `${list.length} widgets`,
+        detail: `Widgets for the home page: ${listNames(list.map((w) => w.title))}`,
+      }
+    : null
+  const on = at.length
+    ? {
+        label: at.length === 1 ? `On ${at[0].name}’s home` : `On ${at.length} home pages`,
+        detail: at.map((p) => `${listNames(p.widgets)} on ${p.name}’s home page`).join('. ') + '.',
+      }
+    : null
+  return { has, on }
+}

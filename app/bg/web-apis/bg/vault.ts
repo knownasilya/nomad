@@ -1293,6 +1293,12 @@ export default {
   },
 
   // The home page's Add a Widget picker: the drives in the Space's library that list widgets.
+  // My Library's Drives page: which of its drives offer widgets and which home pages show one
+  // (ADR-0060 amendment).
+  async driveWidgetUse(urls) {
+    return driveWidgets.libraryInfo(Array.isArray(urls) ? urls.map(String) : []);
+  },
+
   async homeWidgetChoices() {
     return driveWidgets.choices(await callerSpace(this), spaceIdOf(this));
   },

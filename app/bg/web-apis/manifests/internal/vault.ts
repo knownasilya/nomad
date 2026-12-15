@@ -173,6 +173,7 @@ export default {
   driveWidgets: 'promise', // (url) -> { drive, title, widgets, added: [id], canChange } | null: what a drive's index.json lists, for site info
   addHomeWidget: 'promise', // (url, id) -> { card: { id, title }, added }: puts one on the caller's Space's home page
   homeWidgetChoices: 'promise', // () -> [{ drive, url, title, widgets, added }]: the library's drives that list widgets
+  driveWidgetUse: 'promise', // ([url]) -> { [driveKey]: { widgets, places, has, on } }: My Library's Drives page
   homeWidgetsNow: 'promise', // () -> { [cardId]: widget }: the page's widgets as their drives list them now
   resetHomeLayout: 'promise', // () the home page's default layout; the one it replaces is kept
   restoreHomeLayout: 'promise', // () -> boolean; the layout before the last change

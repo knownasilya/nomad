@@ -101,9 +101,38 @@ drive is the one that knows how to draw its own data, and it is already a web ap
 
 ## Not built
 
-- **The phone.** Its home tab still draws neither layouts nor cards (ADR-0048), so widgets don't show
-  there yet. When it does, each widget would be a WebView on the drive's stable origin (ADR-0059 §1).
 - A page API for a drive to offer its own widget ("Add to your home page" on the drive's page),
   behind a prompt.
 - A widget written in openui-lang (a drawing the page renders itself, no frame), and widgets of a
   web site.
+
+## Amendment 1 (2026-12-15): where a drive's widgets are, and the phone
+
+Ilya asked that My Library's Drives page show which drives have widgets and where they're on a
+home page, on desktop and the phone, and that the phone's home tab show the widgets themselves.
+
+1. **My Library says so.** A drive that lists widgets gets a "3 widgets" chip; one whose widget is
+   on a home page gets "On Personal’s home" (or "On 2 home pages"), each with the names in its
+   tooltip. Home pages are per Space, so the places are read from every Space's cards
+   (`widgetPlaces`, `widgetBadges` and `listNames` in `shared/drive-widgets.mjs`). Desktop asks
+   internal `nomad.vault.driveWidgetUse(urls)` (`drive-widgets.ts` `libraryInfo`); the phone keeps
+   each drive's widget names with its title (`drives`/`titles`, `lib/driveTitles.ts`) and asks
+   `home`/`widgetPlaces` while the Library is open (`lib/useWidgetPlaces.ts`), with a copy of the
+   chip rules in `mobile/lib/widgetBadges.ts`.
+2. **The phone's home tab draws the widget cards** of the Space's home page, the same records
+   desktop keeps (`vault-apps.mjs` `homeCards`), under Needs you and Notifications. It still draws
+   no layout or program card (ADR-0048). The backend (`mobile/backend/lib/home-widgets.mjs`, RPC_APPS
+   `home`/`widgets`) reads each drive's index.json, follows `currentWidget`, and gives the page's
+   address on the drive's loopback gateway; `components/HomeWidgets.tsx` shows it in a WebView.
+   - live: the phone asks `home`/`widgetVersions` every `LIVE_RELOAD_MS` while the home tab shows
+     and the app is in front, and loads the widget again after its drive moved (`liveReloadAt`).
+   - polled: as on desktop, and when the app comes back after it was due.
+   - static: Refresh only.
+3. **The WebView is plain.** No nomad.* API, no windows, no files, no fullscreen; a widget reads its
+   drive with `fetch`, which works on both. A height ask (`parent.postMessage({ nomadWidget: { height }
+   }, '*')`) lands on the WebView's own window and is passed on. A tap on a link opens a tab
+   (another page of the drive as hyper://), never inside the card; another loopback address is
+   refused (`widgetNavigation` in `mobile/lib/widgetFrame.ts`, which copies the frame rules; tests
+   `tests/unit/mobile-widget-frame.test.js`).
+4. The phone never adds, removes or moves a widget card: that stays on desktop.
+

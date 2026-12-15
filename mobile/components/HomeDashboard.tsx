@@ -7,6 +7,7 @@ import { ListSection, ListRow } from './List'
 import Icon, { type IconName } from './Icon'
 import IconButton from './IconButton'
 import { showLabel } from '../lib/tooltip'
+import HomeWidgets from './HomeWidgets'
 
 // The home tab as a dashboard, like desktop's nomad://desktop: what needs the user (someone asking to
 // join a shared Space, a stranger's first Message, a Job that wanted sites), notifications, what's coming up on the
@@ -45,6 +46,8 @@ export interface HomeDashboardProps {
   onOpenNote: (id?: string) => void
   onOpenAsset: (id?: string) => void
   onOpenJoin: (space: string) => void
+  // A link in a drive's widget, or its drive: opened in a tab.
+  onOpenUrl?: (url: string) => void
   // The home page's pull to refresh calls this to load the dashboard again.
   reloadRef?: { current: (() => Promise<void>) | null }
 }
@@ -105,18 +108,20 @@ export function until (iso: string, now = Date.now()): string {
   return `${d.getDate()} ${MONTHS[d.getMonth()]}`
 }
 
-export default function HomeDashboard ({ apps, onVaultChange, space: spaceKey, onGreeting, onOpenJob, onOpenMessages, onOpenCalendar, onOpenNote, onOpenAsset, onOpenJoin, reloadRef }: HomeDashboardProps) {
+export default function HomeDashboard ({ apps, onVaultChange, space: spaceKey, onGreeting, onOpenJob, onOpenMessages, onOpenCalendar, onOpenNote, onOpenAsset, onOpenJoin, onOpenUrl, reloadRef }: HomeDashboardProps) {
   const t = useTheme()
   const s = useMemo(() => makeStyles(t), [t])
   const [dash, setDash] = useState<Dashboard | null>(null)
   const [thumbs, setThumbs] = useState<Record<string, string>>({})
   const [, setTick] = useState(0)
+  const [widgetsEpoch, setWidgetsEpoch] = useState(0) // the widget cards are read again with the rest
   const asked = useRef(new Set<string>())
 
   const load = useCallback(async () => {
     const res = await apps<Dashboard>('home', 'dashboard', { space: spaceKey, now: wallNow() })
     if (res.ok && res.value) setDash(res.value)
     else if (res.noVault) setDash(null)
+    setWidgetsEpoch((n) => n + 1)
   }, [apps, spaceKey])
 
   useEffect(() => { load() }, [load])
@@ -226,6 +231,8 @@ export default function HomeDashboard ({ apps, onVaultChange, space: spaceKey, o
           ))}
         </ListSection>
       )}
+
+      {onOpenUrl && <HomeWidgets apps={apps} space={spaceKey} epoch={widgetsEpoch} onOpenUrl={onOpenUrl} ago={ago} />}
 
       {events.length > 0 && (
         <ListSection title='Coming up' action={{ label: 'Calendar', onPress: () => onOpenCalendar() }}>

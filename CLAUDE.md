@@ -1012,6 +1012,14 @@ widget without the user's click, and the AI can't give one a program. A page API
 the frame Electron names (`senderFrame` in `bg/web-apis/bg.ts`), and a frame on a nomad:// page may
 read only its own drive (`frameMayCall`, `app/lib/frame-calls.ts`): the APIs judge trust by the top
 page, so without it a widget would act as nomad://desktop.
+My Library's Drives page marks a drive that lists widgets and the home pages that show one
+(`widgetPlaces`/`widgetBadges`; desktop's internal `nomad.vault.driveWidgetUse`, the phone's
+`home`/`widgetPlaces` and the widget names kept with each drive's title). The phone's home tab draws
+the Space's widget cards (never adds one): `mobile/backend/lib/home-widgets.mjs` (`home`/`widgets`,
+`widgetVersions` for live ones) and `mobile/components/HomeWidgets.tsx`, a plain WebView on the drive's
+loopback gateway with no nomad.* API. Its rules are copied in `mobile/lib/widgetFrame.ts` and
+`widgetBadges.ts`; `tests/unit/mobile-widget-frame.test.js` and `mobile-widget-badges.test.js` keep
+them equal to the shared ones (ADR-0060 amendment 1).
 
 ### A drive's own AI runtime and model (#299)
 

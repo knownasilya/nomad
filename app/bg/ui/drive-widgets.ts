@@ -9,6 +9,7 @@ import fsAPI from '../web-apis/bg/fs';
 import * as drives from '../hyper/drives';
 import * as filesystem from '../filesystem/index';
 import * as homeLayout from './home-layout';
+import * as spacesDb from '../dbs/spaces';
 import * as dw from '../../../shared/drive-widgets.mjs';
 
 type SpaceKey = string | null;
@@ -143,5 +144,60 @@ export async function current(space: SpaceKey) {
       if (now) out[c.id] = now;
     })
   );
+  return out;
+}
+
+/**
+ * Every Space's home page cards, for widgetPlaces(): [{ space, name, cards }]. A Space whose home
+ * page can't be read is left out.
+ */
+export async function allHomes() {
+  const spaces = await spacesDb.list().catch(() => []);
+  const homes = await Promise.all(
+    spaces.map(async (s) => {
+      if (!s.root_drive_url) return null;
+      let key: string | null = null;
+      try {
+        key = await drives.fromURLToKey(s.root_drive_url, true);
+      } catch {
+        key = null;
+      }
+      if (!dw.isDriveKey(key)) return null;
+      const cards = await homeLayout.cards(key).catch(() => null);
+      return cards ? { space: key, name: s.name || 'Personal', cards } : null;
+    })
+  );
+  return homes.filter(Boolean);
+}
+
+/**
+ * My Library's Drives page: for the drives it lists, what each offers and where it shows.
+ * { [driveKey]: { widgets: [{ id, title, refresh }] | null, places, has, on } } for the drives that
+ * list a widget or have one on a home page (shared/drive-widgets.mjs widgetBadges). A drive whose
+ * manifest couldn't be read in time has `widgets: null`.
+ */
+export async function libraryInfo(urls: string[]) {
+  const keys = [
+    ...new Set(
+      (Array.isArray(urls) ? urls : [])
+        .map((u) => /^hyper:\/\/([0-9a-f]{64})/i.exec(String(u || ''))?.[1]?.toLowerCase())
+        .filter(dw.isDriveKey)
+    ),
+  ].slice(0, MAX_DRIVES);
+  const [homes, read] = await Promise.all([
+    allHomes(),
+    Promise.all(keys.map((k) => readWidgets(`hyper://${k}/`, LIST_TIMEOUT_MS))),
+  ]);
+  const places = dw.widgetPlaces(homes);
+  const out: Record<string, any> = {};
+  keys.forEach((key, i) => {
+    const got = read[i];
+    const widgets = got
+      ? got.widgets.map((w) => ({ id: w.id, title: w.title, refresh: w.refresh }))
+      : null;
+    const at = places[key] || [];
+    if (!widgets?.length && !at.length) return;
+    out[key] = { widgets, places: at, ...dw.widgetBadges(widgets, at) };
+  });
   return out;
 }

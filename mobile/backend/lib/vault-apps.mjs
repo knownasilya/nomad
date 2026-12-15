@@ -13,6 +13,7 @@ import * as du from '../../../shared/device-updates.mjs'
 import * as pe from '../../../shared/personas.mjs'
 import * as cal from '../../../shared/calendar.mjs'
 import * as hc from '../../../shared/household-contacts.mjs'
+import * as hl from '../../../shared/home-layout.mjs'
 import { DISMISSED_PATH, dismiss } from '../../../shared/home-dashboard.mjs'
 import { inlineOp, boundedUpdate } from './vault.mjs'
 import { parseHyperUrl } from './hyper-url.mjs'
@@ -79,7 +80,9 @@ const KINDS = {
   feeds: { vault: (s) => cal.calendarPrefix('feeds', s), lib: cal.libraryPrefix('feeds') },
   feedCache: { vault: (s) => cal.calendarPrefix('feedCache', s), lib: cal.libraryPrefix('feedCache') },
   // Household contacts (lib/household-contacts.mjs, shared/household-contacts.mjs).
-  contacts: { vault: (s) => hc.contactsPrefix(s), lib: hc.LIB_CONTACTS }
+  contacts: { vault: (s) => hc.contactsPrefix(s), lib: hc.LIB_CONTACTS },
+  // The home page's cards (shared/home-layout.mjs): the phone reads them for a drive's widgets.
+  homeCards: { vault: (s) => hl.cardsPrefix(s), lib: hl.LIB_CARDS }
 }
 
 // Where a Space's own records of `kind` are: its Space Library once shared, else the Vault. `at`
@@ -1008,4 +1011,29 @@ export async function setSpacePersona (base, space, id) {
   else delete next.persona
   await putRecord(base, pe.spacePath(space), next)
   return true
+}
+
+// Home page cards (ADR-0048, ADR-0060)
+// =
+
+// One Space's home page cards, in the page's order. `space` is the Space's Root Drive key.
+export async function homeCards (base, space) {
+  if (!base) return []
+  await boundedUpdate(base)
+  const recs = await recordsOf(base, space, 'homeCards')
+  return hl.sortCards((await recs.list()).filter(hl.isCard))
+}
+
+// Every Space's home page cards, for shared/drive-widgets.mjs widgetPlaces(): [{ space, name,
+// cards }]. A deleted or moved Space, and one whose cards can't be read, are left out.
+export async function allHomeCards (base) {
+  if (!base) return []
+  await boundedUpdate(base)
+  const spaces = (await readPrefix(base, '/.vault/spaces/'))
+    .filter((sp) => sp && !sp.deleted && !sp.movedTo && !sp.removed && /^[0-9a-f]{64}$/.test(String(sp.rootDriveKey || '')))
+  const homes = await Promise.all(spaces.map(async (sp) => {
+    const cards = await homeCards(base, sp.rootDriveKey).catch(() => null)
+    return cards ? { space: sp.rootDriveKey, name: sp.name || 'Personal', cards } : null
+  }))
+  return homes.filter(Boolean)
 }

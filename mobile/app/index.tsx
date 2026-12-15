@@ -95,6 +95,8 @@ import { isWidgetLink, parseWidgetLink, type WidgetLink } from '../lib/widgetLin
 import { useSearchWidget } from '../lib/useSearchWidget'
 import { useDriveTitles } from '../lib/useDriveTitles'
 import { withTitles } from '../lib/driveTitles'
+import { useWidgetPlaces } from '../lib/useWidgetPlaces'
+import { widgetBadges } from '../lib/widgetBadges'
 import type { ItemLink } from '../lib/itemLinks'
 import { pushScreen, closeScreen, loadEntry, startEntry, pageLoaded, planStep, backAction, type NavEntry as StackEntry, type TabHistory } from '../lib/navStack'
 import { DRIVE_TEMPLATES, templateDrive } from '../lib/driveTemplates'
@@ -1916,6 +1918,16 @@ export default function Browser () {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [libraryOpen, spacesOpen, libraryDriveKeys, refreshDriveTitles])
 
+  // My Library's Drives page marks a drive that has widgets (ADR-0060), and where they're on a
+  // home page. The widget names come with the drive's title; the places from every Space's cards.
+  const widgetPlaces = useWidgetPlaces(backend.apps, backend.onVaultChange, libraryOpen)
+  const libraryWidgetBadges = useCallback((d: SavedDrive) => {
+    const key = hyperKeyOf(d.url)
+    const names = driveTitles.titles[key]?.widgets || []
+    const badges = widgetBadges(names.map((title) => ({ title })), widgetPlaces[key] || [])
+    return badges.has || badges.on ? badges : null
+  }, [driveTitles.titles, widgetPlaces])
+
   // The Spaces card's first part: the places in the Space you're in (lib/spacePlaces.ts). All of it
   // is already on the phone, so the card draws them at once.
   const spacePlaces = useMemo<PlacesProps>(() => ({
@@ -2290,6 +2302,7 @@ export default function Browser () {
         setFamilyDrive={setFamilyDrive}
         onDriveHistory={(d) => openVersions(d)}
         searchDrives={searchDrives}
+        widgetBadges={libraryWidgetBadges}
       />
 
       <Reader
@@ -2509,7 +2522,7 @@ interface HomeData {
   // A Recent row swiped away: forget these visits.
   onForget: (urls: string[]) => void
   // The dashboard under the shortcuts (components/HomeDashboard.tsx).
-  dashboard: Omit<HomeDashboardProps, 'onGreeting'>
+  dashboard: Omit<HomeDashboardProps, 'onGreeting' | 'onOpenUrl'>
 }
 
 function TabPane ({
@@ -2640,7 +2653,7 @@ function Home ({
         onRemove={onRemovePin}
       />
 
-      <HomeDashboard {...dashboard} onGreeting={setGreeting} reloadRef={dashReload} />
+      <HomeDashboard {...dashboard} onGreeting={setGreeting} onOpenUrl={onNavigate} reloadRef={dashReload} />
 
       <ListSection title='Recent' style={s.section} action={history.length ? { label: 'Clear', onPress: onClearHistory } : undefined}>
         {history.length === 0 ? (

@@ -19,6 +19,8 @@ import type { DriveSearch } from '../lib/useBackend'
 import { folderView, folderTrail, parentFolder } from '../lib/bookmarkFolders'
 import ToastHost from './ToastHost'
 import { toast } from '../lib/toast'
+import { showLabel } from '../lib/tooltip'
+import type { WidgetBadges } from '../lib/widgetBadges'
 
 export type Page = 'drives' | 'bookmarks' | 'history' | 'downloads' | 'more'
 
@@ -85,6 +87,8 @@ interface Props {
   // text files of the drives listed here (backend/lib/drive-search.mjs).
   onDriveHistory?: (drive: SavedDrive) => void
   searchDrives?: (query: string, drives: SavedDrive[]) => Promise<DriveSearch | null>
+  // What a drive offers for the home page and which home pages show one (ADR-0060, lib/widgetBadges.ts).
+  widgetBadges?: (drive: SavedDrive) => WidgetBadges | null
   // Opens one of the screens on More (it opens on top of My Library).
   onOpenScreen?: (name: LibraryScreen) => void
 }
@@ -291,7 +295,7 @@ export default function Library (props: Props) {
   )
 }
 
-function DrivesPage ({ drives, onOpen, onCreateDrive, onEditDrive, onMore, searchDrives, s, t }: Props & { onMore: (d: SavedDrive) => void; s: Styles; t: Theme }) {
+function DrivesPage ({ drives, onOpen, onCreateDrive, onEditDrive, onMore, searchDrives, widgetBadges, s, t }: Props & { onMore: (d: SavedDrive) => void; s: Styles; t: Theme }) {
   const [creating, setCreating] = useState(false)
   const search = useDriveSearch(drives, searchDrives)
   const [name, setName] = useState('')
@@ -379,6 +383,7 @@ function DrivesPage ({ drives, onOpen, onCreateDrive, onEditDrive, onMore, searc
                 title={d.name}
                 subtitle={`${d.ns ? 'Yours · ' : ''}${d.type === 'autobase' ? 'Collaborative' : 'Hyperdrive'} · ${shortKey(hyperKeyOf(d.url))}`}
                 divider={i > 0}
+                below={<WidgetChips badges={widgetBadges?.(d) ?? null} s={s} t={t} />}
                 left={(
                   <View style={s.driveIcon}>
                     <Icon name={d.type === 'autobase' ? 'users' : 'hdd'} size={15} color={t.trustText} />
@@ -398,6 +403,31 @@ function DrivesPage ({ drives, onOpen, onCreateDrive, onEditDrive, onMore, searc
         </>
       )}
     </ScrollView>
+  )
+}
+
+// "3 widgets" and "On Personal’s home" under a drive's name. A tap says which widgets and where
+// (showLabel, as an icon button's label shows).
+function WidgetChips ({ badges, s, t }: { badges: WidgetBadges | null; s: Styles; t: Theme }) {
+  if (!badges || (!badges.has && !badges.on)) return null
+  const chip = (b: { label: string; detail: string }, on: boolean) => (
+    <Pressable
+      key={on ? 'on' : 'has'}
+      onPress={() => showLabel(b.detail)}
+      onLongPress={() => showLabel(b.detail)}
+      accessibilityRole='button'
+      accessibilityLabel={b.detail}
+      style={[s.chip, on && { borderColor: t.accent }]}
+    >
+      <Icon name={on ? 'home' : 'th-large'} size={9} color={on ? t.accent : t.textMuted} />
+      <Text style={[s.chipText, on && { color: t.accent }]}>{b.label}</Text>
+    </Pressable>
+  )
+  return (
+    <View style={s.chips}>
+      {badges.has ? chip(badges.has, false) : null}
+      {badges.on ? chip(badges.on, true) : null}
+    </View>
   )
 }
 
@@ -638,6 +668,9 @@ function makeStyles (t: Theme) {
     btnGhostText: { color: t.textDim, fontSize: 15, fontWeight: '500' },
     btn: { minHeight: 40, backgroundColor: t.accent, borderRadius: radius.pill, paddingHorizontal: space.xl, justifyContent: 'center', overflow: 'hidden' },
     btnText: { color: t.onAccent, fontSize: 15, fontWeight: '600' },
+    chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 4 },
+    chip: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 6, paddingVertical: 1, borderRadius: 4, backgroundColor: t.surfaceAlt, borderWidth: StyleSheet.hairlineWidth, borderColor: t.surfaceAlt },
+    chipText: { fontSize: 11, fontWeight: '500', color: t.textMuted },
     driveIcon: { width: 32, height: 32, borderRadius: radius.pill, backgroundColor: t.trustBg, alignItems: 'center', justifyContent: 'center' },
     more: { width: 36, marginRight: -space.sm },
     trail: { alignItems: 'center', gap: space.xs, paddingBottom: space.md },
