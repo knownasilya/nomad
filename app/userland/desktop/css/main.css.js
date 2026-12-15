@@ -528,6 +528,63 @@ ${spinnerCSS}
     font-size: 11px;
   }
 
+  /* A drive's own widget (ADR-0060): its name and its drive's, then the drive's page in a frame. */
+  .widget-head {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    min-width: 0;
+    margin: -2px 28px 10px 0;
+    font-size: 13px;
+  }
+
+  .widget-icon {
+    flex: none;
+    width: 16px;
+    height: 16px;
+    border-radius: 3px;
+  }
+
+  .widget-title {
+    flex: none;
+    max-width: 60%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-weight: 600;
+    color: var(--text-color--default);
+  }
+
+  .widget-from {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--text-color--lightish);
+    text-decoration: none;
+    font-size: 12px;
+  }
+
+  .widget-from::before {
+    content: '·';
+    margin-right: 7px;
+  }
+
+  .widget-from:hover {
+    color: var(--text-color--default);
+    text-decoration: underline;
+  }
+
+  .widget-bar .bar-icon {
+    flex: none;
+    width: 12px;
+    font-size: 10px;
+  }
+
+  .card.pinned > .empty.widget-gone {
+    padding: 0;
+  }
+
   .card.pinned > .empty {
     padding: 0 28px 0 0;
   }

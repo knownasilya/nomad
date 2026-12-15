@@ -11,6 +11,7 @@
 
 import b4a from 'b4a'
 import { readDriveTitle } from './drive-manager.mjs'
+import { widgetTitles } from './home-widgets.mjs'
 import { DRIVE_AUTOBASE, DRIVE_HYPERDRIVE } from '../../rpc-commands.mjs'
 
 const OPEN_TIMEOUT = 12000
@@ -33,7 +34,9 @@ export function createDriveTitles (manager, { openTimeout = OPEN_TIMEOUT, budget
     const entry = await withTimeout(manager.open(type, b4a.from(key, 'hex'), () => {}, ns || null), left)
     if (!entry || !entry.reader) return null
     const title = await withTimeout(readDriveTitle(entry.reader), READ_TIMEOUT)
-    return typeof title === 'string' && title ? { title, wasOpen } : { title: null, wasOpen }
+    // The widgets it offers for the home page (ADR-0060), for the row's "3 widgets".
+    const widgets = widgetTitles(await withTimeout(entry.reader.read('/index.json').catch(() => null), READ_TIMEOUT))
+    return typeof title === 'string' && title ? { title, widgets, wasOpen } : { title: null, wasOpen }
   }
 
   async function one ({ key, type, ns }, deadline) {
@@ -41,7 +44,7 @@ export function createDriveTitles (manager, { openTimeout = OPEN_TIMEOUT, budget
     for (let i = 0; i < order.length; i++) {
       const t = order[i]
       const got = await titleAs(t, key, ns, deadline).catch(() => null)
-      if (got && got.title) return { key, title: got.title, type: t }
+      if (got && got.title) return got.widgets?.length ? { key, title: got.title, type: t, widgets: got.widgets } : { key, title: got.title, type: t }
       // Only an unknown type is tried both ways: free the wrong one so it doesn't stay in the swarm.
       if (i < order.length - 1 && got && !got.wasOpen) {
         try { manager.release(t, key) } catch {}
@@ -51,7 +54,7 @@ export function createDriveTitles (manager, { openTimeout = OPEN_TIMEOUT, budget
   }
 
   return {
-    /** Titles of `drives` ([{ key, type?, ns? }]): { titles: [{ key, title, type }], missing }. */
+    /** Titles of `drives` ([{ key, type?, ns? }]): { titles: [{ key, title, type, widgets }], missing }. */
     async titles (drives) {
       const seen = new Set()
       const list = (Array.isArray(drives) ? drives : [])

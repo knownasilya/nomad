@@ -23,6 +23,10 @@
 // setDashboard), and the user pins a drawing from an answer with the button under it. The layout
 // keeps the one it replaced (`previous`), so one step back is always there.
 //
+// A card can also be a drive's own widget (ADR-0060, shared/drive-widgets.mjs): its record has
+// `widget` ({ drive, id, src, refresh, … }) and no `source`, and the page shows the drive's page
+// for it in a sandboxed frame. Nothing writes a program into it, and the AI only moves or removes it.
+//
 // A Job can keep one card of its own (`job: { id, title, at }`), when the user gave it the `home`
 // grant (shared/jobs.mjs writes): each run that calls setJobCard replaces the card's program, in
 // the Job's Space, and `at` says when. The page shows which Job keeps it and when it last did, and
@@ -33,6 +37,7 @@
 // lacks. Tests: tests/unit/home-layout.test.js.
 
 import { addOrigin, originsOf } from './ai-origin.mjs'
+import { cleanWidgetRef } from './drive-widgets.mjs'
 
 export const HOME_SPACES_PREFIX = '/.vault/home/spaces/'
 export const LAYOUT_TYPE = 'nomad/home-layout'
@@ -230,19 +235,25 @@ export function cardTitle(title, source) {
 /**
  * The card record to store. `prev` is the stored card with that id, if any: fields left out keep
  * its values, and it keeps its place and its origins.
- * @param {{ id: string, title?: string, source?: string, wide?: boolean, order?: number, job?: any }} fields
+ * @param {{ id: string, title?: string, source?: string, wide?: boolean, order?: number, job?: any, widget?: any }} fields
  */
 export function makeCard(fields, prev = null, now = new Date().toISOString()) {
   // (`job` is set by makeJobCard, and otherwise carried over from `prev`.)
   if (!isCardId(fields?.id)) throw new Error('Not a card id: ' + fields?.id)
-  const source = cleanSource(fields.source ?? prev?.source, MAX_CARD_SOURCE, 'The card')
+  // A drive's widget (ADR-0060) keeps its widget and never gets a program.
+  const widget = cleanWidgetRef(fields.widget ?? prev?.widget)
+  if (widget && fields.source != null) {
+    throw new Error("This card shows a drive's own widget, so it has no program to change. Remove it and pin a new card instead.")
+  }
+  const source = widget ? null : cleanSource(fields.source ?? prev?.source, MAX_CARD_SOURCE, 'The card')
   const createdAt = isIso(prev?.createdAt) ? prev.createdAt : now
   const order = Number.isFinite(fields.order) ? fields.order : Number.isFinite(prev?.order) ? prev.order : Date.parse(createdAt)
+  /** @type {any} */
   const rec = {
     type: CARD_TYPE,
     id: fields.id,
-    title: cardTitle(fields.title ?? prev?.title, source),
-    source,
+    title: widget ? clip(fields.title ?? prev?.title, MAX_TITLE) || widget.title : cardTitle(fields.title ?? prev?.title, source),
+    ...(widget ? { widget } : { source }),
     order,
     createdAt,
     updatedAt: now,
@@ -251,10 +262,24 @@ export function makeCard(fields, prev = null, now = new Date().toISOString()) {
   if (wide === true) rec.wide = true
   const ai = originsOf(prev)
   if (ai.length) rec.ai = ai
-  const job = cleanJobRef(fields.job ?? prev?.job)
+  const job = widget ? null : cleanJobRef(fields.job ?? prev?.job)
   if (job) rec.job = job
   return rec
 }
+
+/**
+ * The card that shows a drive's widget on the home page (ADR-0060): `ref` is
+ * shared/drive-widgets.mjs widgetRef(). Its title is the widget's.
+ * @param {string} id
+ * @param {any} ref
+ */
+export function makeWidgetCard(id, ref, now = new Date().toISOString()) {
+  const widget = cleanWidgetRef(ref)
+  if (!widget) throw new Error('Not a widget')
+  return makeCard({ id, widget, wide: widget.wide === true }, null, now)
+}
+
+export const isWidgetCard = (rec) => isCard(rec) && !!rec.widget
 
 // Which Job keeps a card: { id, title, at }, or null.
 export function cleanJobRef(job) {
@@ -293,7 +318,9 @@ export function makeJobCard(job, fields, prev = null, now = new Date().toISOStri
 }
 
 export function isCard(rec) {
-  return !!rec && rec.type === CARD_TYPE && isCardId(rec.id) && typeof rec.source === 'string' && !!rec.source
+  if (!rec || rec.type !== CARD_TYPE || !isCardId(rec.id)) return false
+  if (rec.widget) return !!cleanWidgetRef(rec.widget)
+  return typeof rec.source === 'string' && !!rec.source
 }
 
 // In the order the page shows them: by `order`, then the oldest first.
@@ -424,7 +451,10 @@ export function homeForModel(layoutRec, cards, place = null) {
       ...(c.wide ? { wide: true } : {}),
       // A Job's card: its next run replaces the program (saveJob changes what the Job puts there).
       ...(c.job ? { job: { id: c.job.id, title: c.job.title } } : {}),
-      openui: c.source,
+      // A drive's own widget (ADR-0060): the drive draws it, so it has no program.
+      ...(c.widget
+        ? { widget: { drive: `hyper://${c.widget.drive}/`, id: c.widget.id, refresh: c.widget.refresh } }
+        : { openui: c.source }),
     })),
     cardsShown: placesWidget(view.source, 'HomeCards') ? 'where the layout places HomeCards()' : 'after the layout, which has no HomeCards()',
     maxCards: MAX_CARDS,

@@ -169,6 +169,29 @@ const cssStr = css`
     color: #1f9d4d;
   }
 
+  /* A drive's widgets for the home page (ADR-0060): how many it offers, and the home pages one is on. */
+  .drive .title .widget-chip {
+    flex: 0 0 auto;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 1px 6px;
+    border-radius: 3px;
+    font-size: 10px;
+    font-weight: 500;
+    background: var(--bg-color--semi-light);
+    color: var(--text-color--light);
+  }
+
+  .drive .title .widget-chip .fas {
+    font-size: 9px;
+  }
+
+  .drive .title .widget-chip.on {
+    background: color-mix(in srgb, var(--text-color--link) 12%, transparent);
+    color: var(--text-color--link);
+  }
+
   .drive .title a {
     color: var(--text-color--default);
     letter-spacing: 0;

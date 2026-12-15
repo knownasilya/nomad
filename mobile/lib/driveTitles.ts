@@ -16,12 +16,29 @@ export interface KeptTitle {
   title: string
   type?: DriveType // the drive's type, as the backend found it
   at: number // when it was read (ms)
+  widgets?: string[] // the titles of the widgets its index.json offers for the home page (ADR-0060)
 }
 
 export type TitleCache = Record<string, KeptTitle>
 
 // What the backend answers: drives it found a title for.
-export interface TitleAnswer { key: string; title: string; type?: string }
+export interface TitleAnswer { key: string; title: string; type?: string; widgets?: string[] }
+
+export const MAX_KEPT_WIDGETS = 12
+
+// A drive's widget titles as kept: strings only, at most MAX_KEPT_WIDGETS, or undefined for none.
+function cleanWidgets (w: unknown): string[] | undefined {
+  if (!Array.isArray(w)) return undefined
+  const out = w.map(cleanTitle).filter(Boolean).slice(0, MAX_KEPT_WIDGETS)
+  return out.length ? out : undefined
+}
+
+function keptTitle (title: string, type: unknown, at: number, widgets: unknown): KeptTitle {
+  const out: KeptTitle = isType(type) ? { title, type, at } : { title, at }
+  const w = cleanWidgets(widgets)
+  if (w) out.widgets = w
+  return out
+}
 
 // What My Library lists (lib/usePersistence.ts SavedDrive).
 export interface LibraryDrive { url: string; name: string; type: DriveType; ns?: string; ts: number }
@@ -50,7 +67,7 @@ export function parseTitleCache (raw: string | null | undefined): TitleCache {
     if (!KEY_RE.test(key) || !v || typeof v !== 'object') continue
     const title = cleanTitle(v.title)
     if (!title || typeof v.at !== 'number' || !Number.isFinite(v.at)) continue
-    out[key] = isType(v.type) ? { title, type: v.type, at: v.at } : { title, at: v.at }
+    out[key] = keptTitle(title, v.type, v.at, v.widgets)
   }
   return out
 }
@@ -62,7 +79,7 @@ export function mergeTitles (cache: TitleCache, answers: TitleAnswer[] | null | 
     const key = String(a?.key || '').toLowerCase()
     const title = cleanTitle(a?.title)
     if (!KEY_RE.test(key) || !title) continue
-    next[key] = isType(a.type) ? { title, type: a.type, at: now } : { title, at: now }
+    next[key] = keptTitle(title, a.type, now, a.widgets)
   }
   const keys = Object.keys(next)
   if (keys.length <= MAX_TITLES) return next

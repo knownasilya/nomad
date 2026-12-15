@@ -50,6 +50,7 @@ interface RowProps {
   disabled?: boolean
   titleLines?: number
   subtitleLines?: number
+  below?: ReactNode // under the subtitle, e.g. a drive's widget chips
   accessibilityLabel?: string
   // Extra actions for screen readers, e.g. the Remove that a swipe does (SwipeToDelete).
   accessibilityActions?: AccessibilityActionInfo[]
@@ -58,7 +59,7 @@ interface RowProps {
 
 export function ListRow ({
   title, subtitle, icon, iconColor, left, right, chevron, onPress, onLongPress, divider, destructive, accent, disabled,
-  titleLines = 1, subtitleLines = 1, accessibilityLabel, accessibilityActions, onAccessibilityAction
+  titleLines = 1, subtitleLines = 1, below, accessibilityLabel, accessibilityActions, onAccessibilityAction
 }: RowProps) {
   const t = useTheme()
   const s = useMemo(() => makeStyles(t), [t])
@@ -69,6 +70,7 @@ export function ListRow ({
       <View style={s.text}>
         <Text style={[s.title, { color }]} numberOfLines={titleLines}>{title}</Text>
         {subtitle ? <Text style={s.subtitle} numberOfLines={subtitleLines}>{subtitle}</Text> : null}
+        {below}
       </View>
       {right}
       {chevron ? <Icon name='chevron-right' size={14} color={t.textMuted} /> : null}

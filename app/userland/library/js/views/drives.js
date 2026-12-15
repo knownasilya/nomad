@@ -21,6 +21,7 @@ export class DrivesView extends LitElement {
       viewMode: { type: String },
       showHeader: { type: Boolean, attribute: 'show-header' },
       hideEmpty: { type: Boolean, attribute: 'hide-empty' },
+      widgetUse: { type: Object },
     };
   }
 
@@ -36,6 +37,7 @@ export class DrivesView extends LitElement {
     this.viewMode = 'list';
     this.showHeader = false;
     this.hideEmpty = false;
+    this.widgetUse = {};
     this.load();
   }
 
@@ -81,6 +83,33 @@ export class DrivesView extends LitElement {
 
     drives.sort((a, b) => a.info.title.localeCompare(b.info.title));
     this.drives = drives;
+    this.loadWidgetUse(drives);
+  }
+
+  // Which drives offer widgets for the home page and which home pages show one (ADR-0060). Read
+  // after the list shows: a drive's index.json can take a moment.
+  async loadWidgetUse(drives) {
+    const urls = drives.flatMap((d) => [d.url, ...(d.forks || []).map((f) => f.url)]);
+    try {
+      this.widgetUse = (await nomad.vault.driveWidgetUse(urls)) || {};
+    } catch {
+      this.widgetUse = {};
+    }
+  }
+
+  // "3 widgets" when the drive lists some, and "On Personal’s home" when one is on a home page.
+  renderWidgetBadges(drive) {
+    const use = this.widgetUse?.[drive.key];
+    if (!use) return '';
+    return html`${use.has
+      ? html`<span class="widget-chip" title=${use.has.detail}
+          ><span class="fas fa-th-large" aria-hidden="true"></span>${use.has.label}</span
+        >`
+      : ''}${use.on
+      ? html`<span class="widget-chip on" title=${use.on.detail}
+          ><span class="fas fa-home" aria-hidden="true"></span>${use.on.label}</span
+        >`
+      : ''}`;
   }
 
   // A pen indicator shown on drives with unpublished Draft changes (matches the Draft Mode icon).
@@ -235,6 +264,7 @@ export class DrivesView extends LitElement {
           <div class="title">
             <span class="drive-name">${drive.info.title || html`<em>Untitled</em>`}</span>
             ${this.renderDraftBadge(drive)}
+            ${this.renderWidgetBadges(drive)}
             ${drive.tags.map((tag) => html`<span class="tag">${tag}</span>`)}
           </div>
           <div class="card-meta">
@@ -261,6 +291,7 @@ export class DrivesView extends LitElement {
           <div class="title">
             <span class="drive-name">${drive.info.title || html`<em>Untitled</em>`}</span>
             ${this.renderDraftBadge(drive)}
+            ${this.renderWidgetBadges(drive)}
           </div>
         </a>
       `;
@@ -276,6 +307,7 @@ export class DrivesView extends LitElement {
         <div class="title">
           <span class="drive-name">${drive.info.title || html`<em>Untitled</em>`}</span>
           ${this.renderDraftBadge(drive)}
+          ${this.renderWidgetBadges(drive)}
           ${drive.forkOf?.label ? html`<span class="fork-label">${drive.forkOf.label}</span>` : ''}
           ${drive.tags.map((tag) => html`<span class="tag">${tag}</span>`)}
         </div>
