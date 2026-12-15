@@ -122,6 +122,8 @@ import {
   formatBytes,
   metadataEntries,
   metadataKeyError,
+  pageFileCandidates,
+  previewUrl,
   saveBeforeAgentQuestion,
 } from '../../app/userland/editor/vscode-src/editor-extras.ts';
 
@@ -177,5 +179,27 @@ describe('Fork', () => {
     expect(forkedUrl('hyper://new', '/css/a b.css')).toBe('hyper://new/css/a%20b.css');
     expect(forkedUrl({ url: 'hyper://new/' }, null)).toBe('hyper://new/');
     expect(forkedUrl(null, '/x')).toBe(null);
+  });
+});
+
+describe('preview beside the editor', () => {
+  const o = 'hyper://abc/';
+  it('shows a page, Markdown or picture as it is', () => {
+    expect(previewUrl(o, '/index.html')).toBe('hyper://abc/index.html');
+    expect(previewUrl(o, '/posts/a b.md')).toBe('hyper://abc/posts/a%20b.md');
+    expect(previewUrl(o, '/img/logo.SVG', 'hyper://abc/about.html')).toBe('hyper://abc/img/logo.SVG');
+  });
+  it('shows a script or stylesheet through the page already beside the editor', () => {
+    expect(previewUrl(o, '/app.js', 'hyper://abc/recipes/')).toBe('hyper://abc/recipes/');
+    expect(previewUrl(o, '/css/site.css', 'hyper://other/')).toBe(o);
+    expect(previewUrl(o, '/app.js')).toBe(o);
+    expect(previewUrl(o, null, null)).toBe(o);
+  });
+  it('finds the file behind a page', () => {
+    expect(pageFileCandidates(o, 'hyper://abc/')).toEqual(['/index.html', '/index.htm', '/index.md']);
+    expect(pageFileCandidates(o, 'hyper://abc/recipes/soup.html?x=1#top')).toEqual(['/recipes/soup.html']);
+    expect(pageFileCandidates(o, 'hyper://abc/about')).toEqual(['/about', '/about.html', '/about/index.html']);
+    expect(pageFileCandidates(o, 'hyper://abc/a%20b.html')).toEqual(['/a b.html']);
+    expect(pageFileCandidates(o, 'hyper://other/index.html')).toEqual([]);
   });
 });
