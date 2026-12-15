@@ -114,6 +114,20 @@ const cssStr = css`
     border-color: #0e639c;
   }
 
+  /* rows picked with Shift or Cmd/Ctrl (the open file stays blue) */
+  .row.picked:not(.selected) {
+    background: #37373d;
+  }
+
+  .tree:focus .row.picked:not(.selected) {
+    background: #04395e;
+    color: #fff;
+  }
+
+  .tree {
+    user-select: none;
+  }
+
   .row.placeholder {
     color: #888;
     font-style: italic;

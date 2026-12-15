@@ -19,6 +19,8 @@ import { registerHtmlEmbeddedProviders } from './html-embedded-ts.js';
 import { CodeNavigation } from './code-navigation';
 import { attachPaneDrop } from './pane-drop';
 import { importDropped } from './drop-import';
+import { askClash } from './com/replace-prompt';
+import { deleteQuestion, doneMessage } from './tree-selection';
 import { addedMessage, fileToOpen } from './file-drop';
 import { readWrap, wrapKind, wrapLabel, wrapOption, writeWrap } from './word-wrap';
 import { editorPageTitle } from './page-title';
@@ -678,9 +680,42 @@ class EditorApp extends LitElement {
     }
   }
 
-  async showMenu(x, y, folderPath, item, folderItemUrls) {
+  async showMenu(x, y, folderPath, item, folderItemUrls, selection) {
     var items = [];
-    if (item) {
+    const fe = this.querySelector('files-explorer');
+    if (item && selection && selection.length > 1) {
+      // several rows picked with Shift or Cmd/Ctrl
+      const n = selection.length;
+      const files = selection.filter((s) => !s.isDir);
+      const urlOf = (p) => this.origin + p.slice(1);
+      items.push({
+        label: `Open ${files.length} ${files.length === 1 ? 'File' : 'Files'} in New Tabs`,
+        disabled: !files.length,
+        click: () => files.forEach((f) => nomad.browser.openUrl(urlOf(f.path))),
+      });
+      items.push({
+        label: 'Copy Paths',
+        click: () => {
+          writeToClipboard(selection.map((s) => s.path).join('\n'));
+          toast.create('Copied to your clipboard');
+        },
+      });
+      items.push({ type: 'separator' });
+      items.push({ label: 'Cut', disabled: this.readOnly, click: () => fe?.cutOrCopy(true, selection) });
+      items.push({ label: 'Copy', click: () => fe?.cutOrCopy(false, selection) });
+      items.push({ label: `Duplicate ${n} Items`, disabled: this.readOnly, click: () => fe?.duplicate(selection) });
+      items.push({ type: 'separator' });
+      items.push({
+        label: `Delete ${n} Items`,
+        disabled: this.readOnly,
+        click: () => this.deleteEntries(selection),
+      });
+      items.push({ type: 'separator' });
+      items.push({
+        label: `Export ${n} Items`,
+        click: () => this.onClickExportFiles(selection.map((s) => urlOf(s.path))),
+      });
+    } else if (item) {
       items.push({
         label: 'Open in New Tab',
         click() {
@@ -770,6 +805,16 @@ class EditorApp extends LitElement {
         });
       }
       items.push({ type: 'separator' });
+      const picked = [{ path: item.path, isDir: !!isFolder }];
+      items.push({ label: 'Cut', disabled: this.readOnly, click: () => fe?.cutOrCopy(true, picked) });
+      items.push({ label: 'Copy', click: () => fe?.cutOrCopy(false, picked) });
+      items.push({
+        label: isFolder ? 'Paste Into Folder' : 'Paste',
+        disabled: !fe?.canPaste,
+        click: () => fe?.paste(isFolder ? item.path : folderPath),
+      });
+      items.push({ label: 'Duplicate', disabled: this.readOnly, click: () => fe?.duplicate(picked) });
+      items.push({ type: 'separator' });
       items.push({
         label: 'Rename',
         disabled: this.readOnly,
@@ -778,7 +823,7 @@ class EditorApp extends LitElement {
       items.push({
         label: 'Delete',
         disabled: this.readOnly,
-        click: () => this.onClickDelete(item.path),
+        click: () => this.deleteEntries(picked),
       });
       items.push({ type: 'separator' });
       items.push({
@@ -808,6 +853,11 @@ class EditorApp extends LitElement {
         label: 'New File',
         disabled: this.readOnly,
         click: () => this.onClickNewFile(folderPath),
+      });
+      items.push({
+        label: 'Paste',
+        disabled: !fe?.canPaste,
+        click: () => fe?.paste(folderPath || '/'),
       });
       items.push({ type: 'separator' });
       items.push({
@@ -877,6 +927,8 @@ class EditorApp extends LitElement {
               @show-menu=${this.onShowMenu}
               @create-entry=${this.onExplorerCreate}
               @rename-entry=${this.onExplorerRename}
+              @transfer-entries=${this.onExplorerTransfer}
+              @delete-entries=${(e) => this.deleteEntries(e.detail.items)}
               @drop-files=${(e) => this.addDroppedFiles(e.detail.folder, e.detail.dropped)}
               @import-files=${(e) => this.onClickImportFiles(e.detail.folder)}
               @notice=${(e) => toast.create(e.detail.message, e.detail.type || '')}
@@ -1304,7 +1356,8 @@ class EditorApp extends LitElement {
       e.detail.y,
       e.detail.folderPath,
       e.detail.item,
-      e.detail.folderItemUrls
+      e.detail.folderItemUrls,
+      e.detail.selection
     );
   }
 
@@ -1344,6 +1397,8 @@ class EditorApp extends LitElement {
     })();
   }
 
+
+
   // Files dropped on the files panel or the editor: write them into `folder`. A drop on the
   // editor opens the first one it can show.
   async addDroppedFiles(folder, droppedPromise, { open = false } = {}) {
@@ -1361,19 +1416,33 @@ class EditorApp extends LitElement {
     toast.create('Adding files…', '', 60000);
     let res;
     try {
-      res = await importDropped(this.drive, folder, dropped);
+      res = await importDropped(this.drive, folder, dropped, (prompt) => {
+        toast.destroy();
+        return askClash(prompt).then((choice) => {
+          if (choice !== 'cancel') toast.create('Adding files…', '', 60000);
+          return choice;
+        });
+      });
     } catch (e) {
       toast.create(e.message || String(e), 'error');
       return;
     }
+    if (res.cancelled) return;
     toast.create(res.message, res.failed.length ? 'error' : 'success');
     if (!res.written.length) return;
+    this.reloadIfReplaced(res.replaced);
     const fe = this.isFilesOpen ? this.querySelector('files-explorer') : null;
     if (fe) fe.showAdded(folder, res.written);
     if (open) {
       const path = fileToOpen(res.written, isFilenameBinary, dropped.hadFolder);
-      if (path) this.load(this.origin + path.slice(1));
+      if (path && path !== this.resolvedPath) this.load(this.origin + path.slice(1));
     }
+  }
+
+  // A drop or a move wrote over the open file: show what's there now. With unsaved changes,
+  // load() asks first, so they're never dropped without a word.
+  reloadIfReplaced(paths) {
+    if (this.resolvedPath && paths.includes(this.resolvedPath)) this.load(this.url, true);
   }
 
   async onClickActions(e) {
@@ -1596,6 +1665,67 @@ class EditorApp extends LitElement {
     this.setFocus();
   }
 
+  // Rows moved or copied in the files panel (a drag, Paste, Duplicate). `replace` on a transfer
+  // means the user chose to write over (or merge into) what's at `to`.
+  onExplorerTransfer(e) {
+    const { transfers, mode } = e.detail;
+    e.detail.wait = (async () => {
+      const openPath = this.resolvedPath;
+      for (const t of transfers) {
+        if (mode === 'move') await this.moveFiles(t.from, t.to);
+        else await this.copyFiles(t.from, t.to);
+      }
+      toast.create(doneMessage(mode === 'move' ? 'Moved' : 'Copied', transfers.length), 'success');
+      if (!openPath) return;
+      const moved = mode === 'move' && transfers.find((t) => openPath === t.from || openPath.startsWith(t.from + '/'));
+      if (moved) {
+        this.followMove(moved.from, moved.to);
+      } else if (transfers.some((t) => t.replace && (openPath === t.to || openPath.startsWith(t.to + '/')))) {
+        this.reloadIfReplaced([openPath]);
+      }
+    })();
+  }
+
+  // Copy a file, or a folder with everything in it.
+  async copyFiles(from, to) {
+    const st = await this.drive.stat(from).catch(() => null);
+    if (st && st.isDirectory() && !st.mount) {
+      const entries = await this.drive.list(from, { recursive: true });
+      const files = entries.map((e) => (typeof e === 'string' ? e : e.key)).filter((p) => p && p.startsWith(from + '/'));
+      for (const file of files) await this.drive.copy(file, to + file.slice(from.length));
+      if (!files.length) await this.drive.mkdir(to);
+    } else {
+      await this.drive.copy(from, to);
+    }
+  }
+
+  // Delete files and folders after asking (the files panel's Delete, its menu, the toolbar).
+  async deleteEntries(items) {
+    if (this.readOnly || !items?.length) return;
+    if (!confirm(deleteQuestion(items))) return;
+    const fe = this.querySelector('files-explorer');
+    const gone = [];
+    for (const it of items) {
+      if (fe?.forgetNewFolder(it.path)) continue;
+      try {
+        const st = await this.drive.stat(it.path);
+        if (st.isDirectory()) await this.drive.rmdir(it.path, { recursive: true });
+        else await this.drive.unlink(it.path);
+        gone.push(it.path);
+      } catch (e) {
+        toast.create(`Couldn’t delete ${it.path.split('/').pop()}: ${e.message || e}`, 'error');
+      }
+    }
+    this.loadExplorer();
+    if (gone.length > 1) toast.create(doneMessage('Deleted', gone.length), 'success');
+    if (this.attachedPane) {
+      this.attachedPane = nomad.panes.getAttachedPane();
+      if (this.attachedPane.url === this.url) nomad.panes.navigate(this.attachedPane.id, this.url);
+    }
+    const open = this.resolvedPath;
+    if (open && gone.some((p) => open === p || open.startsWith(p + '/'))) this.load(this.url, true);
+  }
+
   // Rename in the files panel (opening it if it's hidden).
   async onClickRename(oldpath) {
     if (this.readOnly) return;
@@ -1604,6 +1734,13 @@ class EditorApp extends LitElement {
   }
 
   async renameTo(oldpath, newpath) {
+    await this.moveFiles(oldpath, newpath);
+    this.loadExplorer();
+    this.followMove(oldpath, newpath);
+  }
+
+  // Move a file, or a folder with everything in it (a drive's rename takes one file).
+  async moveFiles(oldpath, newpath) {
     const st = await this.drive.stat(oldpath).catch(() => null);
     if (st && st.isDirectory() && !st.mount) {
       // A folder: move each file under it (a drive's rename takes one file).
@@ -1619,9 +1756,10 @@ class EditorApp extends LitElement {
     } else {
       await this.drive.rename(oldpath, newpath);
     }
+  }
 
-    this.loadExplorer();
-    // the open file, or a folder it's in
+  // The open file, or a folder it's in, moved: open it where it went.
+  followMove(oldpath, newpath) {
     const open = this.resolvedPath;
     if (open === oldpath || open.startsWith(oldpath + '/')) {
       let oldurl = this.url;
@@ -1638,29 +1776,12 @@ class EditorApp extends LitElement {
   }
 
   async onClickDelete(path) {
-    if (this.readOnly) return;
-    if (confirm('Are you sure you want to delete this file?')) {
-      const fe = this.querySelector('files-explorer');
-      if (fe?.forgetNewFolder(path)) return this.loadExplorer();
-      let st = await this.drive.stat(path);
-      if (st.isDirectory()) {
-        await this.drive.rmdir(path, { recursive: true });
-      } else {
-        await this.drive.unlink(path);
-      }
-
-      this.loadExplorer();
-      if (this.attachedPane) {
-        this.attachedPane = nomad.panes.getAttachedPane();
-        if (this.attachedPane.url === this.url) {
-          nomad.panes.navigate(this.attachedPane.id, this.url);
-        }
-      }
-      if (this.resolvedPath === path) {
-        this.load(this.url);
-      }
-    }
+    if (this.readOnly || !path) return;
+    const fe = this.querySelector('files-explorer');
+    const st = fe?.isNewFolder(path) ? null : await this.drive.stat(path).catch(() => null);
+    await this.deleteEntries([{ path, isDir: fe?.isNewFolder(path) || !!st?.isDirectory?.() }]);
   }
+
 
   // New files and folders are named in the files panel itself (see onExplorerCreate).
   async onClickNewFolder(folderPath) {

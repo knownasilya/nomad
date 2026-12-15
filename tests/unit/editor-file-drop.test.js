@@ -3,16 +3,19 @@ import { describe, it, expect } from 'vitest';
 import {
   TREE_DRAG_TYPE,
   addedMessage,
+  clashPrompt,
   dropFolderFor,
   dropPath,
   fileToOpen,
   isFileDrag,
   isTreeDrag,
+  keepBothPath,
+  moveClash,
   moveError,
   moveTarget,
   planDrop,
   relativePath,
-  replaceQuestion,
+  resolveDrop,
 } from '../../app/userland/editor/js/file-drop.ts';
 
 describe('what is being dragged', () => {
@@ -56,14 +59,61 @@ describe('planDrop', () => {
   });
 });
 
-describe('messages', () => {
-  it('asks before replacing', () => {
-    expect(replaceQuestion(['/img/a.png'])).toBe('a.png is already in /img. Replace it?');
-    const many = replaceQuestion(['/1', '/2', '/3', '/4', '/5', '/6', '/7']);
-    expect(many).toMatch(/^7 files are already there \(1, 2, 3, 4, 5, and 2 more\)/);
-    expect(many).toMatch(/Cancel adds only the new files/);
+describe('files already there', () => {
+  it('keeps both the way Finder does', () => {
+    const taken = new Set(['/img/a.png', '/img/a 2.png']);
+    expect(keepBothPath('/img/a.png', (p) => taken.has(p))).toBe('/img/a 3.png');
+    expect(keepBothPath('/README', () => false)).toBe('/README 2');
+    expect(keepBothPath('/.env', () => false)).toBe('/.env 2');
+    expect(keepBothPath('/x.tar.gz', () => false)).toBe('/x.tar 2.gz');
+    expect(keepBothPath('/site.v2', () => false, true)).toBe('/site.v2 2');
   });
 
+  it('replaces, skips, keeps both or cancels', () => {
+    const plan = planDrop('/', ['a.txt', 'b.txt', 'c.txt'], (p) => p !== '/c.txt');
+    expect(resolveDrop(plan, 'replace', () => false).map((w) => w.path)).toEqual(['/a.txt', '/b.txt', '/c.txt']);
+    expect(resolveDrop(plan, 'skip', () => false).map((w) => w.path)).toEqual(['/c.txt']);
+    expect(resolveDrop(plan, 'cancel', () => false)).toEqual([]);
+    const kept = resolveDrop(plan, 'keep', (p) => ['/a.txt', '/b.txt', '/b 2.txt'].includes(p));
+    expect(kept).toEqual([
+      { rel: 'a.txt', path: '/a 2.txt' },
+      { rel: 'b.txt', path: '/b 3.txt' },
+      { rel: 'c.txt', path: '/c.txt' },
+    ]);
+  });
+
+  it('never keeps two dropped files under one new name', () => {
+    // a.txt is there, and the drop also brings "a 2.txt"
+    const plan = planDrop('/', ['a.txt', 'a 2.txt'], (p) => p === '/a.txt');
+    const kept = resolveDrop(plan, 'keep', (p) => p === '/a.txt');
+    expect(kept.map((w) => w.path)).toEqual(['/a 3.txt', '/a 2.txt']);
+  });
+
+  it('says what is there and what each button does', () => {
+    const one = clashPrompt(['/img/a.png']);
+    expect(one.title).toBe('Replace “a.png”?');
+    expect(one.body).toMatch(/already in \/img/);
+    expect(one.replace).toBe('Replace');
+    expect(one.skip).toBe('Skip');
+    expect(clashPrompt(['/a.png'], { adding: 3 }).skip).toBe('Skip it');
+    expect(clashPrompt(['/a.png']).body).toMatch(/the top of this drive/);
+
+    const many = clashPrompt(['/1', '/2', '/3', '/4', '/5', '/6', '/7', '/8'], { adding: 10 });
+    expect(many.title).toBe('Replace 8 files?');
+    expect(many.names).toEqual(['1', '2', '3', '4', '5', '6']);
+    expect(many.more).toBe(2);
+    expect(many.replace).toBe('Replace all');
+    expect(many.skip).toBe('Skip these');
+    expect(many.body).toMatch(/other 2 go in either way/);
+
+    const folder = clashPrompt(['/site'], { folder: true });
+    expect(folder.title).toBe('Merge “site”?');
+    expect(folder.replace).toBe('Merge');
+    expect(clashPrompt(['/site'], { canReplace: false }).replace).toBe(null);
+  });
+});
+
+describe('messages', () => {
   it('says what was added', () => {
     expect(addedMessage(1, '/')).toBe('Added 1 file to the drive');
     expect(addedMessage(3, '/img')).toBe('Added 3 files to /img');
@@ -86,17 +136,19 @@ describe('fileToOpen', () => {
 
 describe('moving in the panel', () => {
   it('moves into another folder', () => {
-    expect(moveError('/a.js', '/js', ['util.js'])).toBe(null);
+    expect(moveError('/a.js', '/js')).toBe(null);
     expect(moveTarget('/a.js', '/js')).toBe('/js/a.js');
     expect(moveTarget('/js/a.js', '/')).toBe('/a.js');
   });
   it('does nothing where it already is', () => {
-    expect(moveError('/js/a.js', '/js', ['a.js'])).toBe('same');
+    expect(moveError('/js/a.js', '/js')).toBe('same');
   });
-  it('refuses a folder into itself, and a name that is taken', () => {
-    expect(moveError('/js', '/js/lib', [])).toBe('A folder can’t go inside itself');
-    expect(moveError('/js', '/js', [])).toBe('A folder can’t go inside itself');
-    expect(moveError('/a.js', '/js', ['A.js'])).toBe('a.js is already in /js');
+  it('refuses a folder into itself, and finds a name that is taken', () => {
+    expect(moveError('/js', '/js/lib')).toBe('A folder can’t go inside itself');
+    expect(moveError('/js', '/js')).toBe('A folder can’t go inside itself');
+    expect(moveError('/a.js', '/js')).toBe(null);
+    expect(moveClash('/a.js', ['util.js', 'A.js'])).toBe('A.js');
+    expect(moveClash('/a.js', ['util.js'])).toBe(null);
   });
 });
 
