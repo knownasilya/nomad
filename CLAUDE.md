@@ -111,6 +111,19 @@ walled.garden schemas. Two type sources feed it via `addExtraLib` (see
   registered with Monaco's JSON service so `.json` files get schema autocomplete/validation. Do not edit
   by hand; rerun the build after changing any `app/lib/schemas/walled.garden/*.ts`.
 
+## The VS Code editor (experimental)
+
+With `editor_vscode` on (Settings → Experimental), nomad://editor redirects to nomad://editor/vscode/:
+VS Code's workbench on Monaco through `@codingame/monaco-vscode-api` (every `@codingame/*` package is
+pinned to one version; upgrade them together). Source `app/userland/editor/vscode-src/`, built by
+`scripts/tasks/build/bundle-vscode-editor.js` into `app/userland/editor/vscode/` (gitignored, its own
+Vite build: no `process` polyfill, CSS as strings, workers as `?worker&url`, no source maps). The drive is
+the folder `file:///drive` through `drive-fs.ts` (a file system overlay over `nomad.fs`; `watch` gives no
+paths, so it diffs cached listings), and Nomad's commands (Draft Mode status item, View file, Open in
+Terminal, Import/Export, Skip the Draft, Open in the Classic Editor) are a local extension in
+`nomad-commands.ts`. Routing and CSPs are `app/lib/editor-route.ts` and `bg/protocols/nomad.ts`
+(`?classic=1` keeps the classic editor). Tests `tests/unit/editor-vscode.test.js`.
+
 ## Adding a walled.garden schema
 
 walled.garden schemas are **content conventions** (Zod records identified by their `type` string), not

@@ -2,8 +2,9 @@ import { LitElement, html, svg, css } from 'lit';
 import generalCSS from '../../css/views/general.css.js';
 import * as toast from '../../../app-stdlib/js/com/toast.js';
 
-// Settings → Experimental: features that are off until the user turns them on. For now, the Linux
-// machine (ADR-0050): a small Linux that runs inside Nomad, for the drive terminal's `linux` command.
+// Settings → Experimental: features that are off until the user turns them on: the drive editor as
+// VS Code's workbench (`editor_vscode`, app/userland/editor/vscode-src/), and the Linux machine
+// (ADR-0050): a small Linux that runs inside Nomad, for the drive terminal's `linux` command.
 
 const STATE_TEXT = {
   off: 'Off',
@@ -50,6 +51,7 @@ class ExperimentalSettingsView extends LitElement {
   static get properties() {
     return {
       machine: { type: Object },
+      vscodeEditor: { type: Boolean },
       busy: { type: String },
       usage: { type: Object },
     };
@@ -341,6 +343,7 @@ class ExperimentalSettingsView extends LitElement {
   }
 
   async load() {
+    this.vscodeEditor = Number(await nomad.browser.getSetting('editor_vscode')) === 1;
     this.machine = await nomad.machines.status();
     if (!this.watching) {
       this.watching = nomad.machines.watch();
@@ -380,6 +383,24 @@ class ExperimentalSettingsView extends LitElement {
         Things we are still trying out. They are off until you turn them on, may
         change or go away, and can be turned off again here.
       </p>
+      <div class="form-group">
+        <h2>Code editor <span class="tag">Experimental</span></h2>
+        <label>
+          <input
+            type="checkbox"
+            ?checked=${this.vscodeEditor}
+            @click=${this.onToggleVscode}
+          />
+          Edit drives in VS Code’s workbench
+          <span class="hint"
+            >The editor becomes VS Code’s own: its file explorer (pick several
+            files, cut, copy, paste, drag), search across files, tabs and split
+            editors, and TypeScript’s go to definition across files. Draft Mode,
+            View file and Open in Terminal are in it too. Its menus have
+            “Open in the Classic Editor”.</span
+          >
+        </label>
+      </div>
       <div class="form-group">
         <h2>Linux machine <span class="tag">Experimental</span></h2>
         <label>
@@ -797,6 +818,17 @@ class ExperimentalSettingsView extends LitElement {
       this.machine = await nomad.machines.status();
       if (on) await nomad.machines.setup();
     });
+  }
+
+  async onToggleVscode(e) {
+    const on = e.currentTarget.checked;
+    try {
+      await nomad.browser.setSetting('editor_vscode', on ? 1 : 0);
+      this.vscodeEditor = on;
+      toast.create(on ? 'Drives open in VS Code’s workbench' : 'Drives open in the classic editor');
+    } catch (err) {
+      toast.create(err.message || String(err), 'error');
+    }
   }
 
   onToggleNet(e) {

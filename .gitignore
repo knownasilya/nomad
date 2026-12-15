@@ -16,3 +16,6 @@ app/scripts/hyperdb-spec/
 
 # unoci for the Linux machine's docker (scripts/tasks/build/bundle-unoci.js)
 app/bg/machines/unoci/
+
+# the VS Code editor's build (scripts/tasks/build/bundle-vscode-editor.js)
+app/userland/editor/vscode/

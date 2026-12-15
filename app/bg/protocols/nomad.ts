@@ -7,6 +7,8 @@ import fs from 'fs';
 import jetpack from 'fs-jetpack';
 import ICO from 'icojs';
 import { HTML_PREVIEW_CSP } from '../../../shared/assets.mjs';
+import * as settingsDb from '../dbs/settings';
+import { editorRoute } from '../../lib/editor-route';
 
 // constants
 // =
@@ -85,6 +87,24 @@ font-src 'self' nomad: data:;
 child-src 'self' nomad: blob:;
 worker-src 'self' nomad: blob:;
 `.replace(/\n/g, '');
+
+// The drive editor as VS Code's workbench (nomad://editor/vscode/, app/userland/editor/vscode-src/).
+// Its TextMate grammars run WebAssembly, its workers and extension host come from blob: and its own
+// files, and its icon font and theme images can be data: URLs.
+const VSCODE_EDITOR_CSP = `
+default-src 'self' nomad: blob: data:;
+img-src nomad: asset: data: blob: hyper: http: https:;
+script-src 'self' nomad: blob: 'unsafe-eval' 'wasm-unsafe-eval';
+media-src 'self' nomad: hyper: blob:;
+style-src 'self' 'unsafe-inline' nomad: blob:;
+font-src 'self' nomad: data: blob:;
+connect-src 'self' nomad: blob: data:;
+child-src 'self' nomad: blob:;
+frame-src 'self' nomad: blob:;
+worker-src 'self' nomad: blob: data:;
+`.replace(/\n/g, '');
+// The extension host's frame: the same, plus its inline script (see app/lib/editor-route.ts).
+const VSCODE_HOST_FRAME_CSP = VSCODE_EDITOR_CSP.replace("script-src 'self'", "script-src 'self' 'unsafe-inline'");
 
 const logger = logLib.child({ category: 'nomad', subcategory: 'nomad-scheme' });
 
@@ -481,12 +501,15 @@ async function nomadProtocol(request: Request): Promise<Response> {
       );
     }
     if (requestUrl === 'nomad://editor' || requestUrl.startsWith('nomad://editor/')) {
+      const editorDir = path.join(__dirname, 'userland', 'editor');
+      const route = editorRoute(request.url, Number(await settingsDb.get('editor_vscode')) === 1);
+      if (route.redirect) return Response.redirect(route.redirect, 302);
       return serveAppAsset(
         requestUrl,
-        path.join(__dirname, 'userland', 'editor'),
+        editorDir,
         cb,
         // @ts-ignore
-        { CSP: EDITOR_CSP }
+        { CSP: route.hostFrame ? VSCODE_HOST_FRAME_CSP : route.vscode ? VSCODE_EDITOR_CSP : EDITOR_CSP }
       );
     }
     if (requestUrl === 'nomad://explorer' || requestUrl.startsWith('nomad://explorer/')) {
@@ -707,8 +730,8 @@ async function serveAppAsset(
   // resolve the file path
   const urlp = new URL(requestUrl);
   var pathname = urlp.pathname;
-  if (pathname === '' || pathname === '/') {
-    pathname = '/index.html';
+  if (pathname === '' || pathname.endsWith('/')) {
+    pathname += pathname ? 'index.html' : '/index.html';
   }
   var filepath = path.join(dirPath, pathname);
 

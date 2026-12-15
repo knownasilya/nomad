@@ -5,6 +5,7 @@ var pathUtil = require('path');
 var { execFileSync } = require('child_process');
 var bundle = require('./tasks/build/bundle');
 var bundleUnoci = require('./tasks/build/bundle-unoci');
+var bundleVscodeEditor = require('./tasks/build/bundle-vscode-editor');
 
 var appDir = pathUtil.resolve(__dirname, '../app');
 var fgDir = pathUtil.join(appDir, 'fg');
@@ -104,6 +105,8 @@ function bundleApplication() {
     bundle(p(userlandDir, 'editor/js/main.js'), p(userlandDir, 'editor/js/main.build.js'), {
       browserify: true,
     }),
+    // The drive editor as VS Code's workbench (nomad://editor/vscode/, Settings → Experimental).
+    bundleVscodeEditor(appDir),
     bundle(p(userlandDir, 'explorer/js/main.js'), p(userlandDir, 'explorer/js/main.build.js'), {
       browserify: true,
     }),
