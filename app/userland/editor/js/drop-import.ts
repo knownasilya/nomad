@@ -2,7 +2,8 @@
 // nomad.fs, so they land in the drive's real backend and stage into its Draft when Draft Mode is
 // on. Rules (paths, names, replacing) are ./file-drop.ts.
 
-import { addedMessage, planDrop, replaceQuestion } from './file-drop';
+import { addedMessage, clashPrompt, planDrop, resolveDrop, type ClashChoice, type ClashPrompt } from './file-drop';
+import { parentOf, joinTreePath } from './file-tree';
 
 export type DroppedFile = { rel: string; file: File };
 export type Dropped = { files: DroppedFile[]; hadFolder: boolean };
@@ -61,17 +62,24 @@ function toBase64(file: File): Promise<string> {
   });
 }
 
-export type ImportResult = { written: string[]; failed: { path: string; error: string }[]; message: string };
+export type ImportResult = {
+  written: string[];
+  replaced: string[];
+  failed: { path: string; error: string }[];
+  message: string;
+  cancelled?: boolean;
+};
 
 /**
- * Write dropped files into `folder` of `drive` (a nomad.fs drive handle). Files already there are
- * written over only when `confirmReplace` says yes; otherwise they're left out.
+ * Write dropped files into `folder` of `drive` (a nomad.fs drive handle). When some are already
+ * there, `ask` decides: replace them, keep both (the new one gets a free name beside it), skip
+ * them, or cancel the drop.
  */
 export async function importDropped(
   drive: any,
   folder: string,
   dropped: Dropped,
-  confirmReplace: (question: string) => boolean = (q) => confirm(q)
+  ask: (prompt: ClashPrompt) => Promise<ClashChoice>
 ): Promise<ImportResult> {
   const byRel = new Map(dropped.files.map((f) => [f.rel, f.file]));
   const existing = new Set<string>();
@@ -85,10 +93,13 @@ export async function importDropped(
   );
   const plan = planDrop(folder, [...byRel.keys()], (p) => existing.has(p));
   let writes = plan.writes;
-  if (plan.replaces.length && !confirmReplace(replaceQuestion(plan.replaces))) {
-    const keep = new Set(plan.replaces);
-    writes = writes.filter((w) => !keep.has(w.path));
+  if (plan.replaces.length) {
+    const choice = await ask(clashPrompt(plan.replaces, { adding: plan.writes.length }));
+    if (choice === 'cancel') return { written: [], replaced: [], failed: [], message: 'Nothing added', cancelled: true };
+    const taken = choice === 'keep' ? await namesIn(drive, plan.replaces.map(parentOf)) : new Set<string>();
+    writes = resolveDrop(plan, choice, (p) => taken.has(p.toLowerCase()));
   }
+  const replacing = new Set(plan.replaces);
   const written: string[] = [];
   const failed: { path: string; error: string }[] = [];
   for (const w of writes) {
@@ -104,5 +115,21 @@ export async function importDropped(
     ? `Couldn’t add ${failed[0].path.split('/').pop()}: ${failed[0].error}` +
       (failed.length > 1 ? ` (and ${failed.length - 1} more)` : '')
     : addedMessage(written.length, folder);
-  return { written, failed, message };
+  const replaced = written.filter((p) => replacing.has(p));
+  return { written, replaced, failed, message };
+}
+
+/** Every path in `folders` (lowercased), so "Keep both" picks a name nothing has. */
+async function namesIn(drive: any, folders: string[]): Promise<Set<string>> {
+  const out = new Set<string>();
+  await Promise.all(
+    [...new Set(folders)].map(async (dir) => {
+      const names: any[] = await drive.readdir(dir).catch(() => []);
+      for (const n of names) {
+        const name = typeof n === 'string' ? n : n?.name;
+        if (name) out.add(joinTreePath(dir, name).toLowerCase());
+      }
+    })
+  );
+  return out;
 }

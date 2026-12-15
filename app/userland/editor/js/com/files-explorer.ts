@@ -3,8 +3,11 @@
 // into the tree itself. The editor (main.js) does the writes: it answers `create-entry` and
 // `rename-entry` by setting `detail.wait` to the promise of the write.
 // Files dragged in from the computer drop into the folder under the pointer (`drop-files`, the
-// editor writes them), and a row dragged onto a folder moves there (`move-entry`).
-// Rules (rows, names, targets) are ../file-tree.ts; drag and drop rules are ../file-drop.ts.
+// editor writes them), and rows dragged onto a folder move there (`transfer-entries`).
+// Shift and Cmd/Ctrl pick several rows; Delete, cut/copy/paste, Duplicate and dragging act on
+// all of them (`delete-entries`, `transfer-entries`).
+// Rules (rows, names, targets) are ../file-tree.ts; drag and drop rules are ../file-drop.ts;
+// picking several and acting on them is ../tree-selection.ts.
 
 import { LitElement, html } from 'lit';
 import { classMap } from 'lit/directives/class-map.js';
@@ -23,7 +26,26 @@ import {
   type TreeEntry,
   type TreeRow,
 } from '../file-tree';
-import { TREE_DRAG_TYPE, dropFolderFor, isFileDrag, isTreeDrag, moveError, moveTarget, relativePath } from '../file-drop';
+import {
+  TREE_DRAG_TYPE,
+  clashPrompt,
+  dropFolderFor,
+  isFileDrag,
+  isTreeDrag,
+  moveError,
+  relativePath,
+} from '../file-drop';
+import {
+  planTransfer,
+  rangeBetween,
+  resolveTransfers,
+  rowPaths,
+  toggled,
+  topLevel,
+  type Picked,
+  type Transfer,
+} from '../tree-selection';
+import { askClash } from './replace-prompt';
 import { readDrop } from '../drop-import';
 
 /** An entry as the editor's context menu knows it (`stat` is the drive's own). */
@@ -43,6 +65,11 @@ const openFolders = new Map<string, Set<string>>();
 // files under it), so the panel shows them itself until a file lands in one.
 const newFolders = new Map<string, Set<string>>();
 
+// What Cut or Copy took, for Paste: one drive's paths. Kept while the panel is hidden.
+let clipboard: { origin: string; paths: Picked[]; cut: boolean } | null = null;
+
+const isMac = typeof navigator !== 'undefined' && /Mac/.test(navigator.platform);
+
 const withTimeout = <T,>(p: Promise<T>, ms: number, label: string): Promise<T> =>
   Promise.race([p, new Promise<T>((_, reject) => setTimeout(() => reject(new Error(label + ' timed out')), ms))]);
 
@@ -57,6 +84,7 @@ export class FilesExplorer extends LitElement {
     focusedPath: { state: true },
     dropFolder: { state: true },
     dragging: { state: true },
+    picked: { state: true },
   };
 
   static styles = [sidebarFilesViewCSS];
@@ -70,8 +98,14 @@ export class FilesExplorer extends LitElement {
   declare focusedPath: string | null;
   /** The folder a drag over the panel would drop into ('/' for the drive), or null. */
   declare dropFolder: string | null;
-  /** The row being dragged, while one is. */
-  declare dragging: string | null;
+  /** The rows being dragged, while some are. */
+  declare dragging: string[] | null;
+  /** Rows picked with Shift or Cmd/Ctrl (more than one means a multi-selection). */
+  declare picked: Set<string>;
+  /** Where a Shift+click or Shift+arrow range starts. */
+  private anchor: string | null = null;
+  /** The rows as last drawn, for ranges. */
+  private rows: TreeRow[] = [];
 
   /** Each loaded folder's entries. */
   listings = new Map<string, ExplorerItem[]>();
@@ -96,6 +130,7 @@ export class FilesExplorer extends LitElement {
     this.focusedPath = null;
     this.dropFolder = null;
     this.dragging = null;
+    this.picked = new Set();
     this.addEventListener('dragover', (e) => this.onDragover(e));
     this.addEventListener('dragleave', () => this.onDragleave());
     this.addEventListener('drop', (e) => this.onDrop(e));
@@ -143,6 +178,8 @@ export class FilesExplorer extends LitElement {
     this.expanded = openFolders.get(origin)!;
     this.edit = null;
     this.focusedPath = null;
+    this.picked = new Set();
+    this.anchor = null;
     try {
       const info = await this.drive.getInfo();
       if (this.origin !== origin) return;
@@ -187,6 +224,9 @@ export class FilesExplorer extends LitElement {
     } catch {}
     const dirs = ['/', ...[...this.expanded].filter((p) => this.listings.has(parentOf(p)))];
     await Promise.all(dirs.map((p) => this.loadDir(p)));
+    // forget picked rows that went away
+    const left = [...this.picked].filter((p) => this.entryAt(p) || !this.listings.has(parentOf(p)));
+    if (left.length !== this.picked.size) this.picked = new Set(left);
   }
 
   async loadDir(path: string) {
@@ -405,18 +445,97 @@ export class FilesExplorer extends LitElement {
 
   // --- Events ---
 
-  private onClickRow(e: MouseEvent, item: ExplorerItem) {
+  private onClickRow(e: MouseEvent | KeyboardEvent, item: ExplorerItem) {
+    const add = isMac ? e.metaKey : e.ctrlKey;
+    if (e.shiftKey && 'button' in e) {
+      // Shift+click: the rows from the last plain click to this one
+      this.picked = new Set(rangeBetween(this.rows, this.anchor ?? this.focusedPath, item.path));
+      this.focusedPath = item.path;
+      return;
+    }
+    if (add && 'button' in e) {
+      // Cmd/Ctrl+click: add this row to what's picked, or take it out
+      const base = this.picked.size ? this.picked : new Set(this.focusedPath ? [this.focusedPath] : []);
+      this.picked = new Set(toggled(base, item.path));
+      this.focusedPath = item.path;
+      this.anchor = item.path;
+      return;
+    }
+    this.picked = new Set([item.path]);
+    this.anchor = item.path;
     this.focusedPath = item.path;
     if (item.isDir) this.toggle(item.path);
     else emit(this, 'open', { bubbles: true, composed: true, detail: { url: item.url } });
   }
 
+  /** What's picked, as entries: the multi-selection, else the focused row. */
+  selection(): Picked[] {
+    const paths = this.picked.size > 1 ? [...this.picked] : this.focusedPath ? [this.focusedPath] : [];
+    return rowPaths(this.rows)
+      .filter((p) => paths.includes(p))
+      .map((p) => ({ path: p, isDir: !!this.entryAt(p)?.isDir }));
+  }
+
+  /** Pick rows (the editor uses this after a paste or duplicate shows the new ones). */
+  pick(paths: string[]) {
+    this.picked = new Set(paths);
+    this.anchor = paths[0] ?? null;
+    if (paths.length) this.focusedPath = paths[paths.length - 1];
+  }
+
+  /** Cut or Copy what's picked, for Paste. */
+  cutOrCopy(cut: boolean, items = this.selection()) {
+    if (!items.length) return;
+    clipboard = { origin: this.origin, paths: items, cut };
+    const n = items.length;
+    emit(this, 'notice', {
+      detail: { message: `${cut ? 'Cut' : 'Copied'} ${n === 1 ? items[0].path.split('/').pop() : n + ' items'}. Paste into a folder.` },
+    });
+  }
+
+  /** Is there something to paste into this drive? */
+  get canPaste() {
+    return !!clipboard && clipboard.origin === this.origin && !this.readOnly;
+  }
+
+  /** Paste what was cut or copied into `folder` (the focused row's folder by default). */
+  async paste(folder = this.headerTarget()) {
+    if (!this.canPaste || !clipboard) return;
+    const { paths, cut } = clipboard;
+    const done = await this.transfer(paths, folder, cut ? 'move' : 'copy');
+    // a cut moves once; a copy can be pasted again
+    if (done && cut) clipboard = null;
+  }
+
+  /** Duplicate what's picked beside itself (`app copy.js`). */
+  duplicate(items = this.selection()) {
+    const byFolder = new Map<string, Picked[]>();
+    for (const it of items) {
+      const dir = parentOf(it.path);
+      if (!byFolder.has(dir)) byFolder.set(dir, []);
+      byFolder.get(dir)!.push(it);
+    }
+    return Promise.all([...byFolder].map(([dir, list]) => this.transfer(list, dir, 'copy')));
+  }
+
+  /** Ask the editor to delete what's picked (it asks the user first). */
+  deleteSelection(items = this.selection()) {
+    if (this.readOnly || !items.length) return;
+    emit(this, 'delete-entries', { detail: { items: topLevel(items.map((i) => i.path)).map((p) => items.find((i) => i.path === p)!) } });
+  }
+
   private onContextmenuRow(e: MouseEvent, item: ExplorerItem) {
     e.preventDefault();
     e.stopPropagation();
+    // right-clicking a row outside the picked ones picks just it
+    if (!this.picked.has(item.path)) {
+      this.picked = new Set([item.path]);
+      this.anchor = item.path;
+    }
     this.focusedPath = item.path;
+    const selection = this.picked.size > 1 ? this.selection() : null;
     emit(this, 'show-menu', {
-      detail: { x: e.clientX, y: e.clientY, folderPath: parentOf(item.path), item },
+      detail: { x: e.clientX, y: e.clientY, folderPath: parentOf(item.path), item, selection },
     });
   }
 
@@ -436,14 +555,54 @@ export class FilesExplorer extends LitElement {
   private onTreeKeydown(e: KeyboardEvent, rows: TreeRow[]) {
     if (this.edit) return;
     const focused = this.focusedPath ? this.entryAt(this.focusedPath) : undefined;
+    const cmd = isMac ? e.metaKey : e.ctrlKey;
+    if (cmd && !e.altKey) {
+      const key = e.key.toLowerCase();
+      if (key === 'a') {
+        e.preventDefault();
+        const all = rowPaths(rows);
+        this.picked = new Set(all);
+        this.anchor = all[0] ?? null;
+      } else if ((key === 'c' || key === 'x') && !e.shiftKey) {
+        e.preventDefault();
+        if (key === 'x' && this.readOnly) return;
+        this.cutOrCopy(key === 'x');
+      } else if (key === 'v' && !e.shiftKey) {
+        e.preventDefault();
+        this.paste();
+      } else if (key === 'backspace' && isMac) {
+        e.preventDefault();
+        this.deleteSelection();
+      }
+      return;
+    }
     switch (e.key) {
       case 'ArrowDown':
       case 'ArrowUp': {
         e.preventDefault();
-        this.focusedPath = moveFocus(rows, this.focusedPath, e.key === 'ArrowDown' ? 1 : -1);
+        const from = this.focusedPath;
+        this.focusedPath = moveFocus(rows, from, e.key === 'ArrowDown' ? 1 : -1);
+        if (this.focusedPath && e.shiftKey) {
+          // Shift+arrows grow or shrink the picked rows from where the range started
+          if (!this.anchor || !this.picked.has(this.anchor)) this.anchor = from ?? this.focusedPath;
+          this.picked = new Set(rangeBetween(rows, this.anchor, this.focusedPath));
+        } else if (this.focusedPath) {
+          this.picked = new Set([this.focusedPath]);
+          this.anchor = this.focusedPath;
+        }
         if (this.focusedPath) this.updateComplete.then(() => this.rowEl(this.focusedPath!)?.scrollIntoView({ block: 'nearest' }));
         break;
       }
+      case 'Escape':
+        if (this.picked.size > 1) {
+          e.preventDefault();
+          this.picked = new Set(this.focusedPath ? [this.focusedPath] : []);
+        }
+        break;
+      case 'Delete':
+        e.preventDefault();
+        this.deleteSelection();
+        break;
       case 'ArrowRight':
         if (focused?.isDir) {
           e.preventDefault();
@@ -499,7 +658,7 @@ export class FilesExplorer extends LitElement {
     const ok =
       this.isDrive &&
       !this.readOnly &&
-      (files || moveError(this.dragging!, folder, this.siblings(folder)) === null);
+      (files || this.dragging!.some((p) => moveError(p, folder) === null));
     if (!ok) {
       e.dataTransfer!.dropEffect = 'none';
       this.dropFolder = null;
@@ -539,9 +698,10 @@ export class FilesExplorer extends LitElement {
     e.preventDefault();
     e.stopPropagation();
     if (isTreeDrag(dt.types)) {
-      const from = dt.getData(TREE_DRAG_TYPE) || this.dragging;
+      const data = dt.getData(TREE_DRAG_TYPE);
+      const paths = data ? data.split('\n').filter(Boolean) : this.dragging || [];
       this.dragging = null;
-      if (from) this.moveEntry(from, folder);
+      if (paths.length) this.transfer(paths.map((p) => ({ path: p, isDir: !!this.entryAt(p)?.isDir })), folder, 'move');
       return;
     }
     if (isFileDrag(dt.types)) {
@@ -553,12 +713,18 @@ export class FilesExplorer extends LitElement {
   private onDragstartRow(e: DragEvent, item: ExplorerItem) {
     if (!e.dataTransfer) return;
     e.stopPropagation();
-    this.dragging = item.path;
+    // dragging a picked row takes every picked row with it
+    const paths = this.picked.size > 1 && this.picked.has(item.path) ? this.selection().map((p) => p.path) : [item.path];
+    if (paths.length === 1) {
+      this.picked = new Set(paths);
+      this.anchor = item.path;
+    }
+    this.dragging = paths;
     e.dataTransfer.effectAllowed = 'copyMove';
-    e.dataTransfer.setData(TREE_DRAG_TYPE, item.path);
+    e.dataTransfer.setData(TREE_DRAG_TYPE, paths.join('\n'));
     // dropped into the code, a row writes its path from the open file
-    e.dataTransfer.setData('text/plain', relativePath(this.openFilePath, item.path));
-    e.dataTransfer.setData('text/uri-list', item.url);
+    e.dataTransfer.setData('text/plain', paths.map((p) => relativePath(this.openFilePath, p)).join('\n'));
+    e.dataTransfer.setData('text/uri-list', paths.map((p) => this.origin + p.slice(1)).join('\r\n'));
   }
 
   private onDragendRow() {
@@ -567,28 +733,73 @@ export class FilesExplorer extends LitElement {
   }
 
   /** Move a file or folder into another folder (the editor does the write). */
-  async moveEntry(from: string, toFolder: string) {
-    const error = moveError(from, toFolder, this.siblings(toFolder));
-    if (error === 'same') return;
-    if (error) {
-      emit(this, 'notice', { detail: { message: error, type: 'error' } });
-      return;
+  moveEntry(from: string, toFolder: string) {
+    return this.transfer([{ path: from, isDir: !!this.entryAt(from)?.isDir }], toFolder, 'move');
+  }
+
+  /**
+   * Move or copy entries into a folder (the editor does the writes). Names already there are
+   * asked about: replace (a folder merges), keep both, or skip. Resolves true once written.
+   */
+  async transfer(items: Picked[], toFolder: string, mode: 'move' | 'copy'): Promise<boolean> {
+    if (this.readOnly || !items.length) return false;
+    // rows from a folder that isn't open (a call from the editor) have no listing yet
+    for (const it of items) if (!this.listings.has(parentOf(it.path))) await this.loadDir(parentOf(it.path));
+    items = items.map((it) => ({ path: it.path, isDir: this.entryAt(it.path)?.isDir ?? it.isDir }));
+    // the folder dropped on may not have opened yet
+    if (!this.listings.has(toFolder)) await this.loadDir(toFolder);
+    const siblings = (this.listings.get(toFolder) || []).map((e) => ({ path: e.path, isDir: e.isDir }));
+    const plan = planTransfer(items, toFolder, mode, siblings);
+    if (plan.errors.length && !plan.transfers.length && !plan.clashes.length) {
+      emit(this, 'notice', { detail: { message: plan.errors[0], type: 'error' } });
+      return false;
     }
-    const entry = this.entryAt(from);
-    const to = moveTarget(from, toFolder);
-    const detail: any = { from, to, isDir: !!entry?.isDir };
-    emit(this, 'rename-entry', { detail });
+    let transfers: Transfer[] = plan.transfers;
+    if (plan.clashes.length) {
+      const sameKind = plan.clashes.filter((c) => c.sameKind);
+      const total = plan.transfers.length + plan.clashes.length;
+      const anyDir = plan.clashes.some((c) => c.isDir);
+      const choice = await askClash(
+        clashPrompt(
+          plan.clashes.map((c) => c.existing),
+          {
+            adding: total,
+            folder: plan.clashes.length === 1 ? anyDir && sameKind.length === 1 : anyDir,
+            canReplace: sameKind.length > 0,
+            noun: items.every((i) => !i.isDir) ? 'files' : 'items',
+            where: toFolder === '/' ? 'the top of this drive' : toFolder,
+          }
+        )
+      );
+      if (choice === 'cancel') return false;
+      const taken = new Set(siblings.map((s) => s.path.toLowerCase()));
+      transfers = resolveTransfers(plan, choice, (p) => taken.has(p.toLowerCase()));
+    }
+    if (!transfers.length) return false;
+    const replaces = new Set(plan.clashes.map((c) => c.existing));
+    const detail: any = {
+      mode,
+      transfers: transfers.map((t) => ({ ...t, replace: replaces.has(t.to) })),
+    };
+    emit(this, 'transfer-entries', { detail });
     try {
       await detail.wait;
     } catch (e: any) {
       emit(this, 'notice', { detail: { message: e?.message || String(e), type: 'error' } });
-      return;
+      return false;
     }
-    await this.loadDir(parentOf(from));
     await this.loadDir(toFolder);
-    if (entry?.isDir && this.expanded.delete(from)) await this.toggle(to, true);
-    this.focusedPath = to;
-    await this.reveal(to);
+    for (const t of transfers) {
+      if (mode === 'move') {
+        await this.loadDir(parentOf(t.from));
+        if (t.isDir && this.expanded.delete(t.from)) this.expanded.add(t.to);
+      }
+    }
+    if (toFolder !== '/') await this.toggle(toFolder, true);
+    const landed = transfers.map((t) => t.to);
+    this.pick(landed);
+    await this.reveal(landed[landed.length - 1]);
+    return true;
   }
 
   /** After files land: show the folder they went into, and the first of them. */
@@ -613,6 +824,7 @@ export class FilesExplorer extends LitElement {
       `;
     }
     const rows = treeRows('/', this.listings as Map<string, TreeEntry[]>, this.expanded, this.loading, this.edit);
+    this.rows = rows;
     const rootLoading = !this.listings.has('/') && this.loading.has('/');
     return html`
       <link rel="stylesheet" href="nomad://assets/font-awesome.css" />
@@ -648,6 +860,7 @@ export class FilesExplorer extends LitElement {
         class=${classMap({ tree: true, 'drop-root': this.dropFolder === '/' })}
         role="tree"
         aria-label="Files"
+        aria-multiselectable="true"
         tabindex="0"
         @keydown=${(e: KeyboardEvent) => this.onTreeKeydown(e, rows)}
         @contextmenu=${this.onContextmenuTree}
@@ -726,7 +939,8 @@ export class FilesExplorer extends LitElement {
           editing: row.editing,
           'in-drop': inDrop,
           'drop-target': item.path === drop,
-          dragging: item.path === this.dragging,
+          picked: this.picked.size > 1 && this.picked.has(item.path),
+          dragging: !!this.dragging?.includes(item.path),
         })}
         draggable=${draggable ? 'true' : 'false'}
         @dragstart=${(e: DragEvent) => this.onDragstartRow(e, item)}
@@ -734,7 +948,7 @@ export class FilesExplorer extends LitElement {
         role="treeitem"
         aria-level=${row.depth + 1}
         aria-expanded=${item.isDir ? String(row.expanded) : (undefined as any)}
-        aria-selected=${String(item.path === this.openFilePath)}
+        aria-selected=${String(this.picked.size > 1 ? this.picked.has(item.path) : item.path === this.openFilePath)}
         data-path=${item.path}
         title=${item.path}
         style=${this.indent(row.depth)}
