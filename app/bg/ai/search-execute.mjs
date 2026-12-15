@@ -32,6 +32,7 @@ const GUIDE_IDS = [
   ['nomad.peersockets', 'nomad.peersockets'],
   ['nomad.objects', 'nomad.objects'],
   ['nomad.session', 'nomad.session'],
+  ['nomad.markdown', 'smaller-apis'],
   ['Page-provided tools', 'webmcp'],
   ['Page control', 'page-control'],
   ['After using tools', 'after-tools'],

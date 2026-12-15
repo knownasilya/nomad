@@ -14,6 +14,18 @@ import { fileURLToPath, pathToFileURL } from 'url';
 import { spawnSync } from 'child_process';
 import path from 'path';
 import fs from 'fs';
+import {
+  DEFAULT_REFRESH,
+  MAX_HEIGHT,
+  MAX_INTERVAL,
+  MAX_SRC,
+  MAX_WIDGET_DESCRIPTION,
+  MAX_WIDGET_TITLE,
+  MAX_WIDGETS,
+  MIN_HEIGHT,
+  MIN_INTERVAL,
+  REFRESH_MODES,
+} from '../shared/drive-widgets.mjs';
 
 // The walled.garden schemas are now TypeScript (app/lib/schemas/walled.garden/*.ts).
 // We import them directly here via Node's type-stripping loader. Re-exec ourselves with
@@ -184,6 +196,51 @@ const MANIFEST_PROPERTIES = {
     type: 'boolean',
     description:
       'Manifest: whether the drive accepts new writers (multi-writer unlocked). Managed by nomad.fs.configure — every drive is multi-writer-capable but LOCKED by default.',
+  },  crossOriginIsolated: {
+    type: 'boolean',
+    description:
+      'Manifest: serve every file with COOP same-origin + COEP credentialless, so pages get SharedArrayBuffer (threaded WebAssembly). Plain WebAssembly needs none of it.',
+  },
+  indexable: {
+    type: 'boolean',
+    description: 'Manifest: announce the drive for public discovery (search). Absent or false: never listed.',
+  },
+  topics: {
+    type: 'array',
+    maxItems: 5,
+    items: { type: 'string' },
+    description: 'Manifest: up to 5 lowercase slug categories for discovery',
+  },
+  keywords: {
+    type: 'array',
+    maxItems: 12,
+    items: { type: 'string' },
+    description: 'Manifest: up to 12 free-text search terms for discovery',
+  },
+  widgets: {
+    type: 'array',
+    maxItems: MAX_WIDGETS,
+    description:
+      "Manifest: small pages of this drive people can add to their Nomad home page as cards (ADR-0060, shared/drive-widgets.mjs)",
+    items: {
+      type: 'object',
+      required: ['id', 'title', 'src'],
+      properties: {
+        id: { type: 'string', description: 'Stable id, unique in this drive' },
+        title: { type: 'string', maxLength: MAX_WIDGET_TITLE },
+        description: { type: 'string', maxLength: MAX_WIDGET_DESCRIPTION },
+        src: { type: 'string', maxLength: MAX_SRC, description: 'The page in this drive, e.g. /widgets/latest.html' },
+        refresh: {
+          enum: REFRESH_MODES,
+          default: DEFAULT_REFRESH,
+          description: 'live: reloads after the drive changes; polled: every `interval` seconds; static: by hand',
+        },
+        interval: { type: 'number', minimum: MIN_INTERVAL, maximum: MAX_INTERVAL, description: 'Seconds between loads of a polled widget' },
+        height: { type: 'number', minimum: MIN_HEIGHT, maximum: MAX_HEIGHT, description: 'Frame height in CSS pixels' },
+        wide: { type: 'boolean', description: 'Take the whole row' },
+        reload: { type: 'boolean', description: 'A live widget that watches its drive itself says false' },
+      },
+    },
   },
 };
 

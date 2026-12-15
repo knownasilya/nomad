@@ -9,6 +9,7 @@ import ICO from 'icojs';
 import { HTML_PREVIEW_CSP } from '../../../shared/assets.mjs';
 import * as settingsDb from '../dbs/settings';
 import { editorRoute } from '../../lib/editor-route';
+import { ISOLATION_HEADERS } from '../../lib/cross-origin-isolation';
 
 // constants
 // =
@@ -89,8 +90,11 @@ worker-src 'self' nomad: blob:;
 `.replace(/\n/g, '');
 
 // The drive editor as VS Code's workbench (nomad://editor/vscode/, app/userland/editor/vscode-src/).
-// Its TextMate grammars run WebAssembly, its workers and extension host come from blob: and its own
-// files, and its icon font and theme images can be data: URLs.
+// It is cross-origin isolated (COOP + COEP, app/lib/cross-origin-isolation.ts): the TypeScript
+// extension's server reads the drive's files and Nomad's types only with SharedArrayBuffer, and
+// without it knows only the open files. Its TextMate grammars run WebAssembly, its workers and
+// extension host come from blob: and its own files, and its icon font and theme images can be
+// data: URLs.
 const VSCODE_EDITOR_CSP = `
 default-src 'self' nomad: blob: data:;
 img-src nomad: asset: data: blob: hyper: http: https:;
@@ -125,18 +129,20 @@ type Respond = (
   status: string,
   contentType?: string,
   filePath?: string | (() => any),
-  CSP?: string
+  CSP?: string,
+  extraHeaders?: Record<string, string>
 ) => Promise<Response>;
 
 async function nomadProtocol(request: Request): Promise<Response> {
   logger.silly('nomad protocol request', { url: request.url });
   try {
-    var cb: Respond = async (statusCode, status, contentType, filePath, CSP) => {
+    var cb: Respond = async (statusCode, status, contentType, filePath, CSP, extraHeaders) => {
       const headers = {
         'Cache-Control': 'no-cache',
         'Content-Type': contentType || 'text/html; charset=utf-8',
         'Content-Security-Policy': CSP || NOMAD_CSP,
         'Access-Control-Allow-Origin': '*',
+        ...extraHeaders,
       };
       let body;
       if (typeof filePath === 'string') {
@@ -509,7 +515,10 @@ async function nomadProtocol(request: Request): Promise<Response> {
         editorDir,
         cb,
         // @ts-ignore
-        { CSP: route.hostFrame ? VSCODE_HOST_FRAME_CSP : route.vscode ? VSCODE_EDITOR_CSP : EDITOR_CSP }
+        {
+          CSP: route.hostFrame ? VSCODE_HOST_FRAME_CSP : route.vscode ? VSCODE_EDITOR_CSP : EDITOR_CSP,
+          headers: route.vscode ? ISOLATION_HEADERS : undefined,
+        }
       );
     }
     if (requestUrl === 'nomad://explorer' || requestUrl.startsWith('nomad://explorer/')) {
@@ -725,7 +734,11 @@ async function serveAppAsset(
   requestUrl: string,
   dirPath: string,
   cb: Respond,
-  { CSP, fallbackToIndexHTML }: { CSP?: string; fallbackToIndexHTML?: boolean } = {}
+  {
+    CSP,
+    fallbackToIndexHTML,
+    headers,
+  }: { CSP?: string; fallbackToIndexHTML?: boolean; headers?: Readonly<Record<string, string>> } = {}
 ) {
   // resolve the file path
   const urlp = new URL(requestUrl);
@@ -750,5 +763,5 @@ async function serveAppAsset(
   var contentType = mime.identify(filepath);
 
   // serve
-  return cb(200, 'OK', contentType, filepath, CSP);
+  return cb(200, 'OK', contentType, filepath, CSP, headers ? { ...headers } : undefined);
 }

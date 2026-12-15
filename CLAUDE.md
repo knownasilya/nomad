@@ -70,7 +70,10 @@ as they are, and Bare can't read TypeScript (see the Bare notes below).
 3. `app/userland/editor/js/types/nomad-dts.js` — the `nomad.*` TypeScript declarations that drive
    autocomplete/hover in the code editor (Monaco)
 
-The three should always reflect the same surface area.
+The three should always reflect the same surface area. `tests/unit/nomad-dts-surface.test.js` builds the
+page's `nomad.*` the way the preload does (`app/bg/web-apis/fg/*.ts`, over a stand-in RPC) and fails when
+`nomad-dts.js` lacks a method a page gets, declares one it doesn't (mark a member that only some pages
+get optional, `?`), or `API_REFERENCE` never names one (`nomad.<api>.<method>` or `.<method>(`).
 
 `search` and `execute` are model tools on the chat turn (`MODEL_TOOLS` in `app/bg/ai/search-execute.mjs`), wired in `app/bg/web-apis/bg/ai.ts`. `execute` forks `app/bg/ai/execute-worker.mjs` via `app/bg/ai/execute-host.mjs`. The utility process loads `app/bg/ai/execute-worker.build.js`, which `scripts/build.js` bundles from `execute-worker.mjs` (with the repo-root `shared/` modules it reaches: a packaged build ships only `app/`). Any utilityProcess entry must be a bundle like that; `tests/unit/utility-process-entries.test.js` checks it. The module shape (`MODULE_EXAMPLE`) and the near misses `compileModule` accepts (a top-level `main` with no `export default`, comments above the import, no nomad:runtime import) are `app/bg/ai/module-shape.ts`; every shape error shows the example, and `tests/unit/module-shape.test.js` keeps it in `STANDING_PROMPT` and the execute tool's description.
 
@@ -126,7 +129,13 @@ Terminal, Import/Export, Skip the Draft, Open in the Classic Editor) are a local
 times; custom metadata fields only on old Hyperdrives, since an Autobase drive keeps none), Fork This
 Drive (offered on a read-only drive), Preview Beside (the site in a pane attached to the editor, as the
 classic editor's two panes: it reloads on save, and a page the pane goes to opens its file), and `window.__nomadAiHost` for the AI Sidebar (the drive, the
-open file, save before a run, reload after the AI writes); pure parts `editor-extras.ts`. Tests
+open file, save before a run, reload after the AI writes); pure parts `editor-extras.ts`. Preview
+Beside opens as the editor opens unless a page is already attached or the `nomad.preview.openOnStart`
+setting is off. The page is cross-origin isolated (`bg/protocols/nomad.ts`): the TypeScript extension's
+server reads files other than the open ones only with SharedArrayBuffer. Nomad's types
+(`js/types/nomad-dts.js`, `schemas-dts.js`) are a read-only file in memory at `/types/nomad.d.ts`, beside
+the drive's folder, kept open as a document (`nomad-types.ts`), because that server doesn't pick up
+`@types` packages; `.json` files get the walled.garden schema through `json.schemas`. Tests
 `tests/unit/editor-vscode.test.js`.
 
 Forking an Autobase drive is `forkDrive` in `bg/web-apis/bg/autobase.ts`: a new drive with a copy
