@@ -315,3 +315,32 @@ describe("My Library's drives: where widgets are", () => {
     expect(dw.widgetBadges([], [])).toEqual({ has: null, on: null });
   });
 });
+
+describe('what the AI is taught about widgets', async () => {
+  const { splitGuides } = await import('../../app/bg/ai/search-execute.mjs')
+  const { PERSONAL_PROMPT } = await import('../../app/bg/ai/api-reference.mjs')
+  const guide = splitGuides().find((g) => g.id === 'drive-widgets')
+  it('has a guide of its own, named from the home page guide and the personal prompt', () => {
+    expect(guide).toBeTruthy()
+    expect(dashboardGuide().markdown).toContain('guide:drive-widgets')
+    expect(PERSONAL_PROMPT).toContain('guide:drive-widgets')
+  })
+  it('teaches the rules the drive is held to', () => {
+    const md = guide.markdown
+    for (const n of [dw.MIN_HEIGHT, dw.MAX_HEIGHT, dw.DEFAULT_HEIGHT, dw.MIN_INTERVAL, dw.MAX_INTERVAL, dw.DEFAULT_INTERVAL, dw.MAX_WIDGETS, dw.MAX_WIDGET_TITLE, dw.MAX_WIDGET_DESCRIPTION]) {
+      expect(md).toContain(String(n))
+    }
+    for (const mode of dw.REFRESH_MODES) expect(md).toContain(`"${mode}"`)
+    expect(md).toContain('nomadWidget')
+  })
+  it('its example is a valid manifest', () => {
+    const json = /```json\n([\s\S]*?)```/.exec(guide.markdown)[1]
+    const manifest = JSON.parse(json)
+    expect(dw.manifestWidgets(manifest).map((w) => w.id)).toEqual(manifest.widgets.map((w) => w.id))
+  })
+  it('says which kind of card fits what', () => {
+    const md = dashboardGuide().markdown
+    expect(md).toContain('### Which kind of card')
+    for (const k of ['pinDashboardCard', 'Query', 'setJobCard', 'guide:drive-widgets']) expect(md).toContain(k)
+  })
+})
