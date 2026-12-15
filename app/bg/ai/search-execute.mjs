@@ -39,6 +39,7 @@ const GUIDE_IDS = [
   ['Resolving which file', 'resolve-file'],
   ['Building an SPA', 'spa'],
   ['WebAssembly', 'wasm'],
+  ['Widgets for the home page', 'drive-widgets'],
   ['A Job in a drive', 'job-drive'],
   ['Secrets', 'secrets'],
   ['Packages', 'packages'],
@@ -53,7 +54,7 @@ const DOMAIN_COPY = {
   guide:
     'Sections of the Nomad API reference, and how to draw with components: the language and a saved page ' +
     "(guide:genui-pages), the newer components' arguments (guide:genui-components), and the home page's cards and " +
-    'layout (guide:dashboard). Open one with entity guide:<id>.',
+    'layout (guide:dashboard), and a drive\'s own widgets for the home page (guide:drive-widgets). Open one with entity guide:<id>.',
   page: 'Tools the current page registered. Open one with entity page:<name>.',
   drive:
     'Drives their owners listed for public search (what nomad://search finds), with their hyper:// URLs. ' +
@@ -1530,6 +1531,23 @@ export function dashboardGuide() {
       'and it syncs to the user\'s other computers. A shared Space has one for everyone in it: its owners and editors ' +
       'change it, and getDashboard\'s `space` says which it is. If you don\'t have the language in this turn, open ' +
       'guide:genui-pages for it and for every component; guide:genui-components has the newer ones.',
+    '### Which kind of card',
+    'Four kinds of card can sit on the page. Pick by where the content comes from and how it stays current:\n' +
+      '- **A pinned card** (pinDashboardCard): something that doesn\'t change, or that the user refreshes by asking ' +
+      'you (a reading list, links, a packing list, a summary you just wrote). Cheapest; it goes stale.\n' +
+      '- **A live card** (a Query in a card): the user\'s own things that change: their calendar, Jobs and a Job\'s last ' +
+      'answer, Notes, a file in their drive. The page reads them again by itself, with no AI run, and each viewer ' +
+      'sees their own. Best for "my next events", "my open chores". Only the Query sources; drawn with the components.\n' +
+      '- **A Job\'s card** (setJobCard): content that needs work each time: reading the web, summing up, judging ' +
+      '(a morning briefing, a price to watch, the news on a topic). It runs on one computer on the Job\'s schedule and ' +
+      'costs a model run (or a job.js) each time.\n' +
+      '- **A drive\'s widget** (guide:drive-widgets): a page of a drive, with its own HTML, CSS and script, showing ' +
+      'that drive\'s data (a blog\'s latest posts, a club\'s rota, a scoreboard a group updates). It stays current by ' +
+      'itself (live, polled or static) with no AI run, anyone who has the drive can add it to their own home page, ' +
+      'and it is the only kind the phone\'s home tab shows. It reads only its own drive, never the user\'s private ' +
+      'things, and the user adds it, not you.\n' +
+      'When two fit, prefer the one with no AI run (live card or widget) over a Job, and a widget when the data ' +
+      'already lives in a drive or other people should get the same card.',
     '### Cards — pinDashboardCard',
     'A card is a small program of its own: `pinDashboardCard({ title, openui })`. The page draws it in a frame like its ' +
       'own cards, so:\n' +
@@ -1557,7 +1575,8 @@ export function dashboardGuide() {
     'A drive can offer widgets for the home page in its index.json (a small page of its own, shown in a frame), and ' +
       'the user adds one from site info or Customize. getDashboard marks such a card with `widget` (its drive, its ' +
       'id, and whether it is live, polled or static) and gives it no program: the drive draws it. You can remove it ' +
-      'with removeDashboardCard or make it wide, but not change what it shows; pinDashboardCard refuses a program for it.',
+      'with removeDashboardCard or make it wide, but not change what it shows; pinDashboardCard refuses a program for it. ' +
+      'To make one, write it into the drive (guide:drive-widgets) and have the user add it.',
     '### Live cards — Query',
     'A card (or the layout) reads the user\'s things itself with a Query statement, and the page reads it again on a ' +
       'schedule and when they change: `name = Query("source", {args}, {items: []}, seconds?)`. The third argument draws ' +
