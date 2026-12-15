@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <title>Editor</title>
+    <link rel="shortcut icon" href="asset:favicon:nomad://editor" />
+    <style>
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+        overflow: hidden;
+        background: #1f1f1f;
+      }
+      #workbench {
+        height: 100vh;
+      }
+      .fatal {
+        margin: 40px;
+        font: 14px system-ui, sans-serif;
+        color: #ccc;
+      }
+      @media (prefers-color-scheme: light) {
+        html,
+        body {
+          background: #f8f8f8;
+        }
+        .fatal {
+          color: #333;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <div id="workbench"></div>
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>
