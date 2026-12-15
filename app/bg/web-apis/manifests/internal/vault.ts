@@ -169,6 +169,11 @@ export default {
   homeQuery: 'promise', // (source, args) -> a live source's data for a Query in a card or layout (shared/home-live.mjs)
   updateHomeCard: 'promise', // (id, { wide } | { move: -1 | 1 }) a card pinned to the home page (ADR-0048)
   removeHomeCard: 'promise', // (id)
+  // A drive's widgets on the home page (ADR-0060, shared/drive-widgets.mjs)
+  driveWidgets: 'promise', // (url) -> { drive, title, widgets, added: [id], canChange } | null: what a drive's index.json lists, for site info
+  addHomeWidget: 'promise', // (url, id) -> { card: { id, title }, added }: puts one on the caller's Space's home page
+  homeWidgetChoices: 'promise', // () -> [{ drive, url, title, widgets, added }]: the library's drives that list widgets
+  homeWidgetsNow: 'promise', // () -> { [cardId]: widget }: the page's widgets as their drives list them now
   resetHomeLayout: 'promise', // () the home page's default layout; the one it replaces is kept
   restoreHomeLayout: 'promise', // () -> boolean; the layout before the last change
   dismissHomeNotifications: 'promise', // ([{ id, at }]) clear these notifications on every Device

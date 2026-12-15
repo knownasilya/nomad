@@ -5,6 +5,7 @@ import {
 import { repeat } from 'lit/directives/repeat.js';
 import { emit } from '../../../app-stdlib/js/dom.js';
 import identityCSS from '../../css/com/identity.css.js';
+import './drive-widgets.js';
 
 class Identity extends LitElement {
   static get properties() {
@@ -128,6 +129,9 @@ class Identity extends LitElement {
                           </button>
                         </div>
                       `
+                    : ''}
+                  ${this.cert.ident && !this.cert.ident.system
+                    ? html`<drive-widget-list .url=${this.url}></drive-widget-list>`
                     : ''}
                   ${this.cert.ident && this.cert.ident.calendar
                     ? html`

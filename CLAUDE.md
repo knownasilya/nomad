@@ -999,6 +999,20 @@ rest, Customize and a card's menu open the AI Sidebar with a **draft** in its in
 needs a widget in the library (`HOME_WIDGETS` there and in `shared/home-layout.mjs`), a case in the
 page's `renderPage`, and a line in the guide. The phone's home tab doesn't draw layouts or cards yet.
 
+**A drive's widgets (ADR-0060).** A drive lists widgets in its `index.json` (`widgets: [{ id, title,
+src, refresh: 'live' | 'polled' | 'static', interval?, height?, wide?, reload? }]`, rules
+`shared/drive-widgets.mjs`, tests `tests/unit/drive-widgets.test.js`). The user adds one from site
+info (`site-info/js/com/drive-widgets.js`) or Customize → Add a Widget From a Drive
+(`desktop/js/com/add-widget-popup.js`), over internal `nomad.vault.driveWidgets`/`addHomeWidget`/
+`homeWidgetChoices`/`homeWidgetsNow` (`app/bg/ui/drive-widgets.ts`). It is a card whose record has
+`widget` and no `source` (`makeWidgetCard`), drawn by `<home-drive-widget>`
+(`desktop/js/com/drive-widget.js`) as the drive's page in a sandboxed iframe. The page's copy of the
+frame rules is `desktop/js/lib/widget-frame.js`; the test keeps it equal to the shared one. Nothing adds a
+widget without the user's click, and the AI can't give one a program. A page API call's sender is
+the frame Electron names (`senderFrame` in `bg/web-apis/bg.ts`), and a frame on a nomad:// page may
+read only its own drive (`frameMayCall`, `app/lib/frame-calls.ts`): the APIs judge trust by the top
+page, so without it a widget would act as nomad://desktop.
+
 ### A drive's own AI runtime and model (#299)
 
 A drive can pick which of this computer's AI runtimes and models its pages' `nomad.ai.chat()` uses

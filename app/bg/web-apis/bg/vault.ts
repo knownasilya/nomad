@@ -29,6 +29,7 @@ import { findWebContentsParentWindow } from '../../lib/electron';
 import * as tabManager from '../../ui/tabs/manager';
 import * as spacePins from '../../ui/space-pins';
 import * as homeLayout from '../../ui/home-layout';
+import * as driveWidgets from '../../ui/drive-widgets';
 import * as homeLive from './home-live';
 import * as drives from '../../hyper/drives';
 import * as home from '../../../../shared/home-setup.mjs';
@@ -1278,6 +1279,27 @@ export default {
     if (!job) return null;
     if (job.writes?.home) await jobs.save({ id: job.id, writes: { ...job.writes, home: false } });
     return { job: job.title };
+  },
+
+  // A drive's widgets (ADR-0060): what its index.json lists, and which are on the caller's Space's
+  // home page. Site info offers Add to Home with it. Null when it lists none.
+  async driveWidgets(url) {
+    return driveWidgets.forDrive(await callerSpace(this), String(url || ''));
+  },
+
+  // Put one of a drive's widgets on the caller's Space's home page, as a card.
+  async addHomeWidget(url, id) {
+    return driveWidgets.add(await callerSpace(this), String(url || ''), String(id || ''));
+  },
+
+  // The home page's Add a Widget picker: the drives in the Space's library that list widgets.
+  async homeWidgetChoices() {
+    return driveWidgets.choices(await callerSpace(this), spaceIdOf(this));
+  },
+
+  // The widgets on the home page as their drives list them now, read after the page draws.
+  async homeWidgetsNow() {
+    return driveWidgets.current(await callerSpace(this));
   },
 
   // Back to the dashboard every Space starts with. The layout it replaces is kept, one step back.

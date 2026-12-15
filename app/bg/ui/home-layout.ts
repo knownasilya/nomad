@@ -14,6 +14,7 @@
 import { programError } from '../ai/genui-page.js';
 import * as spaceLibrary from '../hyper/space-library';
 import * as hl from '../../../shared/home-layout.mjs';
+import * as dw from '../../../shared/drive-widgets.mjs';
 
 // A Space key, or null for a page with none.
 type SpaceKey = string | null;
@@ -99,7 +100,7 @@ export async function get(space: SpaceKey) {
   }
   return {
     layout,
-    cards: list.map((c) => (draws(c.source) ? c : { ...c, broken: true })),
+    cards: list.map((c) => (c.widget || draws(c.source) ? c : { ...c, broken: true })),
     shared: p.shared,
     canChange: p.writable,
   };
@@ -129,12 +130,13 @@ export function pinCard(space: SpaceKey, fields: CardFields = {}, origin: any = 
       throw new Error(`The home page holds ${hl.MAX_CARDS} cards. Remove one first.`);
     }
     const source = fields.source ?? prev?.source;
-    check(hl.cleanSource(source, hl.MAX_CARD_SOURCE, 'The card'));
+    // A drive's widget (ADR-0060) has no program; makeCard refuses one for it.
+    if (!prev?.widget) check(hl.cleanSource(source, hl.MAX_CARD_SOURCE, 'The card'));
     let rec = hl.makeCard(
       {
         id: prev ? prev.id : hl.newCardId(),
         title: fields.title,
-        source,
+        source: prev?.widget ? fields.source : source,
         wide: typeof fields.wide === 'boolean' ? fields.wide : undefined,
       },
       prev
@@ -144,6 +146,23 @@ export function pinCard(space: SpaceKey, fields: CardFields = {}, origin: any = 
     rec = hl.withOrigin(rec, origin, { made: !prev });
     await p.cards.put(hl.cardFile(rec.id), rec);
     return rec;
+  });
+}
+
+// A drive's widget on the home page (ADR-0060): `ref` is shared/drive-widgets.mjs widgetRef().
+// A widget already on the page isn't added twice: { card, added: false } names the one there.
+export function addWidget(space: SpaceKey, ref: any) {
+  return inTurn(async () => {
+    const p = await writable(space);
+    const list = await cards(space, p);
+    const there = dw.widgetCardOf(list, ref?.drive, ref?.id);
+    if (there) return { card: there, added: false };
+    if (list.length >= hl.MAX_CARDS) {
+      throw new Error(`The home page holds ${hl.MAX_CARDS} cards. Remove one first.`);
+    }
+    const rec = hl.makeWidgetCard(hl.newCardId(), ref);
+    await p.cards.put(hl.cardFile(rec.id), rec);
+    return { card: rec, added: true };
   });
 }
 

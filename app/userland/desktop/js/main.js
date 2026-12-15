@@ -31,6 +31,11 @@
 // nomad.vault.homeQuery (shared/home-live.mjs), each on its own interval, and the ones that read
 // the Vault or Jobs again whenever the page hears they changed. A live card says when it last read
 // its data, with a button to read it now.
+//
+// A card can also be a drive's own widget (ADR-0060, shared/drive-widgets.mjs): the drive lists it
+// in its index.json, the user adds it from site info or Customize → Add a Widget From a Drive, and
+// <home-drive-widget> shows the drive's page for it in a sandboxed frame, live, polled or loaded
+// only when the user refreshes it, as the drive says.
 
 import {
   LitElement,
@@ -39,6 +44,9 @@ import {
 import { repeat } from 'nomad://app-stdlib/vendor/lit-element/lit-html/directives/repeat.js';
 import { EditBookmarkPopup } from 'nomad://app-stdlib/js/com/popups/edit-bookmark.js';
 import { AddLinkPopup } from './com/add-link-popup.js';
+import { AddWidgetPopup } from './com/add-widget-popup.js';
+import './com/drive-widget.js';
+import { refreshLabel } from './lib/widget-frame.js';
 import * as toast from 'nomad://app-stdlib/js/com/toast.js';
 import { writeToClipboard } from 'nomad://app-stdlib/js/clipboard.js';
 import { formatTime } from 'nomad://app-stdlib/js/time-of-day.js';
@@ -98,6 +106,8 @@ class DesktopApp extends LitElement {
       widgets: { type: Array },
       drafts: { type: Object },
       liveCards: { type: Object },
+      widgetStates: { type: Object },
+      widgetsNow: { type: Object },
     };
   }
 
@@ -123,6 +133,10 @@ class DesktopApp extends LitElement {
     this.busyItems = new Set(); // `${noteId}:${text}` while a tick or an add is saving
     this.liveCards = {}; // card id -> <nomad-genui>'s genui-live: { queries, loading, updatedAt, errors }
     this.liveTimer = null;
+    this.widgetStates = {}; // card id -> <home-drive-widget>'s widget-state: { loading, loadedAt }
+    this.widgetsNow = {}; // card id -> the widget as its drive lists it now (nomad.vault.homeWidgetsNow)
+    this.widgetsReadFor = ''; // the widget cards widgetsNow was last read for
+    this.widgetsReadAt = 0;
 
     this.load();
     this.loadVersion();
@@ -164,6 +178,22 @@ class DesktopApp extends LitElement {
       return;
     }
     this.loadThumbs();
+    this.loadWidgetsNow();
+  }
+
+  // What the drives behind the widget cards list now (a drive can change a widget's page, size or
+  // how it refreshes, or stop listing it). Read when the cards change, and at most every 5 minutes.
+  async loadWidgetsNow() {
+    const ids = (this.dash?.cards || []).filter((c) => c.widget).map((c) => c.id).join(',');
+    if (!ids) return;
+    if (ids === this.widgetsReadFor && Date.now() - this.widgetsReadAt < 5 * 60e3) return;
+    this.widgetsReadFor = ids;
+    this.widgetsReadAt = Date.now();
+    try {
+      this.widgetsNow = (await nomad.vault.homeWidgetsNow()) || {};
+    } catch (e) {
+      console.log('Could not read the widgets’ drives', e);
+    }
   }
 
   // Thumbnails for the files shown, once each.
@@ -349,7 +379,12 @@ class DesktopApp extends LitElement {
       cards,
       (c) => c.id,
       (c, i) => html`
-        <section class="card pinned ${c.wide ? 'wide' : ''}" slot=${slot || ''} aria-label=${c.title}>
+        <section
+          class="card pinned ${c.wide ? 'wide' : ''} ${c.widget ? 'widget-card' : ''}"
+          slot=${slot || ''}
+          data-card=${c.id}
+          aria-label=${c.title}
+        >
           ${canChange
             ? html`<button
                 class="icon-btn card-menu"
@@ -361,7 +396,9 @@ class DesktopApp extends LitElement {
                 <span class="fas fa-ellipsis-h"></span>
               </button>`
             : ''}
-          ${c.broken
+          ${c.widget
+            ? this.renderWidgetCard(c)
+            : c.broken
             ? html`<p class="empty">
                 <strong>${c.title}</strong> can’t be drawn by this version of Nomad. Remove it from its menu, or
                 ask your AI to make it again.
@@ -378,6 +415,53 @@ class DesktopApp extends LitElement {
         </section>
       `
     );
+  }
+
+  // A drive's own widget (ADR-0060): its name and its drive's, the drive's page in a frame, and how
+  // it stays fresh, with Refresh. One the drive no longer lists says so.
+  renderWidgetCard(c) {
+    const w = { ...c.widget, ...(this.widgetsNow[c.id] || {}) };
+    const from = w.driveTitle || 'a drive';
+    const head = html`<div class="widget-head">
+      <img class="widget-icon" src="asset:favicon:hyper://${w.drive}/" alt="" aria-hidden="true" />
+      <span class="widget-title">${c.title || w.title}</span>
+      <a class="widget-from" href="hyper://${w.drive}/" title="Open ${from}">${from}</a>
+    </div>`;
+    if (w.gone) {
+      return html`${head}
+        <p class="empty widget-gone">
+          ${from} no longer offers this widget. Remove it from the card’s menu.
+        </p>`;
+    }
+    const st = this.widgetStates[c.id] || {};
+    void this.tick; // "2 min ago" moves on with the page's minute tick
+    const when = st.loading ? 'Loading…' : st.loadedAt ? `Updated ${ago(new Date(st.loadedAt).toISOString())}` : '';
+    return html`${head}
+      <home-drive-widget
+        .widget=${w}
+        label=${`${c.title || w.title}, from ${from}`}
+        @widget-state=${(e) => this.onWidgetState(c.id, e)}
+      ></home-drive-widget>
+      <div class="live-bar widget-bar" role="status">
+        ${w.refresh === 'live'
+          ? html`<span class="live-dot" aria-hidden="true"></span>`
+          : html`<span class="fas fa-fw ${w.refresh === 'polled' ? 'fa-clock' : 'fa-hand-pointer'} bar-icon" aria-hidden="true"></span>`}
+        <span class="live-when">${refreshLabel(w)}${when ? html` · ${when}` : ''}</span>
+        <button
+          class="icon-btn live-refresh"
+          title="Refresh now"
+          aria-label="Refresh the widget ${c.title || w.title}"
+          ?disabled=${st.loading}
+          @click=${(e) => e.currentTarget.closest('.card.pinned')?.querySelector('home-drive-widget')?.refresh()}
+        >
+          <span class="fas fa-sync-alt ${st.loading ? 'fa-spin' : ''}" aria-hidden="true"></span>
+        </button>
+      </div>`;
+  }
+
+  onWidgetState(id, e) {
+    e.stopPropagation();
+    this.widgetStates = { ...this.widgetStates, [id]: e.detail };
   }
 
   // Under a Job's card (ADR-0048 amendment): which Job keeps it, when it last drew it, and Run now.
@@ -1195,9 +1279,25 @@ class DesktopApp extends LitElement {
       { label: 'Add a Card with AI…', click: () => this.onAskAi('card') },
       { label: 'Make a Home for This Space with AI…', click: () => this.onAskAi('space') },
       { type: 'separator' },
+      { label: 'Add a Widget From a Drive…', click: () => this.onAddWidget() },
+      { type: 'separator' },
       { label: 'Restore Previous Layout', enabled: !!layout.canRestore, click: () => this.onRestoreLayout() },
       { label: 'Reset to Default Layout', enabled: !!layout.custom, click: () => this.onResetLayout() },
     ]);
+  }
+
+  // The drives in this Space's library that list widgets (ADR-0060), to add one as a card.
+  async onAddWidget() {
+    let added;
+    try {
+      added = await AddWidgetPopup.create();
+    } catch (e) {
+      return; // closed
+    }
+    if (added?.card) {
+      toast.create(added.added ? `Added “${added.card.title}”` : `“${added.card.title}” is on your home page already`);
+      this.loadDashboard();
+    }
   }
 
   async onRestoreLayout() {
@@ -1238,8 +1338,18 @@ class DesktopApp extends LitElement {
       this.loadDashboard();
     };
     const job = card.job && !card.job.gone && !card.job.other ? card.job : null;
+    // A drive's widget (ADR-0060) is the drive's to change: its menu opens the drive instead.
+    const widget = card.widget || null;
     this.menu([
-      { label: 'Ask AI to Change This Card…', click: () => this.onAskAi('change-card', card) },
+      widget
+        ? { label: 'Open the Drive', click: () => (location.href = `hyper://${widget.drive}/`) }
+        : { label: 'Ask AI to Change This Card…', click: () => this.onAskAi('change-card', card) },
+      widget
+        ? {
+            label: 'Refresh',
+            click: () => this.renderRoot.querySelector(`[data-card="${card.id}"] home-drive-widget`)?.refresh(),
+          }
+        : undefined,
       job ? { label: 'Open the Job', click: () => (location.href = jobUrl(job.id)) } : undefined,
       job ? { label: 'Run the Job Now', enabled: !job.running, click: () => this.onRunJob(job) } : undefined,
       chat && !job

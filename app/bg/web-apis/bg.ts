@@ -1,5 +1,6 @@
 import * as rpc from 'pauls-electron-rpc';
 import { findTab } from '../ui/tabs/manager';
+import { frameMayCall } from '../../lib/frame-calls';
 
 // internal manifests
 import loggerManifest from './manifests/internal/logger';
@@ -98,16 +99,6 @@ import experimentalGlobalFetchAPI from './bg/experimental/global-fetch';
 
 const INTERNAL_ORIGIN_REGEX = /^(nomad:)/i;
 const SITE_ORIGIN_REGEX = /^(nomad:|hyper:|https?:|data:)/i;
-const IFRAME_WHITELIST = [
-  'fs.loadDrive',
-  'fs.getInfo',
-  'fs.diff',
-  'fs.stat',
-  'fs.readFile',
-  'fs.readdir',
-  'fs.query',
-  'fs.watch',
-];
 
 // exported api
 // =
@@ -187,13 +178,30 @@ const secureOnly = (apiName) => (event, methodName, args) => {
     return false;
   }
   if (!senderInfo.isMainFrame) {
-    return IFRAME_WHITELIST.includes(`${apiName}.${methodName}`);
+    return frameMayCall(apiName, methodName, args, senderInfo.url, senderInfo.topUrl);
   }
   return true;
 };
 
-function getSenderInfo(event) {
+// Which frame sent the call. Electron's senderFrame says it exactly; the pane's frame ids are
+// routing ids, which a frame in another process (a hyper:// frame on a nomad:// page) can share
+// with the top frame, so they're only a fallback.
+function getSenderInfo(event): { isMainFrame: boolean; url: string; topUrl: string } {
+  const topUrl = safeUrl(() => event.sender.getURL());
+  const frame = safeUrl(() => event.senderFrame) as any;
+  if (frame && typeof frame === 'object') {
+    return { isMainFrame: !frame.parent, url: safeUrl(() => frame.url), topUrl };
+  }
   var tab = findTab(event.sender);
-  if (tab) return tab.getIPCSenderInfo(event);
-  return { isMainFrame: true, url: event.sender.getURL() };
+  if (tab) return { ...tab.getIPCSenderInfo(event), topUrl };
+  return { isMainFrame: true, url: topUrl, topUrl };
+}
+
+// senderFrame and its url throw once the frame is gone.
+function safeUrl(get: () => any): any {
+  try {
+    return get() ?? '';
+  } catch {
+    return '';
+  }
 }

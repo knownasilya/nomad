@@ -1,0 +1,109 @@
+# A drive's widgets on the home page
+
+**Status: Accepted** 2026-12-15, built as below. Builds on ADR-0048 (the home page is a document,
+with its live-cards and per-Space amendments), ADR-0015 (the manifest `fallback`) and ADR-0029
+(shared Spaces).
+
+The home page's cards are programs the user's AI writes, or a Job keeps. A drive can't put anything
+there: a forum can't show its newest threads, a scoreboard its table, a shop today's orders. The
+drive is the one that knows how to draw its own data, and it is already a web app.
+
+## Decision
+
+1. **A drive lists its widgets in its `index.json`.**
+
+   ```json
+   "widgets": [
+     { "id": "latest", "title": "Latest posts", "src": "/widgets/latest.html",
+       "refresh": "live", "height": 240 },
+     { "id": "table", "title": "League table", "src": "/widgets/table.html",
+       "refresh": "polled", "interval": 900, "wide": true },
+     { "id": "about", "title": "About this club", "src": "/widgets/about.html" }
+   ]
+   ```
+
+   `id` (lowercase letters, digits and dashes, up to 40) and `src` (a path in the drive, with an
+   optional query) are required; `title`, `description`, `refresh`, `interval`, `height`, `wide` and
+   `reload` are not. A manifest lists up to 12; anything that isn't a widget is left out, and so is
+   a `src` with `..`, a scheme or a host. The rules are `shared/drive-widgets.mjs`
+   (`manifestWidgets`, `cleanSrc`; tests `tests/unit/drive-widgets.test.js`).
+
+2. **Three ways to stay fresh**, the drive's choice (`refresh`):
+   - **`live`**: the page keeps the widget running, watches its drive (`nomad.fs.watch`) and loads
+     it again soon after a change, here or from a peer, at most every 10 seconds
+     (`liveReloadAt`, `LIVE_RELOAD_MS`). A widget that watches its drive itself and updates in place
+     says `"reload": false`, and is left as it is.
+   - **`polled`**: loaded again every `interval` seconds (60 to 86,400, 900 if left out) while the
+     page shows, and as soon as it shows again when it came due while hidden (`nextLoadAt`).
+   - **`static`** (the default): loaded once; only Refresh loads it again.
+
+   Every widget card has a Refresh button and says how it stays fresh and when it last loaded.
+
+3. **A widget is a card.** Adding one puts a card on the Space's home page whose record carries
+   `widget` (`{ drive, id, src, refresh, interval?, height, wide?, reload?, driveTitle? }`,
+   `widgetRef`) in place of a program (`makeWidgetCard` in `shared/home-layout.mjs`). It goes where
+   the layout places HomeCards(), moves, widens and is removed like any card, lives in the Vault or a
+   shared Space's Library like the rest of the home page, and moves when a Space is shared. A widget
+   already on the page isn't added twice. The page asks the drives again after it draws
+   (`nomad.vault.homeWidgetsNow`, `currentWidget`), so a drive that changes a widget's page, size or
+   mode is followed, and one it no longer lists says so on the card. The card keeps its own copy, so
+   it draws before a drive no peer serves right now answers.
+
+4. **The frame is the drive's, sandboxed.** `<home-drive-widget>` (`app/userland/desktop/js/com/`)
+   shows `hyper://<key><src>` in an iframe made by hand, so its `sandbox` and `allow` are set before
+   it loads: `allow-scripts allow-same-origin allow-forms allow-popups
+   allow-popups-to-escape-sandbox allow-top-navigation-by-user-activation` and no camera, microphone,
+   location, payment, passkeys, clipboard reads or fullscreen (`FRAME_SANDBOX`, `FRAME_ALLOW`).
+   - The frame's origin is the drive's, never nomad://desktop's, so `allow-same-origin` lets it read
+     its own files and storage and nothing of the page around it.
+   - A subframe gets only the read-only `nomad.fs` calls every iframe gets (`IFRAME_WHITELIST`,
+     `readFile`, `readdir`, `stat`, `query`, `watch`, …), and no internal API: `internalOnly` takes
+     the main frame only. So a widget reads its drive and watches it, and can't write, prompt or
+     reach the Vault.
+   - The page APIs see a call's webContents, and so the top page's address. On a nomad:// page that
+     address is trusted (it may read `hyper://private/`), and testing found a widget could read
+     the private drive and write its own through it, because the pane's frame ids (routing ids) said
+     the widget's frame, in another process, was the main frame. So `bg/web-apis/bg.ts` now takes
+     the sender from Electron's `senderFrame`, and a frame on a nomad:// page may make those reads
+     only on its own drive, by its address, never of the user's Draft (`frameMayCall`,
+     `app/lib/frame-calls.ts`, tests `tests/unit/frame-calls.test.js`). A frame on any other page
+     keeps what it had.
+   - No modal dialogs and no downloads. A link opens in a new tab (`target="_blank"`) or, on a click,
+     in the home page's tab (`target="_top"`).
+   - A widget may ask for another height, `parent.postMessage({ nomadWidget: { height } }, '*')`,
+     kept between 80 and 600 pixels (`heightRequest`). Only its own frame's messages count.
+   - The private drive and `hyper://private/` have no widgets.
+
+5. **How it gets there.**
+   - **Site info** (the identity tab) lists a drive's widgets, each with how it stays fresh and
+     **Add to Home** (`<drive-widget-list>`, `nomad.vault.driveWidgets`, `addHomeWidget`).
+   - **Customize → Add a Widget From a Drive…** on the home page lists the drives in the Space's
+     library that list widgets (`homeWidgetChoices`, each manifest read with a 2.5 s timeout, up to
+     60 drives).
+   - Nothing adds one without the user's click: no page API, and the AI only sees them.
+   The bg side is `app/bg/ui/drive-widgets.ts` over `./home-layout.ts` `addWidget`.
+
+6. **The AI sees them, and leaves them be.** `getDashboard` lists a widget card with `widget`
+   (its drive, id and mode) and no `openui`. The AI can remove it or make it wide; `pinDashboardCard`
+   refuses a program for it (`makeCard` throws). guide:dashboard says so.
+
+## Consequences
+
+- A drive draws its own card with its own code and data, and the data never passes through the
+  model or the Vault.
+- A widget of a drive the user hasn't opened in a while loads the drive from its peers, as visiting
+  it would; one no peer serves shows an empty frame until one does.
+- A live widget's reloads flash; a widget that wants smooth updates watches its drive and says
+  `"reload": false`.
+- In a shared Space the card is everyone's, and each member's Nomad loads the drive for them. A
+  member who can't reach the drive (a family-only drive, ADR-0054, they aren't trusted for) sees an
+  empty frame.
+
+## Not built
+
+- **The phone.** Its home tab still draws neither layouts nor cards (ADR-0048), so widgets don't show
+  there yet. When it does, each widget would be a WebView on the drive's stable origin (ADR-0059 §1).
+- A page API for a drive to offer its own widget ("Add to your home page" on the drive's page),
+  behind a prompt.
+- A widget written in openui-lang (a drawing the page renders itself, no frame), and widgets of a
+  web site.

@@ -1552,6 +1552,11 @@ export function dashboardGuide() {
       'ran and a Run now button under it; in a shared Space, everyone in it sees it. Removing the card on the page, deleting the Job or taking the grant away takes ' +
       'it off. getDashboard marks such a card with `job`; change what it shows by changing the Job, since its next run ' +
       'replaces anything pinDashboardCard writes there. A Job card can hold a Query too, for what changes between runs.',
+    '### A drive\'s widget',
+    'A drive can offer widgets for the home page in its index.json (a small page of its own, shown in a frame), and ' +
+      'the user adds one from site info or Customize. getDashboard marks such a card with `widget` (its drive, its ' +
+      'id, and whether it is live, polled or static) and gives it no program: the drive draws it. You can remove it ' +
+      'with removeDashboardCard or make it wide, but not change what it shows; pinDashboardCard refuses a program for it.',
     '### Live cards — Query',
     'A card (or the layout) reads the user\'s things itself with a Query statement, and the page reads it again on a ' +
       'schedule and when they change: `name = Query("source", {args}, {items: []}, seconds?)`. The third argument draws ' +
