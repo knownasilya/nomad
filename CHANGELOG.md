@@ -2,6 +2,18 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+## [1.76.0](https://github.com/knownasilya/nomad/compare/v1.75.0...v1.76.0) (2026-12-15)
+
+
+### Features
+
+* **ai:** teach the assistant drive widgets and which home card fits what ([8b91ec9](https://github.com/knownasilya/nomad/commit/8b91ec9a43896d3ca847e4271785518665405b85))
+
+
+### Bug Fixes
+
+* **drafts:** the Draft icon shows as soon as the AI stages a file ([12d1ce4](https://github.com/knownasilya/nomad/commit/12d1ce4b9efdf17ef104c5850b884f745d808fa3))
+
 ## [1.75.0](https://github.com/knownasilya/nomad/compare/v1.74.0...v1.75.0) (2026-12-15)
 
 
