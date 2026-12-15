@@ -1,8 +1,9 @@
 // Nomad's own commands in the VS Code editor, as a small built-in extension: Draft Mode (a status
 // bar item: turn it on or off, Publish, Discard), View file, Open in New Tab, Copy Link, Open in
 // Terminal, Import, Export, "Skip the Draft" for a file or folder, File Details (and a file's own
-// metadata where the drive keeps it) and Fork. Also the tab title, the attached pane's reload on
-// save, and the AI sidebar's hooks (window.__nomadAiHost), as the classic editor did. Wording is
+// metadata where the drive keeps it), Fork and Preview Beside (the running site in a pane next to
+// the editor, as the classic editor's two panes: it reloads on save, and a page it goes to opens
+// its file here). Also the tab title and the AI sidebar's hooks (window.__nomadAiHost). Wording is
 // ./draft-status.ts and ./editor-extras.ts.
 
 import { registerExtension } from '@codingame/monaco-vscode-api/extensions';
@@ -17,6 +18,8 @@ import {
   detailRows,
   forkedUrl,
   metadataEntries,
+  pageFileCandidates,
+  previewUrl,
   metadataKeyError,
   saveBeforeAgentQuestion,
 } from './editor-extras';
@@ -32,6 +35,7 @@ const manifest = {
   engines: { vscode: '*' },
   contributes: {
     commands: [
+      C('preview', 'Preview Beside', '$(open-preview)'),
       C('viewFile', 'View File', '$(link-external)'),
       C('openInNewTab', 'Open in New Tab'),
       C('copyLink', 'Copy Link Address'),
@@ -50,10 +54,12 @@ const manifest = {
     ],
     menus: {
       'editor/title': [
+        { command: 'nomad.preview', group: 'navigation@0', when: 'resourceScheme == file' },
         { command: 'nomad.viewFile', group: 'navigation', when: 'resourceScheme == file' },
         { command: 'nomad.fileDetails', group: 'navigation@1', when: 'resourceScheme == file' },
       ],
       'explorer/context': [
+        { command: 'nomad.preview', group: 'navigation@89', when: '!explorerResourceIsFolder' },
         { command: 'nomad.openInNewTab', group: 'navigation@90' },
         { command: 'nomad.copyLink', group: '6_copypath@0' },
         { command: 'nomad.openTerminal', group: 'navigation@91' },
@@ -326,22 +332,78 @@ export async function setupNomadCommands(fs: DriveFileSystem, info: any) {
   };
 
   // --- The tab's title, and the pane attached to the editor ---
+  let wantedTitle = '';
   const setTitle = () => {
     const doc = vscode.window.activeTextEditor?.document;
     const path = doc ? drivePath(doc.uri.path) : null;
     const name = path && path !== '/' ? path.split('/').pop()! : null;
     const live = path && state.mode && skipsDraft(path, state.live) ? ' (saves live)' : '';
-    document.title = pageTitle(name ? name + live : null, driveTitle);
+    wantedTitle = pageTitle(name ? name + live : null, driveTitle);
+    if (document.title !== wantedTitle) document.title = wantedTitle;
   };
   vscode.window.onDidChangeActiveTextEditor(setTitle);
   setTitle();
-  vscode.workspace.onDidSaveTextDocument((doc) => {
-    // the page beside the editor shows the saved file
+  // VS Code writes its own window title ("a.js - Drive (Workspace) - …") after an editor change;
+  // the tab keeps Nomad's
+  new MutationObserver(() => {
+    if (wantedTitle && document.title !== wantedTitle) document.title = wantedTitle;
+  }).observe(document.head, { subtree: true, childList: true, characterData: true });
+  // --- Preview Beside: the running site in a pane next to the editor ---
+  const attachedPane = () => {
     try {
-      const pane = nomad.panes.getAttachedPane();
-      if (pane?.url?.startsWith(origin)) nomad.panes.navigate(pane.id, pane.url);
-    } catch {}
-    if (state.mode) refreshDraft();
-    void doc;
+      return nomad.panes.getAttachedPane() || null;
+    } catch {
+      return null;
+    }
+  };
+  // The pane's address as last seen, and one this editor sent it to: neither is "the user went
+  // somewhere", so neither opens a file (a reload on save must not switch the open file).
+  let paneUrl: string | null = attachedPane()?.url || null;
+  let sentUrl: string | null = null;
+  const showInPane = async (url: string) => {
+    // a Draft shows in the pane only with the drive's preview flag on (the location bar's pen nib)
+    if (state.mode) await nomad.fs.setDraftPreview(origin, true).catch(() => {});
+    sentUrl = url;
+    const pane = attachedPane();
+    if (pane) await nomad.panes.navigate(pane.id, url);
+    else await nomad.panes.create(url, { attach: true });
+  };
+  reg('preview', async (uri?: vscodeType.Uri) => {
+    const path = uri ? drivePath(uri.path) : openPath();
+    await showInPane(previewUrl(origin, path, attachedPane()?.url));
+  });
+  const openPageFile = async (url: string) => {
+    for (const path of pageFileCandidates(origin, url)) {
+      const uri = vscode.Uri.file(DRIVE_ROOT + path);
+      try {
+        const st = await vscode.workspace.fs.stat(uri);
+        if (st.type !== vscode.FileType.File) continue;
+      } catch {
+        continue;
+      }
+      if (vscode.window.activeTextEditor?.document.uri.path === uri.path) return;
+      await vscode.window.showTextDocument(uri, { preview: true, preserveFocus: true });
+      return;
+    }
+  };
+  try {
+    nomad.panes.addEventListener('pane-attached', () => {
+      paneUrl = attachedPane()?.url || null;
+    });
+    nomad.panes.addEventListener('pane-navigated', (e: any) => {
+      const url = e?.detail?.url;
+      if (!url) return;
+      const moved = url !== paneUrl && url !== sentUrl;
+      paneUrl = url;
+      sentUrl = null;
+      if (moved) openPageFile(url).catch(() => {});
+    });
+  } catch {}
+
+  vscode.workspace.onDidSaveTextDocument(async () => {
+    if (state.mode) await refreshDraft();
+    // the page beside the editor shows the saved file
+    const pane = attachedPane();
+    if (pane?.url?.startsWith(origin)) await showInPane(pane.url).catch(() => {});
   });
 }

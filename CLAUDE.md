@@ -124,7 +124,8 @@ Terminal, Import/Export, Skip the Draft, Open in the Classic Editor) are a local
 `nomad-commands.ts`. Routing and CSPs are `app/lib/editor-route.ts` and `bg/protocols/nomad.ts`
 (`?classic=1` keeps the classic editor). The same extension has File Details (size and
 times; custom metadata fields only on old Hyperdrives, since an Autobase drive keeps none), Fork This
-Drive (offered on a read-only drive), and `window.__nomadAiHost` for the AI Sidebar (the drive, the
+Drive (offered on a read-only drive), Preview Beside (the site in a pane attached to the editor, as the
+classic editor's two panes: it reloads on save, and a page the pane goes to opens its file), and `window.__nomadAiHost` for the AI Sidebar (the drive, the
 open file, save before a run, reload after the AI writes); pure parts `editor-extras.ts`. Tests
 `tests/unit/editor-vscode.test.js`.
 

@@ -1,4 +1,4 @@
-// Pure rules for the VS Code editor's File Details, Fork and the AI sidebar's hooks
+// Pure rules for the VS Code editor's File Details, Fork, the preview beside it and the AI sidebar's hooks
 // (window.__nomadAiHost, the same four the classic editor answers). Tests:
 // tests/unit/editor-vscode.test.js.
 
@@ -80,4 +80,40 @@ export function forkedUrl(newDrive: string | { url?: string } | null | undefined
   const base = raw.replace(/\/?$/, '/');
   const path = openPath && openPath !== '/' ? openPath.replace(/^\/+/, '') : '';
   return base + path.split('/').map(encodeURIComponent).join('/');
+}
+
+// --- The preview beside the editor (the classic editor's two panes) ---
+
+// Files the browser shows as they are: previewing one shows that file. Any other file (a script, a
+// stylesheet, data) is shown through the page it belongs to.
+const SHOWN_AS_IS = /\.(html?|md|markdown|txt|svg|png|jpe?g|gif|webp|avif|pdf|mp4|webm|mp3)$/i;
+
+const fileUrl = (origin: string, path: string) =>
+  origin.replace(/\/$/, '') + path.split('/').map(encodeURIComponent).join('/');
+
+/**
+ * Where Preview Beside points the pane: the open file when the browser shows it as it is, else the
+ * page already open beside the editor when it's on this drive, else the drive's home page.
+ */
+export function previewUrl(origin: string, openPath: string | null, paneUrl?: string | null): string {
+  if (openPath && openPath !== '/' && SHOWN_AS_IS.test(openPath)) return fileUrl(origin, openPath);
+  if (paneUrl && paneUrl.startsWith(origin)) return paneUrl;
+  return origin;
+}
+
+/**
+ * The files of this drive that could be the page at `url`, best first, so the editor can open the
+ * source of a page the preview went to. [] for a page on another drive.
+ */
+export function pageFileCandidates(origin: string, url: string): string[] {
+  if (!url || !url.startsWith(origin)) return [];
+  let path: string;
+  try {
+    path = decodeURIComponent(new URL(url).pathname || '/');
+  } catch {
+    return [];
+  }
+  if (path.endsWith('/')) return ['index.html', 'index.htm', 'index.md'].map((f) => path + f);
+  if (/\.[^/]+$/.test(path)) return [path];
+  return [path, path + '.html', path + '/index.html'];
 }
