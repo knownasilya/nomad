@@ -960,20 +960,33 @@ export class Pane extends EventEmitter {
     }
     // Someone sent an invite link to edit this Drive: the location bar offers to accept it.
     this.driveInvite = !!(this.driveInfo && !this.driveInfo.writable && parseInviteUrl(this.url));
-    // Draft indicator: only writable Drives can have a Draft you'd publish (ADR-0012). Uses the
-    // pane's own webContents as ctx so `hyper://private/` resolves to this space's root, exactly as
-    // staging/serving do.
-    if (this.driveInfo && this.driveInfo.writable) {
-      try {
-        const ds = await fsAPI.draftStatus.call({ sender: this.webContents }, this.url);
-        // Only when there are actual staged changes — Draft Mode being toggled on with nothing
-        // staged is not "a draft", so the location-bar icon stays hidden.
-        this.hasDraft = !!(ds && ds.changes && ds.changes.length);
-      } catch {
-        this.hasDraft = false;
-      }
-    }
+    this.hasDraft = await this.readHasDraft();
     if (!noEmit) this.emitUpdateState();
+  }
+
+  // Draft indicator: only writable Drives can have a Draft you'd publish (ADR-0012). Uses the
+  // pane's own webContents as ctx so `hyper://private/` resolves to this space's root, exactly as
+  // staging/serving do.
+  async readHasDraft(): Promise<boolean> {
+    if (!this.driveInfo?.writable || this.webContents.isDestroyed()) return false;
+    try {
+      const ds = await fsAPI.draftStatus.call({ sender: this.webContents }, this.url);
+      // Only when there are actual staged changes — Draft Mode being toggled on with nothing
+      // staged is not "a draft", so the location-bar icon stays hidden.
+      return !!(ds && ds.changes && ds.changes.length);
+    } catch {
+      return false;
+    }
+  }
+
+  // The Draft of the shown Drive changed (the AI staged a file, the editor published, …): show or
+  // hide the location bar's Draft icon without a reload (tabs/draft-watch.ts).
+  async refreshDraftState() {
+    const url = this.url;
+    const hasDraft = await this.readHasDraft();
+    if (this.url !== url || hasDraft === this.hasDraft) return; // navigated away, or no change
+    this.hasDraft = hasDraft;
+    this.emitUpdateState();
   }
 
   // attached pane

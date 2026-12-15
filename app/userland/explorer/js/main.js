@@ -985,6 +985,7 @@ export class ExplorerApp extends LitElement {
 
   // Also serves as the AI Sidebar host hook to refresh the badge after the agent stages files.
   async refreshDraftStatus() {
+    this.watchDraftChanges();
     try {
       const { mode, changes, approval } = await this._draftDrive.draftStatus();
       this.draftApproval = !!approval;
@@ -999,6 +1000,28 @@ export class ExplorerApp extends LitElement {
       this.draftChanges = [];
     }
     this.requestUpdate();
+  }
+
+  // The Draft can change from elsewhere (the AI staging files from another tab, a Publish from the
+  // editor): keep the Draft badge in step without a reload.
+  watchDraftChanges() {
+    const url = this.currentDriveInfo?.url;
+    if (!url || this._draftWatchUrl === url) return;
+    try {
+      this._draftWatch?.close();
+    } catch {}
+    this._draftWatchUrl = url;
+    this._draftWatch = null;
+    try {
+      this._draftWatch = nomad.fs.drive(url).watchDraft(() => {
+        if (this._draftRefreshQueued) return;
+        this._draftRefreshQueued = true;
+        setTimeout(() => {
+          this._draftRefreshQueued = false;
+          this.refreshDraftStatus();
+        }, 150);
+      });
+    } catch {}
   }
 
   async onToggleDraftMode() {
