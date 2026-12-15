@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+## [1.75.0](https://github.com/knownasilya/nomad/compare/v1.74.0...v1.75.0) (2026-12-15)
+
+
+### Features
+
+* **editor:** preview opens with the VS Code editor, Nomad's types in it, types and AI guide checked against the API ([7bf8005](https://github.com/knownasilya/nomad/commit/7bf8005e766f899f5c3dd376305317f1e8458d48))
+
 ## [1.74.0](https://github.com/knownasilya/nomad/compare/v1.73.0...v1.74.0) (2026-12-15)
 
 
