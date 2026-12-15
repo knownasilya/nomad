@@ -99,11 +99,12 @@ class ForkDriveModal extends LitElement {
         .help {
           font-size: 12px;
           color: var(--m-text-light);
-          margin: -6px 0 10px;
+          margin: 5px 0 12px;
           line-height: 1.4;
         }
 
         .help.with-icon {
+          margin-top: -6px;
           padding-left: 18px;
           position: relative;
         }
