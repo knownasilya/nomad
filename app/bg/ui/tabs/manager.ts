@@ -59,6 +59,7 @@ import * as saveToReader from '../save-to-reader';
 import * as terminal from '../terminal';
 import { touchRecent, recentOrder } from './recent-order.mjs';
 import { assignGroupSpaces as assignSpacesToGroups, groupsInSpace } from './group-spaces.mjs';
+import { draftRefresher } from './draft-watch';
 
 type SplitEdge = 'left' | 'right' | 'top' | 'bottom';
 
@@ -964,6 +965,20 @@ export async function setup() {
       }
     }
   }
+  // The location bar's Draft icon follows the shown Drive's Draft as it changes (the AI staging a
+  // file, a Publish from the editor), so it shows without a reload (draft-watch.ts).
+  drafts.events.on(
+    'changed',
+    draftRefresher((baseKey) => {
+      const refresh = (tab) => {
+        for (const pane of tab.panes) {
+          if (pane.driveInfo?.key === baseKey) pane.refreshDraftState().catch(() => {});
+        }
+      };
+      iterateTabs(refresh);
+      backgroundTabs.forEach(refresh);
+    })
+  );
   // The location bar's Mods button follows Mods changed here or on another Device.
   mods.events.on('changed', () => {
     iterateTabs((tab) => {

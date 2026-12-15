@@ -1206,6 +1206,7 @@ class EditorApp extends LitElement {
   // --- Draft Mode (ADR-0012) ---
 
   async refreshDraftStatus() {
+    this.watchDraftChanges();
     try {
       const { mode, changes, approval } = await this.drive.draftStatus();
       this.needsApproval = !!approval;
@@ -1218,6 +1219,33 @@ class EditorApp extends LitElement {
       this.draftCount = 0;
       this.draftConflicts = 0;
     }
+  }
+
+  // The Draft can change from elsewhere (the AI staging files from another tab, a Publish from the
+  // location bar's Draft menu): keep the Draft Mode badge in step without a reload.
+  watchDraftChanges() {
+    let origin;
+    try {
+      origin = this.origin;
+    } catch {
+      return; // no drive open
+    }
+    if (this._draftWatchOrigin === origin) return;
+    try {
+      this._draftWatch?.close();
+    } catch {}
+    this._draftWatchOrigin = origin;
+    this._draftWatch = null;
+    try {
+      this._draftWatch = this.drive.watchDraft(() => {
+        if (this._draftRefreshQueued) return;
+        this._draftRefreshQueued = true;
+        setTimeout(() => {
+          this._draftRefreshQueued = false;
+          this.refreshDraftStatus();
+        }, 150);
+      });
+    } catch {}
   }
 
   async onToggleDraftLive(path, isFolder) {

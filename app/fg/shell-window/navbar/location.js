@@ -370,6 +370,7 @@ class NavbarLocation extends LitElement {
         title=${this.draftPreviewing
           ? 'Previewing Draft — showing your unpublished changes. Click to view the published version.'
           : 'This Drive has a Draft (unpublished changes). Click to preview it — visible only to you.'}
+        aria-label=${this.draftPreviewing ? 'View the published version' : 'Preview the Draft'}
       >
         <span class="fas fa-pen-nib" style=${this.draftPreviewing ? 'color: #2864dc' : ''}></span>
       </button>
