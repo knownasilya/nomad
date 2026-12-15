@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+## [1.74.0](https://github.com/knownasilya/nomad/compare/v1.73.0...v1.74.0) (2026-12-15)
+
+
+### Features
+
+* **editor:** Preview Beside in the VS Code editor, the classic two-pane setup ([975e87a](https://github.com/knownasilya/nomad/commit/975e87a072dc34bb6e087b0479a86bac188874f3))
+
 ## [1.73.0](https://github.com/knownasilya/nomad/compare/v1.72.0...v1.73.0) (2026-12-15)
 
 
