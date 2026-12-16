@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useState } from 'react'
-import { View, Text, Pressable, ScrollView, ActivityIndicator, StyleSheet } from 'react-native'
+import { View, Text, Pressable, ActivityIndicator, StyleSheet } from 'react-native'
 import { useTheme, radius, space, type Theme } from '../lib/theme'
 import { showLabel } from '../lib/tooltip'
 import type { AiOrigin, AiOriginShown, Backend } from '../lib/useBackend'
 import type { AiChatData } from '../lib/aiChats'
 import BottomSheet from './BottomSheet'
+import { SheetScrollView } from './SheetScroll'
 import Icon from './Icon'
 import Markdown from './Markdown'
 
@@ -135,7 +136,7 @@ export default function AiOrigins ({ list, apps, onOpenJob, onOpenUrl, onOpenCha
         {chat && !chat.data && !chat.error ? <ActivityIndicator style={{ marginVertical: space.lg }} color={t.accent} /> : null}
         {chat?.error ? <Text style={s.error}>{chat.error}</Text> : null}
         {chat?.data ? (
-          <ScrollView style={s.transcript} contentContainerStyle={{ gap: space.sm, paddingBottom: space.md }}>
+          <SheetScrollView style={s.transcript} contentContainerStyle={{ gap: space.sm, paddingBottom: space.md }}>
             {chat.data.messages.filter((m) => m.role === 'user' || m.role === 'assistant').map((m, i) => (
               <View key={i} style={[s.bubble, m.role === 'user' ? s.mine : s.theirs]}>
                 <Markdown
@@ -145,7 +146,7 @@ export default function AiOrigins ({ list, apps, onOpenJob, onOpenUrl, onOpenCha
                 />
               </View>
             ))}
-          </ScrollView>
+          </SheetScrollView>
         ) : null}
       </BottomSheet>
     </View>

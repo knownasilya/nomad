@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { View, Text, Pressable, TouchableOpacity, ScrollView, ActivityIndicator, Share, StyleSheet } from 'react-native'
+import { View, Text, Pressable, TouchableOpacity, ActivityIndicator, Share, StyleSheet } from 'react-native'
 import BottomSheet from './BottomSheet'
+import { SheetScrollView } from './SheetScroll'
 import Icon from './Icon'
 import IconButton from './IconButton'
 import { useTheme, radius, space, type Theme } from '../lib/theme'
@@ -95,7 +96,7 @@ export default function InviteSheet ({ space: sp, onClose, backend }: Props) {
   return (
     <BottomSheet visible={!!sp} onClose={onClose} style={s.sheet}>
       <Text style={s.title} numberOfLines={1}>Invite people to {sp?.name}</Text>
-      <ScrollView style={s.scroll} keyboardShouldPersistTaps='handled'>
+      <SheetScrollView style={s.scroll} keyboardShouldPersistTaps='handled'>
         {!data ? (
           <ActivityIndicator color={t.accent} style={s.loading} />
         ) : !data.canInvite ? (
@@ -172,7 +173,7 @@ export default function InviteSheet ({ space: sp, onClose, backend }: Props) {
           </>
         )}
         {error ? <Text style={s.error}>{error}</Text> : null}
-      </ScrollView>
+      </SheetScrollView>
     </BottomSheet>
   )
 }

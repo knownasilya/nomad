@@ -6,6 +6,7 @@ import type { Backend, CalendarDrive, CalendarEvent, CalendarFeed, CalendarList,
 import { ListSection, ListRow, SwitchRow, ListEmpty } from './List'
 import ActionSheet from './ActionSheet'
 import BottomSheet from './BottomSheet'
+import { SheetScrollView } from './SheetScroll'
 import IconButton from './IconButton'
 import LinkPhone from './LinkPhone'
 import ScreenHeader from './ScreenHeader'
@@ -480,7 +481,7 @@ export default function Calendar ({ visible, onClose, apps, onVaultChange, space
         {/* The event editor */}
         <BottomSheet visible={!!draft} onClose={() => setDraft(null)} style={s.sheet}>
           {draft && (
-            <ScrollView keyboardShouldPersistTaps='handled'>
+            <SheetScrollView keyboardShouldPersistTaps='handled'>
               <Text style={s.sheetTitle}>{draft.id ? 'Edit event' : 'New event'}</Text>
               <TextInput style={s.input} value={draft.title} onChangeText={(title) => setDraft({ ...draft, title })} placeholder='Title' placeholderTextColor={t.textMuted} autoFocus={!draft.id} />
               <View style={s.switchCard}>
@@ -549,7 +550,7 @@ export default function Calendar ({ visible, onClose, apps, onVaultChange, space
                 <Pressable style={s.btn} onPress={() => setDraft(null)} accessibilityRole='button'><Text style={s.btnText}>Cancel</Text></Pressable>
                 <Pressable style={[s.btn, s.btnPrimary]} onPress={save} disabled={busy} accessibilityRole='button'><Text style={s.btnPrimaryText}>{busy ? 'Saving…' : 'Save'}</Text></Pressable>
               </View>
-            </ScrollView>
+            </SheetScrollView>
           )}
         </BottomSheet>
 

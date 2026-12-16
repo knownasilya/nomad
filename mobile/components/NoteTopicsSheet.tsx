@@ -1,8 +1,9 @@
 import { useMemo, useState } from 'react'
-import { View, Text, TextInput, TouchableOpacity, ScrollView, StyleSheet } from 'react-native'
+import { View, Text, TextInput, TouchableOpacity, StyleSheet } from 'react-native'
 import { useTheme, radius, space, type Theme } from '../lib/theme'
 import { showLabel } from '../lib/tooltip'
 import BottomSheet from './BottomSheet'
+import { SheetScrollView } from './SheetScroll'
 import Icon from './Icon'
 
 interface Props {
@@ -74,14 +75,14 @@ export default function NoteTopicsSheet ({ visible, onClose, topics, byAi, known
           {offered.length ? (
             <>
               <Text style={s.label}>Your topics</Text>
-              <ScrollView style={s.offered} contentContainerStyle={s.chips} keyboardShouldPersistTaps='always'>
+              <SheetScrollView style={s.offered} contentContainerStyle={s.chips} keyboardShouldPersistTaps='always'>
                 {offered.map((k) => (
                   <TouchableOpacity key={k} style={s.offer} onPress={() => add(k)}>
                     <Icon name='plus' size={10} color={t.textDim} />
                     <Text style={s.offerText} numberOfLines={1}>{k}</Text>
                   </TouchableOpacity>
                 ))}
-              </ScrollView>
+              </SheetScrollView>
             </>
           ) : null}
         </>

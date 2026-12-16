@@ -1,7 +1,8 @@
 import { forwardRef, memo, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react'
-import { View, Text, TextInput, Pressable, FlatList, Keyboard, Platform, Share, StyleSheet, useWindowDimensions, type ListRenderItem } from 'react-native'
+import { View, Text, TextInput, Pressable, Keyboard, Platform, Share, StyleSheet, useWindowDimensions, type ListRenderItem } from 'react-native'
 import * as Clipboard from 'expo-clipboard'
 import BottomSheet from './BottomSheet'
+import { SheetFlatList } from './SheetScroll'
 import Icon from './Icon'
 import IconButton from './IconButton'
 import SiteIcon from './SiteIcon'
@@ -188,7 +189,7 @@ const RecentsSheet = forwardRef<RecentsSheetHandle, Props>(function RecentsSheet
           style={[s.goBtn, query.trim() ? { backgroundColor: t.accent } : null]}
         />
       </View>
-      <FlatList
+      <SheetFlatList
         style={s.list}
         data={items}
         keyExtractor={keyOf}
