@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { View, Text, Pressable, ScrollView, StyleSheet, useWindowDimensions } from 'react-native'
+import { View, Text, Pressable, StyleSheet, useWindowDimensions } from 'react-native'
 import BottomSheet from './BottomSheet'
+import { SheetScrollView } from './SheetScroll'
 import Icon from './Icon'
 import { useTheme, radius, space, touch, type Theme } from '../lib/theme'
 import type { AiPromptText } from '../lib/aiPrompts'
@@ -56,7 +57,7 @@ export default function AiPromptSheet ({ prompt, onAnswer }: Props) {
     <BottomSheet visible={!!prompt} onClose={() => onAnswer(false)} style={s.sheet}>
       {p ? (
         <>
-          <ScrollView style={{ maxHeight: height * 0.55 }} contentContainerStyle={s.body}>
+          <SheetScrollView style={{ maxHeight: height * 0.55 }} contentContainerStyle={s.body}>
             {p.doing ? (
               <View style={s.doing} accessibilityLabel={`The AI says it is: ${p.doing}`}>
                 <Icon name='robot' size={12} color={t.accent} style={s.doingIcon} />
@@ -84,7 +85,7 @@ export default function AiPromptSheet ({ prompt, onAnswer }: Props) {
                 ))}
               </View>
             ) : null}
-          </ScrollView>
+          </SheetScrollView>
           {choices.length ? (
             <View accessibilityRole='radiogroup' style={s.choices}>
               {choices.map((c) => {

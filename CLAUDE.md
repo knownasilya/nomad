@@ -1536,7 +1536,10 @@ navigation bar. A `transparent` `Modal` gets **no** inset, so a panel pinned to 
 lands under the back/home buttons.
 - For a bottom sheet, use `mobile/components/BottomSheet.tsx`. It owns the Modal, the backdrop,
   close-on-tap-outside, and the bottom inset. Don't hand-build `<Modal transparent>` + a
-  `justifyContent: 'flex-end'` backdrop.
+  `justifyContent: 'flex-end'` backdrop. A drag down anywhere on a sheet closes it once its lists
+  are at their top, so a vertical list inside one must be `SheetScrollView`/`SheetFlatList`
+  (`components/SheetScroll.tsx`), or the sheet takes a drag meant to scroll the list back up. Rules
+  in `mobile/lib/sheetDrag.ts` (tests `tests/unit/mobile-sheet-drag.test.js`).
 - The keyboard: a Modal is its own Android window, so React Native's `Keyboard` events never fire
   for an input inside one, and edge-to-edge means it isn't resized either. `BottomSheet` keeps the
   sheet above the keyboard with `components/KeyboardInset.tsx`, which reads the keyboard inset of

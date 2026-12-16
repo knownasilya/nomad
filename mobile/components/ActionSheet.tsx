@@ -1,6 +1,7 @@
 import { Fragment, useMemo, type ReactNode } from 'react'
-import { Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
+import { Platform, Pressable, StyleSheet, Text, View } from 'react-native'
 import BottomSheet from './BottomSheet'
+import { SheetScrollView } from './SheetScroll'
 import Icon, { type IconName } from './Icon'
 import { useTheme, radius, space, touch, type Theme } from '../lib/theme'
 
@@ -67,7 +68,7 @@ export default function ActionSheet ({ visible, onClose, title, subtitle, quick,
           ))}
         </View>
       ) : null}
-      <ScrollView style={s.list} bounces={false}>
+      <SheetScrollView style={s.list} bounces={false}>
         {shownGroups.map((group, gi) => (
           <Fragment key={gi}>
             {gi > 0 || shownQuick.length ? <View style={s.divider} /> : null}
@@ -94,7 +95,7 @@ export default function ActionSheet ({ visible, onClose, title, subtitle, quick,
             ))}
           </Fragment>
         ))}
-      </ScrollView>
+      </SheetScrollView>
     </BottomSheet>
   )
 }

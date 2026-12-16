@@ -11,6 +11,7 @@ import {
   StyleSheet
 } from 'react-native'
 import BottomSheet from './BottomSheet'
+import { SheetScrollView } from './SheetScroll'
 import Icon from './Icon'
 import IconButton from './IconButton'
 import { useTheme, radius, space, touch, type Theme } from '../lib/theme'
@@ -311,7 +312,7 @@ export default function SpaceSwitcher ({ visible, onClose, spaces, activeSpaceId
       {/* Part one: the Space you're in and its places. It scrolls; part two stays in view under it.
           Hidden while a form for a new or joined Space is open. */}
       {browsing && current ? (
-        <ScrollView style={s.scroll} keyboardShouldPersistTaps='handled'>
+        <SheetScrollView style={s.scroll} keyboardShouldPersistTaps='handled'>
           <ThisSpace
             space={current}
             sharedWithPeople={!!current.rootDriveKey && withPeople.has(current.rootDriveKey)}
@@ -322,7 +323,7 @@ export default function SpaceSwitcher ({ visible, onClose, spaces, activeSpaceId
             s={s}
             t={t}
           />
-        </ScrollView>
+        </SheetScrollView>
       ) : null}
 
       {/* Part two: changing Space. A chip per Space (touch and hold one to edit it), and making or

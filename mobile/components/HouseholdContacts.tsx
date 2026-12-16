@@ -7,6 +7,7 @@ import type { Backend } from '../lib/useBackend'
 import { ListSection, ListRow, ListEmpty } from './List'
 import ActionSheet from './ActionSheet'
 import BottomSheet from './BottomSheet'
+import { SheetScrollView } from './SheetScroll'
 import LinkPhone from './LinkPhone'
 import ScreenHeader from './ScreenHeader'
 import { showLabel } from '../lib/tooltip'
@@ -204,7 +205,7 @@ export default function HouseholdContacts ({ visible, onClose, apps, onVaultChan
 
         <BottomSheet visible={!!draft} onClose={() => setDraft(null)} style={s.sheet}>
           <Text style={s.sheetTitle}>{draft?.id ? 'Edit contact' : 'Add a contact'}</Text>
-          <ScrollView style={s.sheetScroll} keyboardShouldPersistTaps='handled' contentContainerStyle={s.form}>
+          <SheetScrollView style={s.sheetScroll} keyboardShouldPersistTaps='handled' contentContainerStyle={s.form}>
             {field('name', 'Name', { autoFocus: !draft?.id })}
             {field('role', 'Who are they? (doctor, school, …)')}
             <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps='handled' contentContainerStyle={s.chips}>
@@ -233,7 +234,7 @@ export default function HouseholdContacts ({ visible, onClose, apps, onVaultChan
                 {saving ? <ActivityIndicator color={t.onAccent} /> : <Text style={s.btnText}>{draft?.id ? 'Save' : 'Add'}</Text>}
               </TouchableOpacity>
             </View>
-          </ScrollView>
+          </SheetScrollView>
         </BottomSheet>
       </SafeAreaView>
       <ToastHost />

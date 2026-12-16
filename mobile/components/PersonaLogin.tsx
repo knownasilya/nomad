@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { View, Text, Pressable, ScrollView, TextInput, Image, StyleSheet, useWindowDimensions } from 'react-native'
+import { View, Text, Pressable, TextInput, Image, StyleSheet, useWindowDimensions } from 'react-native'
 import BottomSheet from './BottomSheet'
+import { SheetScrollView } from './SheetScroll'
 import Icon from './Icon'
 import { useTheme, radius, space, touch, type Theme } from '../lib/theme'
 import type { LoginAnswer, LoginPersona, LoginPrompt } from '../lib/usePersonaLogin'
@@ -298,7 +299,7 @@ export default function PersonaLogin ({ prompt, onAnswer, onOpenPersonas }: Prop
     <BottomSheet visible={!!prompt} onClose={deny} style={s.sheet}>
       {p ? (
         <>
-          <ScrollView style={{ maxHeight: height * 0.62 }} contentContainerStyle={s.body} keyboardShouldPersistTaps='handled'>
+          <SheetScrollView style={{ maxHeight: height * 0.62 }} contentContainerStyle={s.body} keyboardShouldPersistTaps='handled'>
             <View style={s.head}>
               <View style={s.iconWrap}><Icon name='id-badge' size={16} color={t.accent} /></View>
               <Text style={s.title} accessibilityRole='header'>Log in with a Persona</Text>
@@ -326,7 +327,7 @@ export default function PersonaLogin ({ prompt, onAnswer, onOpenPersonas }: Prop
                 ) : null}
               </>
             )}
-          </ScrollView>
+          </SheetScrollView>
           <View style={s.actions}>
             <Pressable style={[s.btn, s.btnGhost]} onPress={deny} android_ripple={{ color: t.ripple }} accessibilityRole='button'>
               <Text style={s.btnGhostText}>Don’t allow</Text>

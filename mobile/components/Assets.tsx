@@ -14,6 +14,7 @@ import * as as from '../lib/assetRules'
 import { assetLink, assetFolderLink, assetTagLink } from '../lib/itemLinks'
 import ActionSheet from './ActionSheet'
 import BottomSheet from './BottomSheet'
+import { SheetScrollView } from './SheetScroll'
 import { ListSection, ListRow } from './List'
 import IconButton from './IconButton'
 import Icon, { type IconName } from './Icon'
@@ -812,7 +813,7 @@ function FolderSheet ({ picker, folders, onClose }: { picker: { title: string; c
   return (
     <BottomSheet visible={!!picker} onClose={onClose} style={s.sheet}>
       <Text style={s.sheetTitle}>{picker?.title}</Text>
-      <ScrollView style={s.folderList}>
+      <SheetScrollView style={s.folderList}>
         {rows.map((f) => (
           <Pressable
             key={f || '/'}
@@ -827,7 +828,7 @@ function FolderSheet ({ picker, folders, onClose }: { picker: { title: string; c
             {f === picker?.current && <Text style={[s.folderNow, f === chosen && s.folderRowTextOn]}>now</Text>}
           </Pressable>
         ))}
-      </ScrollView>
+      </SheetScrollView>
       <View style={s.newFolder}>
         <TextInput
           style={[s.input, s.newFolderInput]}

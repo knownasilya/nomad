@@ -1,7 +1,8 @@
 import { useMemo } from 'react'
-import { View, Text, Pressable, ScrollView, TouchableOpacity, StyleSheet } from 'react-native'
+import { View, Text, Pressable, TouchableOpacity, StyleSheet } from 'react-native'
 import { useTheme, radius, space, touch, type Theme } from '../lib/theme'
 import BottomSheet from './BottomSheet'
+import { SheetScrollView } from './SheetScroll'
 import Icon from './Icon'
 
 interface Props {
@@ -46,9 +47,9 @@ export default function TopicFilterSheet ({ visible, onClose, topics, total, sel
       <Text style={s.title}>Show notes about</Text>
       <View style={s.card}>
         {row('All topics', total, !selected.length, () => onChange([]), true)}
-        <ScrollView style={s.list}>
+        <SheetScrollView style={s.list}>
           {topics.map((x) => row(x.topic, x.count, isOn(x.topic), () => toggle(x.topic)))}
-        </ScrollView>
+        </SheetScrollView>
       </View>
       <View style={s.actions}>
         <TouchableOpacity style={s.btn} onPress={onClose}>

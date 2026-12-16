@@ -9,6 +9,7 @@ import type { AppsResult, AppName, DriveHistory, HistoryRow, FileVersion, Restor
 import ScreenHeader from './ScreenHeader'
 import ActionSheet from './ActionSheet'
 import BottomSheet from './BottomSheet'
+import { SheetScrollView } from './SheetScroll'
 import IconButton from './IconButton'
 import Icon, { type IconName } from './Icon'
 import { ListSection, ListRow } from './List'
@@ -267,13 +268,13 @@ export default function VersionHistory ({ visible, drive, path: startPath, apps,
                     : vw.row.at ? whenOf(vw.row.at, vw.row.approx) : ''}
                 </Text>
               </View>
-              <ScrollView style={s.fileBox} contentContainerStyle={s.fileInner}>
+              <SheetScrollView style={s.fileBox} contentContainerStyle={s.fileInner}>
                 {vw.loading ? <ActivityIndicator color={t.accent} />
                   : vw.error ? <Text style={s.error}>{vw.error}</Text>
                   : !vw.file?.exists ? <Text style={s.muted}>The file didn’t exist at this point.</Text>
                   : vw.file.text == null ? <Text style={s.muted}>{`This version (${formatBytes(vw.file.size)}) can’t be shown here: it isn’t text, or it’s too big. You can still restore it.`}</Text>
                   : <Text style={s.code} selectable>{vw.file.text || ' '}</Text>}
-              </ScrollView>
+              </SheetScrollView>
               <View style={s.sheetActions}>
                 <Pressable style={s.btnGhost} onPress={() => setViewing(null)} accessibilityRole='button'>
                   <Text style={s.btnGhostText}>Close</Text>

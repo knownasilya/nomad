@@ -6,6 +6,7 @@ import { useTheme, radius, type Theme } from '../lib/theme'
 import type { Backend, Feed, FeedPost, ReaderState, SavedArticle, WebFeed } from '../lib/useBackend'
 import ActionSheet from './ActionSheet'
 import BottomSheet from './BottomSheet'
+import { SheetScrollView } from './SheetScroll'
 import IconButton from './IconButton'
 import LinkPhone from './LinkPhone'
 import ScreenHeader from './ScreenHeader'
@@ -578,7 +579,7 @@ export default function Reader ({ visible, onClose, apps, onVaultChange, space, 
           {feedList.length > 0 && (
             <>
               <Text style={s.sheetLabel}>Your feeds</Text>
-              <ScrollView style={s.sheetFeeds} keyboardShouldPersistTaps='handled'>
+              <SheetScrollView style={s.sheetFeeds} keyboardShouldPersistTaps='handled'>
                 {feedList.map((f, i) => (
                   <View key={f.url} style={[s.sheetFeed, i > 0 && s.rowDivider]}>
                     <View style={s.postText}>
@@ -588,7 +589,7 @@ export default function Reader ({ visible, onClose, apps, onVaultChange, space, 
                     <IconButton icon='times' label={`Unsubscribe from ${f.title}`} size={15} color={t.textMuted} onPress={() => unsubscribe(f)} />
                   </View>
                 ))}
-              </ScrollView>
+              </SheetScrollView>
             </>
           )}
         </BottomSheet>
