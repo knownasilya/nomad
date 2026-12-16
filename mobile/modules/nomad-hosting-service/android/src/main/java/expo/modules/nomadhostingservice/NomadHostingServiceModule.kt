@@ -18,25 +18,31 @@ class NomadHostingServiceModule : Module() {
   override fun definition() = ModuleDefinition {
     Name("NomadHostingService")
 
-    // The service stopped itself at the deadline a start gave it.
-    Events("onDeadline")
+    // The service stopped itself at the deadline a start gave it; the notification's Stop hosting
+    // was tapped (the app takes it with takeStopHosting).
+    Events("onDeadline", "onStopHosting")
 
     OnCreate {
       HostingForegroundService.onDeadline = { sendEvent("onDeadline", mapOf<String, Any>()) }
+      HostingForegroundService.onStopHosting = { sendEvent("onStopHosting", mapOf<String, Any>()) }
     }
 
     OnDestroy {
       HostingForegroundService.onDeadline = null
+      HostingForegroundService.onStopHosting = null
     }
 
     // Start the service, or change its notification's text and deadline if it runs (maxMs 0: no
-    // deadline). Returns false when Android refused (an app in the background may not start one,
+    // deadline). `link`: the nomad-widget:// link a tap on it opens. `stopHosting`: offer Stop
+    // hosting. Returns false when Android refused (an app in the background may not start one,
     // past a few seconds after it left the screen); the caller carries on, the app is simply
     // frozen sooner.
-    Function("start") { text: String, maxMs: Double ->
+    Function("start") { text: String, maxMs: Double, link: String, stopHosting: Boolean ->
       val intent = Intent(context, HostingForegroundService::class.java)
         .putExtra(HostingForegroundService.EXTRA_TEXT, text)
         .putExtra(HostingForegroundService.EXTRA_MAX_MS, maxMs.toLong())
+        .putExtra(HostingForegroundService.EXTRA_LINK, link)
+        .putExtra(HostingForegroundService.EXTRA_STOP_HOSTING, stopHosting)
       try {
         context.startForegroundService(intent)
         true
@@ -44,6 +50,13 @@ class NomadHostingServiceModule : Module() {
         Log.w(TAG, "could not start the foreground service", e)
         false
       }
+    }
+
+    // Whether the notification's Stop hosting was tapped since the last call; forgets it.
+    Function("takeStopHosting") {
+      val asked = HostingForegroundService.stopHostingRequested
+      HostingForegroundService.stopHostingRequested = false
+      asked
     }
 
     Function("stop") {

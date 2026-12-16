@@ -1,15 +1,18 @@
-// The home screen search widget's taps (modules/nomad-search-widget). Each opens the app with a
-// nomad-widget:// link, sent only to Nomad's own activity:
+// The home screen search widget's taps (modules/nomad-search-widget), and a tap on the notification
+// that keeps the app running off screen (modules/nomad-hosting-service, lib/hosting.ts). Each opens
+// the app with a nomad-widget:// link, sent only to Nomad's own activity:
 //   nomad-widget://search            a new tab, ready to type, in the active Space
 //   nomad-widget://search?space=<id> the same, in that Space (the tall widget's Space chips)
 //   nomad-widget://spaces            the Space switcher
 //   nomad-widget://ai                the AI panel
+//   nomad-widget://hosting           the drives this phone hosts (the notification, while it hosts)
 // Tests: tests/unit/mobile-widget-links.test.js.
 
 export type WidgetLink =
   | { action: 'search'; space?: string }
   | { action: 'spaces' }
   | { action: 'ai' }
+  | { action: 'hosting' }
 
 const LINK = /^nomad-widget:\/\/([a-z]+)\/?(?:\?(.*))?$/i
 
@@ -34,6 +37,8 @@ export function parseWidgetLink (url: string | null | undefined): WidgetLink | n
       return { action: 'spaces' }
     case 'ai':
       return { action: 'ai' }
+    case 'hosting':
+      return { action: 'hosting' }
     default:
       return null
   }

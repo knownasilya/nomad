@@ -1,5 +1,6 @@
 import { PermissionsAndroid, Platform } from 'react-native'
 import HostingService from '../modules/nomad-hosting-service'
+import { hostingNotification } from './hosting'
 
 // Android foreground service that keeps the app PROCESS alive while the app is backgrounded —
 // Android otherwise freezes or kills it within minutes, which stops seeding and drops an in-flight
@@ -30,8 +31,15 @@ let aiTurns = 0
 let background = 0
 let backgroundMs = 0
 
+// The hosted count the service last heard of.
+export function hostedCount (): number {
+  return hostedDrives
+}
+
 export async function syncHostingService (count: number): Promise<void> {
+  const changed = count !== hostedDrives
   hostedDrives = count
+  if (changed) for (const l of countListeners) { try { l(count) } catch {} }
   return apply()
 }
 
@@ -82,7 +90,9 @@ async function apply (): Promise<void> {
   }
   // Only the grace after leaving the screen holds it: it ends by itself (holdForBackground).
   const maxMs = hostedDrives <= 0 && aiTurns <= 0 ? backgroundMs : 0
-  native.start(label(), maxMs)
+  // Its tap opens the hosted drives (or the AI panel), and it offers Stop hosting while it hosts.
+  const n = hostingNotification({ hostedDrives, aiTurns })
+  native.start(n.text, maxMs, n.link, n.stopHosting)
 }
 
 // The service stopped itself at the grace's end, while the app was off screen. Returns the
@@ -93,9 +103,23 @@ export function onServiceDeadline (listener: () => void): () => void {
   return () => sub.remove()
 }
 
-function label (): string {
-  const hosting = hostedDrives === 1 ? 'hosting 1 drive' : `hosting ${hostedDrives} drives`
-  if (aiTurns > 0) return hostedDrives > 0 ? `Answering with AI · ${hosting}` : 'Answering with AI'
-  if (hostedDrives <= 0) return 'Staying connected for a few minutes'
-  return hostedDrives === 1 ? 'Hosting 1 drive for peers' : `Hosting ${hostedDrives} drives for peers`
+// Stop hosting, from the notification's action (modules/nomad-hosting-service). The service keeps
+// the request until it is taken, so one that came while nothing listened (the JavaScript was
+// reloading) is taken when the app starts: call takeStopHosting() then. Returns the unsubscribe.
+export function onStopHostingRequest (listener: () => void): () => void {
+  if (!native) return () => {}
+  const sub = native.addListener('onStopHosting', () => { if (native.takeStopHosting()) listener() })
+  return () => sub.remove()
+}
+
+export function takeStopHosting (): boolean {
+  return !!native && native.takeStopHosting()
+}
+
+// Called with the hosted count each time it changes, so an open Hosting screen can list the drives
+// again after the notification's Stop hosting. Returns the unsubscribe.
+const countListeners = new Set<(count: number) => void>()
+export function onHostedCount (listener: (count: number) => void): () => void {
+  countListeners.add(listener)
+  return () => { countListeners.delete(listener) }
 }

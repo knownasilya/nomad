@@ -917,6 +917,31 @@ export default class DriveManager {
     return { hosted: true, synced, missing: pass ? pass.missing : 0, cores: cores.length, length, have }
   }
 
+  // What the Hosting screen shows for a hosted drive: its title, whether its mirror is done, and
+  // how many peers it is connected to. Only a drive that is open (every hosted one is, pinned);
+  // never opens one, and gives up on a title that doesn't come quickly.
+  async hostedInfo (driveType, keyHex) {
+    const entry = this.drives.get(this.cacheKey(driveType, keyHex))
+    if (!entry) return { title: null, synced: false, peers: null }
+    const title = entry.reader ? await withTimeout(readDriveTitle(entry.reader).catch(() => null), 1500) : null
+    let peers = null
+    try {
+      if (driveType === DRIVE_AUTOBASE) {
+        // The bootstrap core (the creating writer's log), as autobaseStatus counts them.
+        const core = this.store.get({ key: entry.drive.key })
+        try {
+          await core.ready()
+          peers = core.peers.length
+        } finally {
+          await core.close().catch(() => {})
+        }
+      } else if (entry.drive.core) {
+        peers = entry.drive.core.peers.length
+      }
+    } catch {}
+    return { title: typeof title === 'string' && title ? title : null, synced: this.hostingState(driveType, keyHex).synced, peers }
+  }
+
   release (driveType, keyHex) {
     const ck = this.cacheKey(driveType, keyHex)
     const entry = this.drives.get(ck)

@@ -530,7 +530,8 @@ export default function Browser () {
     setOpenedInvite(url)
     setSpacesOpen(true)
   }, [])
-  // A tap on the home screen search widget (lib/widgetLinks.ts), run once the Spaces are loaded.
+  // A tap on the home screen search widget or the hosting notification (lib/widgetLinks.ts), run
+  // once the Spaces are loaded.
   const [widgetLink, setWidgetLink] = useState<{ link: WidgetLink } | null>(null)
   // Pages other apps hand Nomad (a link, with Nomad as the default browser; text shared to it or
   // selected in another app), in order. They open once the tabs from last time are back.
@@ -1645,7 +1646,8 @@ export default function Browser () {
 
   // The home screen search widget (modules/nomad-search-widget). Its search bar opens a new tab
   // ready to type in, in the Space whose chip was tapped (the active one otherwise); its Space chip
-  // opens the Space switcher; its robot, the AI. Whatever was open over the browser closes first.
+  // opens the Space switcher; its robot, the AI. The hosting notification's tap opens the Hosting
+  // screen the same way. Whatever was open over the browser closes first.
   const [widgetTyping, setWidgetTyping] = useState(0)
   useEffect(() => {
     // After the tabs from last time are back, so the new tab below isn't replaced by them.
@@ -1670,10 +1672,16 @@ export default function Browser () {
       return
     }
     setAiOpen(false)
+    // A tap on the notification while this phone hosts drives: which ones, and a way to stop each.
+    if (link.action === 'hosting') {
+      leaveAddress()
+      openScreen({ name: 'hosting' })
+      return
+    }
     if (link.space && spacesApi.spaces.some((sp) => sp.id === link.space)) switchSpace(link.space)
     // After the switch renders, so the tab check below sees that Space's tabs.
     setWidgetTyping((n) => n + 1)
-  }, [widgetLink, spacesApi, switchSpace, leaveAddress, tabsRestored])
+  }, [widgetLink, spacesApi, switchSpace, leaveAddress, tabsRestored, openScreen])
   useEffect(() => {
     if (!widgetTyping) return
     // A new tab nobody has used yet is reused, so each tap on the widget doesn't add another.
@@ -2269,6 +2277,7 @@ export default function Browser () {
         onClose={() => closeScreenNamed('hosting')}
         hosting={backend.hosting}
         onStatus={syncFromHosting}
+        onOpenDrive={openFromLibrary}
       />
 
       <DevTools

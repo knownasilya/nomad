@@ -6,7 +6,7 @@ import RPC from 'bare-rpc'
 import b4a from 'b4a'
 
 import bundle from '../app/app.bundle.mjs'
-import { holdForAiTurn, holdForBackground, onServiceDeadline } from './hostingService'
+import { holdForAiTurn, holdForBackground, hostedCount, onServiceDeadline, onStopHostingRequest, syncHostingService, takeStopHosting } from './hostingService'
 import { currentVersion } from './updater'
 import {
   RPC_OPEN,
@@ -67,7 +67,9 @@ import type { LogEntry } from './log'
 export interface Bookmark { href: string; title: string; createdAt?: string; folder?: string }
 // `pins`: the space's pinned-shortcut hrefs (/nomad/pins.json), sent with every bookmarks reply.
 export interface BookmarksMsg { reqId?: string; ok: boolean; bookmarks: Bookmark[]; pins?: string[]; message?: string }
-export interface HostingMsg { reqId?: string; ok: boolean; hosted?: boolean; count?: number; paused?: boolean; usageBytes?: number; dailyLimitMB?: number; message?: string }
+// `drives` answers 'list' (lib/hosting.ts hostedDrives reads it).
+export interface HostingMsg { reqId?: string; ok: boolean; hosted?: boolean; count?: number; paused?: boolean; usageBytes?: number; dailyLimitMB?: number; drives?: unknown[]; message?: string }
+export type HostingAction = 'get' | 'set' | 'count' | 'settings' | 'list' | 'stopAll'
 import type { DriveType } from './hyperUrl'
 import type { StatusMsg, ContentMsg, ErrorMsg, CreatedMsg, DirEntry } from './types'
 
@@ -171,7 +173,7 @@ export interface Backend {
   // addBookmark: also write a bookmark for it — desktop only shows a pin that has one.
   bookmarkPin: (rootDriveKey: string, ns: string | undefined, href: string, title: string, addBookmark: boolean) => Promise<BookmarksMsg>
   bookmarkUnpin: (rootDriveKey: string, ns: string | undefined, href: string) => Promise<BookmarksMsg>
-  hosting: (action: 'get' | 'set' | 'count' | 'settings', opts?: { driveType?: DriveType; key?: string; on?: boolean; dailyLimitMB?: number }) => Promise<HostingMsg>
+  hosting: (action: HostingAction, opts?: { driveType?: DriveType; key?: string; on?: boolean; dailyLimitMB?: number }) => Promise<HostingMsg>
   // The backend's log lines with id > since (and the previous session's, with `previous`).
   logs: (since?: number, previous?: boolean) => Promise<LogsMsg>
   fsList: (driveType: DriveType, key: string, ns: string, path: string) => Promise<FsResult>
@@ -565,10 +567,15 @@ export function useBackend (handlers: BackendHandlers): Backend {
       }
     })
     rpcRef.current = rpc
+    // The hosting notification's Stop hosting (lib/hostingService.ts): now, or one tapped while
+    // this wasn't listening.
+    const stopHostingSub = onStopHostingRequest(stopHostingFromNotification)
+    if (takeStopHosting()) stopHostingFromNotification()
 
     return () => {
       appStateSub.remove()
       deadlineSub()
+      stopHostingSub()
       if (typeof worklet.terminate === 'function') worklet.terminate()
     }
   }, [])
@@ -656,6 +663,21 @@ export function useBackend (handlers: BackendHandlers): Backend {
     grace.current = null
     clearTimeout(g.timer)
     g.release()
+  }
+
+  // Stop hosting every drive, from the notification while the app is likely off screen: the
+  // backend may be suspended there (hosting alone holds no keep-awake), so wake it for the call and
+  // let it sleep again after. The notification then shows what is left, or goes.
+  async function stopHostingFromNotification (): Promise<void> {
+    const release = acquireAwake(() => () => {})
+    const worklet = workletRef.current as any
+    try { if (worklet?.suspended) worklet.resume() } catch {}
+    try {
+      const r = await callHosting('stopAll')
+      await syncHostingService(r.ok ? (r.paused ? 0 : (r.count ?? 0)) : hostedCount())
+    } finally {
+      release()
+    }
   }
 
   function acquireAwake (holdService: () => () => void = holdForAiTurn): () => void {
@@ -953,19 +975,21 @@ export function useBackend (handlers: BackendHandlers): Backend {
     bookmarkUnpin: (rootDriveKey, ns, href) => bmCall({ action: 'unpin', rootDriveKey, ns, href }),
     // Query/toggle hosting (seeding) a drive — desktop's "Host This Hyperdrive" — and
     // read/write the daily hosting budget ('settings' with dailyLimitMB, 0 = unlimited).
-    hosting (action, opts = {}) {
-      return new Promise<HostingMsg>((resolve) => {
-        const rpc = rpcRef.current
-        if (!rpc) return resolve({ ok: false, message: 'backend not ready' })
-        const reqId = `h_${Date.now()}_${Math.floor(Math.random() * 1e6)}`
-        const timer = setTimeout(() => {
-          if (pending.current[reqId]) { delete pending.current[reqId]; resolve({ ok: false, message: 'backend did not respond' }) }
-        }, 12000)
-        pending.current[reqId] = (msg: any) => { clearTimeout(timer); resolve(msg) }
-        const req = rpc.request(RPC_HOSTING)
-        req.send(b4a.from(JSON.stringify({ reqId, action, ...opts })))
-      })
-    }
+    hosting: callHosting
+  }
+
+  function callHosting (action: HostingAction, opts: { driveType?: DriveType; key?: string; on?: boolean; dailyLimitMB?: number } = {}): Promise<HostingMsg> {
+    return new Promise<HostingMsg>((resolve) => {
+      const rpc = rpcRef.current
+      if (!rpc) return resolve({ ok: false, message: 'backend not ready' })
+      const reqId = `h_${Date.now()}_${Math.floor(Math.random() * 1e6)}`
+      const timer = setTimeout(() => {
+        if (pending.current[reqId]) { delete pending.current[reqId]; resolve({ ok: false, message: 'backend did not respond' }) }
+      }, 12000)
+      pending.current[reqId] = (msg: any) => { clearTimeout(timer); resolve(msg) }
+      const req = rpc.request(RPC_HOSTING)
+      req.send(b4a.from(JSON.stringify({ reqId, action, ...opts })))
+    })
   }
 
   function bmCall (payload: { action: string; rootDriveKey: string; ns?: string; href?: string; title?: string; addBookmark?: boolean }) {
