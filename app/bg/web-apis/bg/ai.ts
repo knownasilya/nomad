@@ -44,6 +44,7 @@ import {
 import { genuiPrompt } from '../../../lib/genui/library.mjs';
 import { askOncePerTurn, jobPermitFor } from '../../ai/vault-tools.mjs';
 import { autoModeFor, autoPermit, cleanDoing, whileDoing, withDoing, type Activity } from '../../ai/auto-mode';
+import { skippedJobCard } from '../../ai/job-card-skip';
 import { toolSummary } from '../../ai/tool-summary.mjs';
 import { readOnlyLine } from '../../../lib/command-prefix';
 import { readOffset, partText } from '../../ai/text-part.mjs';
@@ -893,6 +894,9 @@ async function runJobModule(code, { jobId, jobTitle = '', params, space, notify,
       packages,
       signal: runSignal,
       invoke: async (call) => {
+        // A job.js that draws the Job's card after the user took it off goes on (job-card-skip.ts).
+        const skip = skippedJobCard(call.target, catalog, opts.job);
+        if (skip) return skip;
         let value;
         try {
           // A refused call counts too: code that loops on one never stops by itself.
@@ -1690,6 +1694,9 @@ async function executeToolInner(name, args, sender, opts: any = {}) {
           invoke: async (call) => {
             const toolName = call.target === 'page' ? 'page_' + call.name : call.target;
             const innerId = newToolCallId();
+            // A Job's run that draws its card after the user took it off goes on (job-card-skip.ts).
+            const skip = skippedJobCard(call.target, catalog, job);
+            if (skip) return skip;
             let inner;
             try {
               // A refused call counts too: code that loops on one never stops by itself.

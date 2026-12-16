@@ -566,7 +566,8 @@ extension (\`hyper://<key>/digest.js\` + \`digest.md\`).
 - \`job.md\` is the prompt, a complete instruction. Its first \`# heading\` names the Job.
 - \`job.js\` is a module in execute's format, run first with the Job's capabilities (reads,
   \`nomad.notify\`, and the writes the Job was given, like \`nomad.writeDriveFile\` for a granted drive, or
-  \`nomad.setJobCard({ openui })\` to draw the Job's card on the home page with the \`home\` grant). \`main\` gets \`{ job: { id, title, trigger }, prompt, lastRun }\`, where \`prompt\` is the
+  \`nomad.setJobCard({ openui })\` to draw the Job's card on the home page with the \`home\` grant; once the
+  user takes the card off, the grant goes and the call answers \`{ skipped: true, reason }\` without drawing). \`main\` gets \`{ job: { id, title, trigger }, prompt, lastRun }\`, where \`prompt\` is the
   Job's own extra instructions and \`lastRun\` is \`{ finishedAt, status, output }\` or null. With a \`job.md\`, the AI
   gets what \`main\` returns along with the prompt; without one, that is the run's answer and no AI runs.
 
