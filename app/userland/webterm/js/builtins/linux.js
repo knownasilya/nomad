@@ -1,10 +1,14 @@
 // `linux {command}`: runs the line in the experimental Linux machine (bg/machines, ADR-0050), with
 // the terminal's drive mounted as its folder. The output is drawn as it arrives. Off until the user
 // turns it on in Settings → Experimental.
+//
+// With several machines (amendment 7): `linux @build make` runs one line on the machine build, and
+// `linux @build` alone makes build this terminal's machine. Without either, the default machine.
 
 import { html } from 'nomad://app-stdlib/vendor/lit-element/lit-element.js';
 
-import { endLine } from '../lib/linux-run.js';
+import { endLine, findMachine, machinesLine } from '../lib/linux-run.js';
+import { linuxMachineArg } from '../lib/ai-run.js';
 
 const icon = (name) => html`<span class="fas fa-fw fa-${name}"></span>`;
 
@@ -33,16 +37,57 @@ export async function linux(opts = {}, command = '') {
       html`Turn it on in ${settingsLink()}`,
     );
   }
-  const line = String(command || '').trim();
+  const list = status.machines || [];
+  const picked = linuxMachineArg(command);
+  const line = picked.shell;
+  // The machine: the one the line names, else the terminal's, else the default.
+  let machine = null;
+  if (picked.machine != null) {
+    machine = findMachine(list, picked.machine);
+    if (!machine) {
+      throw tipError(
+        picked.machine
+          ? `There is no Linux machine called ${picked.machine}`
+          : 'Name a machine after @, such as linux @main',
+        html`${machinesLine(list)} Make another in ${settingsLink()}.`,
+      );
+    }
+  } else {
+    machine =
+      findMachine(list, this.term.linuxMachine ? this.term.linuxMachine() : null) ||
+      list.find((m) => m.isDefault) ||
+      list[0];
+  }
+  if (!machine) throw new Error('The Linux machine is off');
+  if (picked.machine != null && !line) {
+    // `linux @build`: this terminal's lines run there from now on.
+    if (this.term.setLinuxMachine) this.term.setLinuxMachine(machine.isDefault ? null : machine.name);
+    return html`<div class="notice">
+      <span class="icon">${icon('terminal')}</span
+      ><span
+        ><code>linux</code> lines in this terminal now run on
+        <strong>${machine.name}</strong>.
+        ${machine.net
+          ? 'It can use the internet.'
+          : 'It has no internet (change that in Settings).'}</span
+      >
+    </div>`;
+  }
   if (!line) {
-    const net = status.net
+    const net = machine.net
       ? 'It can use the internet.'
       : 'It has no internet (change that in Settings).';
     return html`<div class="notice">
       <span class="icon">${icon('terminal')}</span
       ><span
         >Type a command after <code>linux</code>, such as
-        <a class="link" data-fill="linux ls -la">linux ls -la</a>. ${net}</span
+        <a class="link" data-fill="linux ls -la">linux ls -la</a>.
+        ${list.length > 1
+          ? html`It runs on <strong>${machine.name}</strong>. ${net}
+              ${machinesLine(list)} <code>linux @name</code> switches this
+              terminal to another, and <code>linux @name ls</code> runs one
+              line there.`
+          : net}</span
       >
     </div>`;
   }
@@ -56,20 +101,22 @@ export async function linux(opts = {}, command = '') {
   pre.className = 'linux-out';
   let shown = false;
   let waiting = null;
-  if (status.state !== 'running') {
+  if (machine.state !== 'running') {
     waiting = document.createElement('div');
     waiting.className = 'faint';
     waiting.textContent =
-      status.state === 'missing' || status.state === 'downloading'
+      machine.state === 'missing' || machine.state === 'downloading'
         ? 'Downloading the Linux machine…'
-        : 'Starting the Linux machine…';
+        : list.length > 1
+          ? `Starting the Linux machine ${machine.name}…`
+          : 'Starting the Linux machine…';
     this.out(waiting);
   }
   const collected = [];
   const signal = this.term.signal;
 
   const result = await new Promise((resolve, reject) => {
-    const run = api.run(line, { cwd });
+    const run = api.run(line, { cwd, machine: machine.id });
     const stop = () => {
       try {
         run.close();

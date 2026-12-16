@@ -304,7 +304,8 @@ export const CAPABILITIES = [
       '`write: true`. When your writes to that drive stage in its Draft, so do the command\'s, any kind of file ' +
       '(pictures, models, archives): copy what it makes into the drive and it waits in the Draft with your other ' +
       'changes. The user approves each command, so do the work in one line or a script. What you install ' +
-      'stays until the user resets the machine. With internet (the user\'s setting) `sudo apk add <package>` ' +
+      'stays until the user resets the machine. The user may have several machines, each with its own disk, size ' +
+      'and internet switch: `machine` picks one by name. With internet (the user\'s setting) `sudo apk add <package>` ' +
       'installs programs. `docker` and `docker compose` work with no Docker installed (linux/arm64 images, pulled ' +
       'while the internet is on; no `docker build`): run them in the folder with the compose file and use `-d`; ' +
       'the folder is copied for each command, so a bind mount sees files as of the last docker command. A published ' +
@@ -315,6 +316,10 @@ export const CAPABILITIES = [
       type: 'object',
       properties: {
         command: { type: 'string', description: 'The shell line, e.g. "python3 report.py > out.csv && wc -l out.csv"' },
+        machine: {
+          type: 'string',
+          description: "Optional. Which of the user's Linux machines to run on, by name, when they have more than one (default: their default machine)",
+        },
         drive: {
           type: 'string',
           description: "Optional. A drive to work in: one of the user's names or a hyper:// URL (currentTab gives the tab's)",
@@ -346,6 +351,7 @@ export const CAPABILITIES = [
     inputSchema: {
       type: 'object',
       properties: {
+        machine: { type: 'string', description: 'Optional. Which machine, by name, when the user has more than one (default: their default machine)' },
         memoryGB: { type: 'number', description: 'Optional. The memory it should have, in GB, e.g. 2' },
         cpus: { type: 'number', description: 'Optional. The processors it should have, e.g. 4' },
         diskGB: { type: 'number', description: 'Optional. The disk it should have, in GB, e.g. 16' },

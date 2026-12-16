@@ -18,6 +18,7 @@ const JSON_ENCODED_SETTINGS = [
   'ai_sidebar_prefs',
   'url_routing_rules',
   'search_sources',
+  'linux_machines',
 ];
 
 // Settings that are always global (never per-space)
@@ -59,6 +60,8 @@ const GLOBAL_SETTINGS = new Set([
   'linux_machine_memory',
   'linux_machine_cpus',
   'linux_machine_disk',
+  'linux_machines',
+  'linux_machine_default',
   'url_routing_rules',
   'sync_open_tabs',
   'inbox_notify',
@@ -180,6 +183,14 @@ export const setup = async function (opts: { userDataPath: string; homePath?: st
     linux_machine_memory: 1024,
     linux_machine_cpus: 1,
     linux_machine_disk: 4,
+    // More Linux machines (bg/machines/machine-list.ts, ADR-0050 amendment 7): the first, `main`, is
+    // the settings above; the others are records here. And the one the terminal and the AI use when
+    // they name none.
+    linux_machines: [],
+    linux_machine_default: 'main',
+    // Per Space (not in GLOBAL_SETTINGS): the machine its terminal and AI use when they name none
+    // (My Library → Space). '' is the computer's default.
+    linux_machine_space: '',
     // Run the discovery crawler that nomad://search queries (bg/hyper/crawler-host.js). Synced to
     // the user's other Devices through the Vault (bg/hyper/synced-settings.js).
     crawler_enabled: 1,

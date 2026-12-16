@@ -400,6 +400,8 @@ export interface AiPromptRequest {
   write?: boolean
   net?: boolean
   privateData?: boolean
+  // kinds 'linux' and 'linuxGrow': the machine's name, when the computer has more than one.
+  machine?: string
   url: string
   urlLength?: number
   // A request one of the user's packages made: its name.

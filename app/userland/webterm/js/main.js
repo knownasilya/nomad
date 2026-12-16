@@ -709,6 +709,12 @@ class WebTerm extends LitElement {
         },
         ai: this.ai,
         cwd: () => this.cwd.toString(),
+        // The Linux machine `linux` lines run on in this terminal (`linux @name` switches it);
+        // null is the default one (ADR-0050 amendment 7).
+        linuxMachine: () => this.linuxMachine || null,
+        setLinuxMachine: (name) => {
+          this.linuxMachine = name || null;
+        },
         lastRun: () => this.lastRun,
         commands: () => this.commands,
         madeDirs: this.madeDirs,

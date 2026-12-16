@@ -148,14 +148,28 @@ function describeTab(pane, drive) {
 async function linuxFor(drive) {
   if (!drive || !drive.url || !drive.url.startsWith('hyper://')) return null;
   const st = await machines.status().catch(() => null);
-  return st && st.enabled ? { on: true, net: !!st.net, size: sizeText(st.resources) } : null;
+  if (!st || !st.enabled || !st.machines?.length) return null;
+  const dflt = st.machines.find((m) => m.isDefault) || st.machines[0];
+  return {
+    on: true,
+    net: !!dflt.net,
+    size: sizeText(dflt.resources),
+    // Every machine, when there are several (ADR-0050 amendment 7): `linux @name …` picks one.
+    others:
+      st.machines.length > 1
+        ? st.machines.map(
+            (m) =>
+              `${m.name}${m.isDefault ? ' (the default)' : ''}: ${sizeText(m.resources)}, ${m.net ? 'with internet' : 'no internet'}`
+          )
+        : [],
+  };
 }
 
 function describeTerminal(
   pane,
   drive,
   cwd,
-  linux: { on: boolean; net: boolean; size?: string } | null = null
+  linux: { on: boolean; net: boolean; size?: string; others?: string[] } | null = null
 ) {
   const title = pane.title ? ` ("${pane.title}")` : '';
   const page =
@@ -177,10 +191,16 @@ function describeTerminal(
         '(a small Alpine Linux, busybox tools; this drive is its working folder and the only thing it sees), ' +
         'and the whole line goes to its shell, so pipes, && and > work there. Every `linux` line waits for ' +
         'their yes, so put the work in one line. It is slow at heavy computing. ' +
-        (linux.net
-          ? 'It can reach the internet (`linux sudo apk add python3` installs a program).'
-          : 'It has no internet, so it can’t install programs; the user can allow that in Settings → Experimental.') +
-        (linux.size ? ` It has ${linux.size}.` : '') +
+        (linux.others && linux.others.length
+          ? `The user has ${linux.others.length} machines, each with its own disk and programs: ` +
+            `${linux.others.join('; ')}. \`linux <line>\` runs on the terminal's machine (the default until the ` +
+            'user switches it with `linux @name`), and `linux @name <line>` runs one line on another. On a machine ' +
+            'with internet, `linux sudo apk add python3` installs a program. Pass `machine` to growLinuxMachine for ' +
+            'one that isn\'t the default.'
+          : (linux.net
+              ? 'It can reach the internet (`linux sudo apk add python3` installs a program).'
+              : 'It has no internet, so it can’t install programs; the user can allow that in Settings → Experimental.') +
+            (linux.size ? ` It has ${linux.size}.` : '')) +
         ' When a line runs out of memory or disk, or needs more processors, growLinuxMachine asks the user to ' +
         'make it bigger; then run the line again.'
       : '')

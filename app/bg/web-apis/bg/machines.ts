@@ -1,13 +1,33 @@
 //
-// Internal web API: nomad.machines, the experimental Linux machine (bg/machines, ADR-0050).
-// nomad:// pages only. Settings turns it on and manages its files; only the drive terminal runs
-// commands, in the drive it is in, with that page's own access to the drive.
+// Internal web API: nomad.machines, the experimental Linux machines (bg/machines, ADR-0050).
+// nomad:// pages only. Settings turns them on, makes, names and sizes them and manages their files;
+// only the drive terminal runs commands, in the drive it is in, with that page's own access to the
+// drive. Calls that act on one machine take its id (amendment 7); none is the first, `main`.
 
 import { EventEmitter } from 'events';
 import emitStream from 'emit-stream';
 import * as machines from '../../machines';
 import { driveMount, plainText } from '../../machines/rules';
 import fsAPI from './fs';
+import * as tabManager from '../../ui/tabs/manager';
+import { findWebContentsParentWindow } from '../../lib/electron';
+
+/**
+ * The Space a page is in (its tab's, or the shell window's active one), whose pick of Linux machine
+ * applies when a run names none (ADR-0050 amendment 7). Undefined when it isn't known.
+ */
+export function senderSpaceId(sender: any): number | undefined {
+  try {
+    if (!sender || sender.isDestroyed?.()) return undefined;
+    const tab = tabManager.findTab(sender);
+    if (tab) return tab.spaceId;
+    const win = findWebContentsParentWindow(sender);
+    if (!win || win.webContents.getURL() !== 'nomad://shell-window/') return undefined;
+    return tabManager.getWindowActiveSpaceId(win);
+  } catch {
+    return undefined;
+  }
+}
 import { createChatStream } from './ai';
 
 function from(ctx: any, re: RegExp, what: string) {
@@ -18,16 +38,52 @@ function from(ctx: any, re: RegExp, what: string) {
 const SETTINGS = /^nomad:\/\/settings(\/|$)/;
 const TERMINAL = /^nomad:\/\/webterm(\/|$)/;
 
+const idOf = (id: unknown) => (typeof id === 'string' && id ? id.slice(0, 32) : machines.MAIN_ID);
+
 export default {
+  // With the asking page's Space's pick of machine (spaceDefaultId).
   async status() {
-    return machines.status();
+    const sender = (this as any)?.sender;
+    return machines.status({ spaceId: sender ? senderSpaceId(sender) : null });
   },
 
   // What the running machine uses: processors, memory and disk over the last 3 minutes
   // (bg/machines/usage.ts). Settings only.
-  async usage() {
+  async usage(id?: string) {
     from(this, SETTINGS, 'Only Settings can see what the Linux machine uses');
-    return machines.usage();
+    return machines.usage(idOf(id));
+  },
+
+  // A new machine: { name, memoryMiB?, cpus?, diskGiB?, net? } (bg/machines/machine-list.ts).
+  async create(args: any) {
+    from(this, SETTINGS, 'Only Settings can make a Linux machine');
+    const a = args && typeof args === 'object' ? args : {};
+    const rec = await machines.create({
+      name: a.name,
+      net: a.net === true,
+      memoryMiB: a.memoryMiB,
+      cpus: a.cpus,
+      diskGiB: a.diskGiB,
+    });
+    return rec.id;
+  },
+
+  // Rename a machine, switch its internet, or make it the default: { name?, net?, makeDefault? }.
+  async update(id: string, change: any) {
+    from(this, SETTINGS, 'Only Settings can change a Linux machine');
+    const c = change && typeof change === 'object' ? change : {};
+    await machines.update(idOf(id), {
+      name: typeof c.name === 'string' ? c.name : undefined,
+      net: typeof c.net === 'boolean' ? c.net : undefined,
+      makeDefault: c.makeDefault === true,
+    });
+    return machines.status();
+  },
+
+  // Delete a machine and its disk (not the first one, which is only reset).
+  async remove(id: string) {
+    from(this, SETTINGS, 'Only Settings can delete a Linux machine');
+    await machines.remove(idOf(id));
   },
 
   async setup() {
@@ -35,28 +91,28 @@ export default {
     await machines.setup();
   },
 
-  async stop() {
+  async stop(id?: string) {
     from(this, SETTINGS, 'Only Settings can stop the Linux machine');
-    await machines.stop();
+    await machines.stop(idOf(id));
   },
 
   // The containers `docker` started in the machine (ADR-0050 amendment 6) run beside it, in
   // processes of their own: this stops them all.
-  async stopContainers() {
+  async stopContainers(id?: string) {
     from(this, SETTINGS, 'Only Settings can stop the Linux machine’s containers');
-    return machines.stopContainers();
+    return machines.stopContainers(idOf(id));
   },
 
-  async reset() {
+  async reset(id?: string) {
     from(this, SETTINGS, 'Only Settings can reset the Linux machine');
-    await machines.reset();
+    await machines.reset(idOf(id));
   },
 
   // The machine's size (bg/machines/resources.ts): { memoryMiB?, cpus?, diskGiB? }. The disk only grows.
-  async resize(next: any) {
+  async resize(id: string, next: any) {
     from(this, SETTINGS, 'Only Settings can change the Linux machine’s size');
     const n = next && typeof next === 'object' ? next : {};
-    await machines.resize({ memoryMiB: n.memoryMiB, cpus: n.cpus, diskGiB: n.diskGiB });
+    await machines.resize(idOf(id), { memoryMiB: n.memoryMiB, cpus: n.cpus, diskGiB: n.diskGiB });
     return machines.status();
   },
 
@@ -70,6 +126,8 @@ export default {
     return createChatStream(async (emitter: EventEmitter, signal: AbortSignal) => {
       from(ctx, TERMINAL, 'Only the drive terminal can run Linux commands');
       const cwd = typeof opts?.cwd === 'string' ? opts.cwd.slice(0, 4000) : '';
+      // The machine the line named (`linux @build …`), or the default one.
+      const machine = typeof opts?.machine === 'string' && opts.machine ? opts.machine.slice(0, 64) : null;
       const place = driveMount(cwd);
       if ('error' in place) throw new Error(place.error);
       const info = await fsAPI.getInfo.call(ctx, `hyper://${place.key}/`).catch(() => null);
@@ -91,6 +149,8 @@ export default {
       };
       const result = await machines.run({
         command,
+        machine,
+        spaceId: ctx.sender ? senderSpaceId(ctx.sender) : null,
         cwd,
         api,
         writable: !!(info && info.writable),
@@ -108,8 +168,8 @@ export default {
   watch() {
     const emitter = new EventEmitter();
     const changed = () => emitter.emit('changed', {});
-    // A new read of what it uses, for Settings (usage()).
-    const usage = () => emitter.emit('usage', {});
+    // A new read of what a machine uses, for Settings (usage(id)).
+    const usage = (id: string) => emitter.emit('usage', { id });
     machines.events.on('changed', changed);
     machines.events.on('usage', usage);
     const sender = this?.sender;

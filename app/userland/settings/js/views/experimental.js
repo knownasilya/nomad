@@ -4,7 +4,9 @@ import * as toast from '../../../app-stdlib/js/com/toast.js';
 
 // Settings → Experimental: features that are off until the user turns them on: the drive editor as
 // VS Code's workbench (`editor_vscode`, app/userland/editor/vscode-src/), and the Linux machine
-// (ADR-0050): a small Linux that runs inside Nomad, for the drive terminal's `linux` command.
+// (ADR-0050): a small Linux that runs inside Nomad, for the drive terminal's `linux` command. There
+// can be several (amendment 7): each is a card, one open at a time, with its own size, internet,
+// graphs and buttons; New machine makes another.
 
 const STATE_TEXT = {
   off: 'Off',
@@ -54,6 +56,9 @@ class ExperimentalSettingsView extends LitElement {
       vscodeEditor: { type: Boolean },
       busy: { type: String },
       usage: { type: Object },
+      openId: { type: String },
+      creating: { type: Object },
+      renaming: { type: String },
     };
   }
 
@@ -322,6 +327,94 @@ class ExperimentalSettingsView extends LitElement {
           height: 100%;
           background: var(--linux-cpu);
         }
+        .machines-head {
+          display: flex;
+          align-items: center;
+          justify-content: space-between;
+          gap: 8px;
+          margin: 16px 0 8px;
+        }
+        .machines-head h3 {
+          margin: 0;
+          font-size: 13px;
+          font-weight: 600;
+        }
+        .machines-head h3 small {
+          font-weight: normal;
+          color: var(--text-color--light);
+          margin-left: 6px;
+        }
+        .machine {
+          border: 1px solid var(--border-color--light);
+          border-radius: 4px;
+          margin: 0 0 8px;
+          background: var(--bg-color--default);
+        }
+        .machine > .status {
+          margin: 0;
+          border: 0;
+          cursor: pointer;
+        }
+        .machine.open > .status {
+          border-bottom: 1px solid var(--border-color--light);
+          border-radius: 4px 4px 0 0;
+        }
+        .machine .status .name {
+          font-weight: 600;
+        }
+        .machine .status .tag,
+        .new-machine .tag {
+          font-size: 11px;
+          font-weight: 500;
+          padding: 1px 6px;
+          margin-left: 6px;
+          border-radius: 4px;
+          color: var(--text-color--light);
+          border: 1px solid var(--border-color--default);
+        }
+        .machine .body {
+          padding: 2px 12px 10px;
+        }
+        .icon-btn {
+          flex: none;
+          border: 0;
+          background: transparent;
+          color: var(--text-color--light);
+          border-radius: 4px;
+          width: 26px;
+          height: 26px;
+          cursor: pointer;
+        }
+        .icon-btn:hover {
+          background: var(--bg-color--light, rgba(0, 0, 0, 0.06));
+          color: var(--text-color--default);
+        }
+        .new-machine {
+          border: 1px solid var(--border-color--light);
+          border-radius: 4px;
+          padding: 10px 12px;
+          margin: 0 0 8px;
+          background: var(--bg-color--secondary);
+        }
+        .new-machine h3 {
+          margin: 0 0 4px;
+          font-size: 13px;
+          font-weight: 600;
+        }
+        .name-field {
+          display: flex;
+          gap: 8px;
+          align-items: center;
+          flex-wrap: wrap;
+          margin: 10px 0 4px;
+        }
+        .name-field input[type='text'] {
+          min-width: 180px;
+        }
+        .name-field small {
+          flex-basis: 100%;
+          color: var(--text-color--light);
+        }
         code {
           font-family: var(--code-font, monospace);
           background: var(--bg-color--secondary);
@@ -340,28 +433,43 @@ class ExperimentalSettingsView extends LitElement {
     this.usage = null;
     this.watching = null;
     this.loadingUsage = false;
+    // The machine whose card is open (one at a time), the new machine form, the one being renamed.
+    this.openId = null;
+    this.creating = null;
+    this.renaming = '';
   }
 
   async load() {
     this.vscodeEditor = Number(await nomad.browser.getSetting('editor_vscode')) === 1;
-    this.machine = await nomad.machines.status();
+    await this.loadStatus();
     if (!this.watching) {
       this.watching = nomad.machines.watch();
       this.watching.addEventListener('changed', async () => {
-        this.machine = await nomad.machines.status();
+        await this.loadStatus();
         this.loadUsage();
       });
-      this.watching.addEventListener('usage', () => this.loadUsage());
+      this.watching.addEventListener('usage', (e) => {
+        if (!e || !e.id || e.id === this.openId) this.loadUsage();
+      });
     }
     this.loadUsage();
   }
 
-  // What the running machine uses (a new read every 2 seconds while it runs).
+  async loadStatus() {
+    this.machine = await nomad.machines.status();
+    const list = (this.machine && this.machine.machines) || [];
+    if (!list.some((m) => m.id === this.openId)) {
+      const first = list.find((m) => m.isDefault) || list[0];
+      this.openId = first ? first.id : null;
+    }
+  }
+
+  // What the open machine uses (a new read every 2 seconds while it runs).
   async loadUsage() {
-    if (this.loadingUsage) return;
+    if (this.loadingUsage || !this.openId) return;
     this.loadingUsage = true;
     try {
-      this.usage = await nomad.machines.usage();
+      this.usage = await nomad.machines.usage(this.openId);
     } catch {
       this.usage = null;
     }
@@ -441,11 +549,188 @@ class ExperimentalSettingsView extends LitElement {
     `;
   }
 
+  // The runtime the machines share (downloaded once), then each machine's card.
   renderOn(m) {
+    const list = m.machines || [];
     const pct =
       m.progress && m.progress.total
         ? ` ${Math.round((m.progress.loaded / m.progress.total) * 100)}%`
         : '';
+    const shared =
+      m.state === 'missing' || m.state === 'downloading' || m.state === 'error'
+        ? html`<div class="status ${m.state}" role="status">
+            <span class="dot"></span>
+            <span class="what"
+              >${STATE_TEXT[m.state]}${m.state === 'downloading' ? pct : ''}
+              <small
+                >${m.state === 'error'
+                  ? m.error
+                  : m.state === 'downloading'
+                    ? 'From the npm registry and GitHub, checked before it runs'
+                    : 'Every machine runs on it'}</small
+              ></span
+            >
+            ${m.state !== 'downloading'
+              ? html`<button
+                  class="btn primary"
+                  ?disabled=${!!this.busy}
+                  @click=${this.onSetup}
+                >
+                  <span class="fas fa-download"></span> Download
+                </button>`
+              : ''}
+          </div>`
+        : '';
+    const full = list.length >= (m.maxMachines || 8);
+    return html`
+      ${shared}
+      <div class="machines-head">
+        <h3>
+          Machines
+          <small
+            >${list.length === 1
+              ? 'Make more to keep programs apart, each with its own disk, size and internet'
+              : `${list.length} of ${m.maxMachines}. Each has its own disk, size and internet.`}</small
+          >
+        </h3>
+        <button
+          class="btn"
+          ?disabled=${!!this.busy || full || !!this.creating}
+          title=${full
+            ? `This computer keeps at most ${m.maxMachines} machines`
+            : 'Make another Linux machine'}
+          @click=${this.onNew}
+        >
+          <span class="fas fa-plus"></span> New machine
+        </button>
+      </div>
+      ${this.creating ? this.renderNew(m) : ''}
+      ${list.map((x) => this.renderMachine(m, x, list.length))}
+      <p class="how">
+        To use it, open a drive you can edit, press <code>~</code> (or Ctrl+\`)
+        for the terminal, and type <code>linux</code> before a command:
+        <code>linux ls -la</code>, <code>linux wc -l *.md</code>.
+        ${list.length > 1
+          ? html`Lines run on the default machine;
+              <code>linux @name ls</code> runs one on another, and
+              <code>linux @name</code> switches the terminal to it.`
+          : ''}
+        Your AI can
+        run commands in it too: from the terminal with <code>?</code>, the AI
+        sidebar, the @Assistant in a chat, your phone’s AI panel, and other
+        programs on this computer that use Nomad’s AI tools. It asks before
+        each command, and a drive it works in is read-only unless you let it
+        change files there. When a command needs more memory, processors or
+        disk, it can ask you to make the machine bigger. Heavy number work is much slower than on the
+        computer itself.
+      </p>
+      <p class="how">
+        <code>docker</code> and <code>docker compose</code> work in it, with no
+        Docker installed: each container runs as its own small machine beside
+        this one (<a href="https://github.com/taeold/unoci">unoci</a>), from
+        linux/arm64 images it downloads while the internet is on. Run them in
+        the folder with your <code>compose.yaml</code>; the folder is copied
+        for each command, so a bind mount sees your files as of the last
+        docker command. A published port never takes one of this computer’s
+        own ports: <code>8080:80</code> is
+        <code>host.docker.internal:8080</code> inside the machine, and a free
+        port on this computer, listed with the machine and in <code>docker ps</code>.
+        Containers keep running until
+        <code>docker compose down</code>, Stop, or you quit Nomad.
+      </p>
+    `;
+  }
+
+  // The new machine form: a name, its size and its internet switch.
+  renderNew(m) {
+    const c = this.creating;
+    const main = (m.machines || [])[0];
+    const lim = (main && main.limits) || { maxMemoryMiB: 1024, maxCpus: 1, maxDiskGiB: 4 };
+    const option = (v, current, text) =>
+      html`<option value=${v} ?selected=${v === current}>${text}</option>`;
+    return html`<form class="new-machine" @submit=${this.onCreate}>
+      <h3>New machine</h3>
+      <div class="name-field">
+        <label for="new-machine-name">Name</label>
+        <input
+          id="new-machine-name"
+          type="text"
+          maxlength="24"
+          placeholder="build"
+          .value=${c.name}
+          @input=${(e) => (this.creating = { ...c, name: e.target.value })}
+          autofocus
+        />
+        <small
+          >One word: letters, digits, <code>-</code> and <code>_</code>. You
+          and your AI pick it by this name: <code>linux @${c.name || 'build'} make</code>.</small
+        >
+      </div>
+      <div class="size">
+        <label for="new-machine-memory">Memory</label>
+        <span class="field">
+          <select
+            id="new-machine-memory"
+            @change=${(e) => (this.creating = { ...c, memoryMiB: +e.target.value })}
+          >
+            ${MEMORY_CHOICES_MIB.filter((v) => v <= lim.maxMemoryMiB).map((v) =>
+              option(v, c.memoryMiB, memoryText(v)),
+            )}
+          </select>
+        </span>
+        <label for="new-machine-cpus">Processors</label>
+        <span class="field">
+          <select
+            id="new-machine-cpus"
+            @change=${(e) => (this.creating = { ...c, cpus: +e.target.value })}
+          >
+            ${CPU_CHOICES.filter((v) => v <= lim.maxCpus).map((v) =>
+              option(v, c.cpus, cpuText(v)),
+            )}
+          </select>
+        </span>
+        <label for="new-machine-disk">Disk</label>
+        <span class="field">
+          <select
+            id="new-machine-disk"
+            @change=${(e) => (this.creating = { ...c, diskGiB: +e.target.value })}
+          >
+            ${DISK_CHOICES_GIB.filter((v) => v <= Math.max(4, lim.maxDiskGiB)).map((v) =>
+              option(v, c.diskGiB, `${v} GB`),
+            )}
+          </select>
+          <small>It takes only what it holds, and can grow later.</small>
+        </span>
+      </div>
+      <label>
+        <input
+          type="checkbox"
+          .checked=${c.net}
+          @change=${(e) => (this.creating = { ...c, net: e.target.checked })}
+        />
+        Let it use the internet
+        <span class="hint"
+          >Public sites only, never this computer or your home network.</span
+        >
+      </label>
+      <div class="actions">
+        <button
+          type="submit"
+          class="btn primary"
+          ?disabled=${!!this.busy || !String(c.name || '').trim()}
+        >
+          <span class="fas fa-plus"></span> Make it
+        </button>
+        <button type="button" class="btn" @click=${() => (this.creating = null)}>
+          Cancel
+        </button>
+      </div>
+    </form>`;
+  }
+
+  // One machine: a row with its state (click to open), and when open its settings, graphs and buttons.
+  renderMachine(all, m, count) {
+    const open = this.openId === m.id;
     const detail =
       m.state === 'error'
         ? m.error
@@ -454,17 +739,78 @@ class ExperimentalSettingsView extends LitElement {
             ? `${m.running} command${m.running === 1 ? '' : 's'} running`
             : 'It stops by itself after 10 minutes without a command'
           : m.state === 'stopped'
-            ? 'It starts with your first command'
-            : m.state === 'downloading'
-              ? 'From the npm registry and GitHub, checked before it runs'
+            ? 'It starts with its first command'
+            : m.state === 'missing' || m.state === 'downloading'
+              ? 'It starts once Linux is downloaded'
               : '';
-    return html`
+    const r = m.current || m.resources;
+    return html`<section class="machine ${open ? 'open' : ''}" aria-label="Linux machine ${m.name}">
+      <div
+        class="status ${m.state}"
+        role="status"
+        @click=${(e) => {
+          if (e.target.closest('button')) return;
+          this.onOpen(m.id);
+        }}
+      >
+        <span class="dot"></span>
+        <span class="what"
+          ><span class="name">${m.name}</span>${m.isDefault && count > 1
+            ? html`<span class="tag">Default</span>`
+            : ''}
+          · ${STATE_TEXT[m.state] || m.state}
+          ${detail ? html`<small>${detail}</small>` : ''}
+          <small
+            >${memoryText(r.memoryMiB)} memory, ${cpuText(r.cpus)},
+            ${r.diskGiB} GB disk · ${m.net ? 'internet on' : 'no internet'}${m.containers
+              ? ` · ${m.containers === 1 ? '1 container' : `${m.containers} containers`}`
+              : ''}</small
+          ></span
+        >
+        <span class="hint">Using ${sizeText(m.diskBytes)}</span>
+        <button
+          class="icon-btn"
+          title=${open ? `Close ${m.name}` : `Open ${m.name}`}
+          aria-label=${open ? `Close ${m.name}` : `Open ${m.name}`}
+          aria-expanded=${open ? 'true' : 'false'}
+          @click=${() => this.onOpen(m.id)}
+        >
+          <span class="fas fa-chevron-${open ? 'up' : 'down'}"></span>
+        </button>
+      </div>
+      ${open ? this.renderMachineBody(all, m, count) : ''}
+    </section>`;
+  }
+
+  renderMachineBody(all, m, count) {
+    return html`<div class="body">
+      ${this.renaming === m.id
+        ? html`<form
+            class="name-field"
+            @submit=${(e) => this.onRename(e, m)}
+          >
+            <label for="rename-${m.id}">Name</label>
+            <input
+              id="rename-${m.id}"
+              type="text"
+              maxlength="24"
+              .value=${m.name}
+              autofocus
+            />
+            <button type="submit" class="btn primary" ?disabled=${!!this.busy}>
+              Save
+            </button>
+            <button type="button" class="btn" @click=${() => (this.renaming = '')}>
+              Cancel
+            </button>
+          </form>`
+        : ''}
       <label>
         <input
           type="checkbox"
           ?checked=${m.net}
           ?disabled=${!!this.busy}
-          @click=${this.onToggleNet}
+          @click=${(e) => this.onToggleNet(e, m)}
         />
         Let it use the internet
         <span class="hint"
@@ -475,77 +821,8 @@ class ExperimentalSettingsView extends LitElement {
           private.</span
         >
       </label>
-      ${this.renderSize(m)}
-      <div class="status ${m.state}" role="status">
-        <span class="dot"></span>
-        <span class="what"
-          >${STATE_TEXT[m.state] || m.state}${m.state === 'downloading'
-            ? pct
-            : ''}
-          ${detail ? html`<small>${detail}</small>` : ''}
-          ${m.current
-            ? html`<small
-                >${memoryText(m.current.memoryMiB)} memory,
-                ${cpuText(m.current.cpus)}, ${m.current.diskGiB} GB disk</small
-              >`
-            : ''}</span
-        >
-        <span class="hint">Using ${sizeText(m.diskBytes)}</span>
-      </div>
-      ${this.renderUsage(m)}
-      <div class="actions">
-        ${m.state === 'missing' || m.state === 'error'
-          ? html`<button
-              class="btn primary"
-              ?disabled=${!!this.busy}
-              @click=${this.onSetup}
-            >
-              <span class="fas fa-download"></span> Download
-            </button>`
-          : ''}
-        ${m.state === 'running'
-          ? html`<button
-              class="btn"
-              ?disabled=${!!this.busy}
-              @click=${this.onStop}
-            >
-              <span class="fas fa-stop"></span> Stop
-            </button>`
-          : ''}
-        ${m.containers
-          ? html`<button
-              class="btn"
-              ?disabled=${!!this.busy}
-              @click=${this.onStopContainers}
-              title="Stops the containers docker started. Their images and named volumes stay."
-            >
-              <span class="fas fa-cubes"></span> Stop
-              ${m.containers === 1 ? '1 container' : `${m.containers} containers`}
-            </button>`
-          : ''}
-        <button
-          class="btn"
-          ?disabled=${!!this.busy ||
-          m.state === 'downloading' ||
-          m.state === 'missing'}
-          @click=${this.onReset}
-          title="Removes the programs and files you added inside the machine. Your drives are not touched."
-        >
-          <span class="fas fa-undo"></span> Reset
-        </button>
-      </div>
-      <p class="how">
-        To use it, open a drive you can edit, press <code>~</code> (or Ctrl+\`)
-        for the terminal, and type <code>linux</code> before a command:
-        <code>linux ls -la</code>, <code>linux wc -l *.md</code>. Your AI can
-        run commands in it too: from the terminal with <code>?</code>, the AI
-        sidebar, the @Assistant in a chat, your phone’s AI panel, and other
-        programs on this computer that use Nomad’s AI tools. It asks before
-        each command, and a drive it works in is read-only unless you let it
-        change files there. When a command needs more memory, processors or
-        disk, it can ask you to make the machine bigger. Heavy number work is much slower than on the
-        computer itself.
-      </p>
+      ${this.renderSize(all, m)}
+      ${this.renderUsage(all, m)}
       ${m.ports && m.ports.length
         ? html`<ul class="ports">
             ${m.ports.map(
@@ -563,30 +840,76 @@ class ExperimentalSettingsView extends LitElement {
             )}
           </ul>`
         : ''}
-      <p class="how">
-        <code>docker</code> and <code>docker compose</code> work in it, with no
-        Docker installed: each container runs as its own small machine beside
-        this one (<a href="https://github.com/taeold/unoci">unoci</a>), from
-        linux/arm64 images it downloads while the internet is on. Run them in
-        the folder with your <code>compose.yaml</code>; the folder is copied
-        for each command, so a bind mount sees your files as of the last
-        docker command. A published port never takes one of this computer’s
-        own ports: <code>8080:80</code> is
-        <code>host.docker.internal:8080</code> inside the machine, and a free
-        port on this computer, listed above and in <code>docker ps</code>.
-        Containers keep running until
-        <code>docker compose down</code>, Stop, or you quit Nomad.
-      </p>
-    `;
+      <div class="actions">
+        ${m.state === 'running'
+          ? html`<button
+              class="btn"
+              ?disabled=${!!this.busy}
+              @click=${() => this.onStop(m)}
+            >
+              <span class="fas fa-stop"></span> Stop
+            </button>`
+          : ''}
+        ${m.containers
+          ? html`<button
+              class="btn"
+              ?disabled=${!!this.busy}
+              @click=${() => this.onStopContainers(m)}
+              title="Stops the containers docker started. Their images and named volumes stay."
+            >
+              <span class="fas fa-cubes"></span> Stop
+              ${m.containers === 1 ? '1 container' : `${m.containers} containers`}
+            </button>`
+          : ''}
+        <button
+          class="btn"
+          ?disabled=${!!this.busy}
+          @click=${() => (this.renaming = m.id)}
+        >
+          <span class="fas fa-pen"></span> Rename
+        </button>
+        ${count > 1 && !m.isDefault
+          ? html`<button
+              class="btn"
+              ?disabled=${!!this.busy}
+              @click=${() => this.onMakeDefault(m)}
+              title="The terminal and your AI use the default machine unless they name another"
+            >
+              <span class="fas fa-star"></span> Make default
+            </button>`
+          : ''}
+        <button
+          class="btn"
+          ?disabled=${!!this.busy ||
+          m.state === 'downloading' ||
+          m.state === 'missing'}
+          @click=${() => this.onReset(m)}
+          title="Removes the programs and files you added inside the machine. Your drives are not touched."
+        >
+          <span class="fas fa-undo"></span> Reset
+        </button>
+        ${m.id !== 'main'
+          ? html`<button
+              class="btn"
+              ?disabled=${!!this.busy}
+              @click=${() => this.onDelete(m)}
+              title="Deletes this machine, its disk and its containers"
+            >
+              <span class="fas fa-trash"></span> Delete
+            </button>`
+          : ''}
+      </div>
+    </div>`;
   }
 
   // Memory, processors and disk (ADR-0050 amendment 4). Memory and processors up to what this
   // computer can give; the disk only grows.
-  renderSize(m) {
+  renderSize(all, m) {
     const r = m.resources;
     const lim = m.limits;
     if (!r || !lim) return '';
     const off = !!this.busy || m.state === 'downloading';
+    const id = (what) => `linux-${what}-${m.id}`;
     const memory = MEMORY_CHOICES_MIB.filter(
       (v) => v <= lim.maxMemoryMiB || v === r.memoryMiB,
     );
@@ -600,26 +923,28 @@ class ExperimentalSettingsView extends LitElement {
     return html`
       <div class="size">
         <h3>Size</h3>
-        <label for="linux-memory">Memory</label>
+        <label for=${id('memory')}>Memory</label>
         <span class="field">
           <select
-            id="linux-memory"
+            id=${id('memory')}
             ?disabled=${off}
-            @change=${(e) => this.onResize({ memoryMiB: +e.target.value })}
+            @change=${(e) => this.onResize(m, { memoryMiB: +e.target.value })}
           >
             ${memory.map((v) => option(v, r.memoryMiB, memoryText(v)))}
           </select>
           <small
             >Up to ${memoryText(lim.maxMemoryMiB)}, half of this computer’s
-            memory. Builds, compilers and big data need more.</small
+            memory${(all.machines || []).length > 1
+              ? ', for all the machines running at once: an idle one stops to make room'
+              : ''}. Builds, compilers and big data need more.</small
           >
         </span>
-        <label for="linux-cpus">Processors</label>
+        <label for=${id('cpus')}>Processors</label>
         <span class="field">
           <select
-            id="linux-cpus"
+            id=${id('cpus')}
             ?disabled=${off}
-            @change=${(e) => this.onResize({ cpus: +e.target.value })}
+            @change=${(e) => this.onResize(m, { cpus: +e.target.value })}
           >
             ${cpus.map((v) => option(v, r.cpus, cpuText(v)))}
           </select>
@@ -629,12 +954,12 @@ class ExperimentalSettingsView extends LitElement {
             own.</small
           >
         </span>
-        <label for="linux-disk">Disk</label>
+        <label for=${id('disk')}>Disk</label>
         <span class="field">
           <select
-            id="linux-disk"
+            id=${id('disk')}
             ?disabled=${off}
-            @change=${(e) => this.onResize({ diskGiB: +e.target.value })}
+            @change=${(e) => this.onResize(m, { diskGiB: +e.target.value })}
           >
             ${disk.map((v) => option(v, r.diskGiB, `${v} GB`))}
           </select>
@@ -657,9 +982,9 @@ class ExperimentalSettingsView extends LitElement {
   }
 
   // Graphs of what it uses: processors and memory over the last 3 minutes, and the disk now.
-  renderUsage(m) {
+  renderUsage(all, m) {
     if (m.state === 'missing' || m.state === 'downloading') return '';
-    const u = this.usage;
+    const u = this.usage && this.usage.id === m.id ? this.usage : null;
     const points = (u && u.running && u.history) || [];
     const minutes = Math.round(((u && u.historyMs) || 180000) / 60000);
     if (m.state !== 'running' || !points.length) {
@@ -794,8 +1119,69 @@ class ExperimentalSettingsView extends LitElement {
     </svg>`;
   }
 
-  onResize(change) {
-    this.act('resize', () => nomad.machines.resize(change));
+  onResize(m, change) {
+    this.act('resize', () => nomad.machines.resize(m.id, change));
+  }
+
+  onOpen(id) {
+    if (this.openId === id) return;
+    this.openId = id;
+    this.renaming = '';
+    this.usage = null;
+    this.loadUsage();
+  }
+
+  onNew() {
+    this.creating = { name: '', memoryMiB: 1024, cpus: 1, diskGiB: 4, net: false };
+  }
+
+  onCreate(e) {
+    e.preventDefault();
+    const c = this.creating;
+    if (!c) return;
+    this.act('create', async () => {
+      const id = await nomad.machines.create({
+        name: String(c.name || '').trim(),
+        memoryMiB: c.memoryMiB,
+        cpus: c.cpus,
+        diskGiB: c.diskGiB,
+        net: !!c.net,
+      });
+      this.creating = null;
+      this.openId = id;
+      this.usage = null;
+    }, `Made the Linux machine ${String(c.name || '').trim()}`);
+  }
+
+  onRename(e, m) {
+    e.preventDefault();
+    const name = String(e.currentTarget.querySelector('input').value || '').trim();
+    if (!name || name === m.name) {
+      this.renaming = '';
+      return;
+    }
+    this.act('rename', async () => {
+      await nomad.machines.update(m.id, { name });
+      this.renaming = '';
+    }, `Renamed it ${name}`);
+  }
+
+  onMakeDefault(m) {
+    this.act(
+      'default',
+      () => nomad.machines.update(m.id, { makeDefault: true }),
+      `${m.name} is the default machine`,
+    );
+  }
+
+  onDelete(m) {
+    if (
+      !confirm(
+        `Delete the Linux machine ${m.name}? Its disk, the programs and files in it, and its containers are deleted. Your drives are not touched.`,
+      )
+    )
+      return;
+    this.act('delete', () => nomad.machines.remove(m.id), `Deleted ${m.name}`);
   }
 
   async act(name, fn, done) {
@@ -808,14 +1194,14 @@ class ExperimentalSettingsView extends LitElement {
       toast.create(err.message || String(err), 'error');
     }
     this.busy = '';
-    this.machine = await nomad.machines.status();
+    await this.loadStatus();
   }
 
   onToggle(e) {
     const on = e.currentTarget.checked;
     this.act('toggle', async () => {
       await nomad.browser.setSetting('linux_machine', on ? 1 : 0);
-      this.machine = await nomad.machines.status();
+      await this.loadStatus();
       if (on) await nomad.machines.setup();
     });
   }
@@ -831,40 +1217,38 @@ class ExperimentalSettingsView extends LitElement {
     }
   }
 
-  onToggleNet(e) {
+  onToggleNet(e, m) {
     const on = e.currentTarget.checked;
-    this.act('net', () =>
-      nomad.browser.setSetting('linux_machine_net', on ? 1 : 0),
-    );
+    this.act('net', () => nomad.machines.update(m.id, { net: on }));
   }
 
   onSetup() {
     this.act('setup', () => nomad.machines.setup());
   }
 
-  onStop() {
-    this.act('stop', () => nomad.machines.stop(), 'The Linux machine stopped');
+  onStop(m) {
+    this.act('stop', () => nomad.machines.stop(m.id), `${m.name} stopped`);
   }
 
-  onStopContainers() {
+  onStopContainers(m) {
     this.act(
       'containers',
-      () => nomad.machines.stopContainers(),
+      () => nomad.machines.stopContainers(m.id),
       'The containers stopped',
     );
   }
 
-  onReset() {
+  onReset(m) {
     if (
       !confirm(
-        'Reset the Linux machine? The programs and files you added inside it are removed. Your drives are not touched.',
+        `Reset the Linux machine ${m.name}? The programs and files you added inside it are removed. Your drives are not touched.`,
       )
     )
       return;
     this.act(
       'reset',
-      () => nomad.machines.reset(),
-      'The Linux machine was reset',
+      () => nomad.machines.reset(m.id),
+      `${m.name} was reset`,
     );
   }
 
