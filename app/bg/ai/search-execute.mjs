@@ -1575,7 +1575,8 @@ export function dashboardGuide() {
       'with "draw the card with setJobCard": each run then calls `setJobCard({ openui })` with the whole card. A job.js ' +
       'can call `nomad.setJobCard(...)` itself. The card shows in the Job\'s Space, with the Job\'s name, when it last ' +
       'ran and a Run now button under it; in a shared Space, everyone in it sees it. Removing the card on the page, deleting the Job or taking the grant away takes ' +
-      'it off. getDashboard marks such a card with `job`; change what it shows by changing the Job, since its next run ' +
+      'it off, and the grant with it: the Job\'s later runs still go on, and their setJobCard answers `{ skipped: true }` ' +
+      'and draws nothing. getDashboard marks such a card with `job`; change what it shows by changing the Job, since its next run ' +
       'replaces anything pinDashboardCard writes there. A Job card can hold a Query too, for what changes between runs.',
     '### A drive\'s widget',
     'A drive can offer widgets for the home page in its index.json (a small page of its own, shown in a frame), and ' +

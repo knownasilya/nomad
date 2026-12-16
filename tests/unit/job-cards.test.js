@@ -10,6 +10,7 @@ import { handleMcpHttp, openTurn, closeTurn, TURN_HEADER } from '../../app/bg/ai
 import { jobPermitFor } from '../../app/bg/ai/vault-tools.mjs'
 import { toolSummary } from '../../app/bg/ai/tool-summary.mjs'
 import { programError } from '../../app/bg/ai/genui-page.js'
+import { skippedJobCard, JOB_CARD_SKIPPED } from '../../app/bg/ai/job-card-skip'
 
 const JOB = { id: 'job-mwc1abc-x1y2z3', title: 'Morning briefing' }
 const CARD = 'root = Stack([CardHeader("Morning briefing", "Tuesday", "sun"), TextContent("Rain after 3pm.")])'
@@ -87,6 +88,35 @@ describe('setJobCard: who gets it', () => {
     expect(g).toContain('home: true')
     const saveJob = CAPABILITIES.find((c) => c.name === 'saveJob')
     expect(saveJob.inputSchema.properties.writes.properties.home).toEqual({ type: 'boolean' })
+  })
+})
+
+describe('setJobCard after the card was taken off', () => {
+  // Taking the card off the page takes the grant away, but the Job's prompt or job.js still draws it.
+  const job = (extra) => buildCatalog({ personal: true, remote: true, job: { extra } })
+
+  it('is skipped for a Job without the grant, so its run goes on', () => {
+    const catalog = job([])
+    expect(() => assertCallAllowed('setJobCard', 'setJobCard', catalog)).toThrow(/not available/)
+    expect(skippedJobCard('setJobCard', catalog, JOB)).toBe(JOB_CARD_SKIPPED)
+    expect(JOB_CARD_SKIPPED.skipped).toBe(true)
+    expect(JOB_CARD_SKIPPED.reason).toMatch(/My Library → Jobs/)
+  })
+
+  it('runs as before for a Job with the grant', () => {
+    expect(skippedJobCard('setJobCard', job(['setJobCard']), JOB)).toBe(null)
+  })
+
+  it('is still refused outside a Job, and leaves every other call alone', () => {
+    for (const o of [{ personal: true, tab: true }, { personal: true }]) {
+      expect(skippedJobCard('setJobCard', buildCatalog(o), null)).toBe(null)
+    }
+    expect(skippedJobCard('pinDashboardCard', job([]), JOB)).toBe(null)
+    expect(skippedJobCard('setJobCard', job([]), {})).toBe(null)
+  })
+
+  it('is in the dashboard guide', () => {
+    expect(dashboardGuide().markdown).toMatch(/skipped: true/)
   })
 })
 
