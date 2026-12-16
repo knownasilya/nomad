@@ -2,6 +2,20 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+## [1.77.0](https://github.com/knownasilya/nomad/compare/v1.76.0...v1.77.0) (2026-12-16)
+
+
+### Features
+
+* **linux:** several named Linux machines, and a Space picks its own ([4f72f38](https://github.com/knownasilya/nomad/commit/4f72f3817a24b6787e96400e3cfbf8d0de8d4f4d))
+* **mobile:** drag a sheet down from anywhere to close it ([ee1ad22](https://github.com/knownasilya/nomad/commit/ee1ad22ce3f178742374c4b6eef3e2439ec61816))
+* **mobile:** the hosting notification opens the hosted drives, and stops hosting ([dbf3b93](https://github.com/knownasilya/nomad/commit/dbf3b9305f38a1280424bc2af270dd6bb8d241ab))
+
+
+### Bug Fixes
+
+* **jobs:** a Job whose home card was taken off no longer fails each run ([a47a62e](https://github.com/knownasilya/nomad/commit/a47a62e5a0aa5f184063a0065c455f2244e61e53))
+
 ## [1.76.0](https://github.com/knownasilya/nomad/compare/v1.75.0...v1.76.0) (2026-12-15)
 
 
