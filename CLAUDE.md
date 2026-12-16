@@ -478,6 +478,15 @@ containers, stop on quit/off) `docker.ts`. A published port never takes the comp
 edits unoci to listen on a free loopback port and record the one asked for, and the guest reaches it as
 `host.docker.internal:<asked>` (`publishedPorts`).
 
+There can be several machines (ADR-0050 amendment 7): `main` keeps the old `linux_machine_*`
+settings and `<machines>/data.img`; others are records in `linux_machines` with files under
+`<machines>/m/<id>/` (rules `app/bg/machines/machine-list.ts`, tests `tests/unit/machine-list.test.js`),
+each its own utility process (`Machine` in `index.ts`), disk, size, internet switch and unoci folder.
+A run uses the machine it names (`linux @name …`, runLinux/growLinuxMachine `machine`), else its
+Space's (per-Space setting `linux_machine_space`, My Library → Space), else `linux_machine_default`.
+Running machines share half the computer's memory (`makeRoom` stops idle ones). Only Settings makes,
+renames or deletes a machine; never give the AI or a page a way to.
+
 ### Links to the user's things in AI answers
 
 When the user's AI makes or changes something, it links it in its answer (`Links:` in

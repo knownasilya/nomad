@@ -10,7 +10,41 @@
 // says why.
 
 import { commandPrefixes, prefixesAllowed, prefixList } from '../../lib/command-prefix';
-import { cpuText, diskText, memoryText, resourcesText, type GrowRequest, type Resources } from '../machines/resources';
+import {
+  cpuText,
+  diskText,
+  memoryText,
+  resourcesText,
+  type GrowRequest,
+  type Limits,
+  type Resources,
+} from '../machines/resources';
+import { findMachine, namesText } from '../machines/machine-list';
+
+/** A Linux machine as a turn sees it (bg/machines status): several since ADR-0050 amendment 7. */
+export interface LinuxMachineInfo {
+  id: string;
+  name: string;
+  isDefault: boolean;
+  net: boolean;
+  resources: Resources;
+  limits: Limits;
+}
+
+/**
+ * The machine a call names (`machine`, by name), or the default one. Throws, naming the machines
+ * there are, for a name that isn't one.
+ */
+export function pickLinuxMachine(list: LinuxMachineInfo[], name?: unknown): LinuxMachineInfo {
+  if (!list.length) throw new Error('The Linux machine is off. The user turns it on in Settings → Experimental.');
+  if (name == null || String(name).trim() === '') return list.find((m) => m.isDefault) || list[0];
+  const found = findMachine(list, name);
+  if (found) return found;
+  throw new Error(
+    `There is no Linux machine called ${String(name).trim()}. The user's machines are ${namesText(list)}; ` +
+      'leave out `machine` for the default one. Only the user makes new machines, in Settings → Experimental.'
+  );
+}
 
 export const LINUX_RUN_PERM = 'aiLinuxRun';
 // The AI asking to make the machine bigger (growLinuxMachine, ADR-0050 amendment 4). Asked each time.
@@ -25,25 +59,30 @@ export const PROMPT_COMMAND_MAX = 2_000;
 export const CHAT_GRANT_LABEL = 'Allow all Linux commands for the rest of this chat';
 
 /** "Allow commands that start with `git status` (in Drive) for the rest of this chat". */
-export function similarCommandsLabel(prefixes: string[], drive = ''): string {
-  return `Allow commands that start with ${prefixList(prefixes)}${drive ? ` in ${drive}` : ''} for the rest of this chat`;
+export function similarCommandsLabel(prefixes: string[], drive = '', machine = ''): string {
+  const where = [machine ? ` on ${machine}` : '', drive ? ` in ${drive}` : ''].join('');
+  return `Allow commands that start with ${prefixList(prefixes)}${where} for the rest of this chat`;
 }
 
 /**
- * What a yes for commands like this one is kept under: the drive, whether it could write there, and
- * whether those writes stage in its Draft (a yes for Draft writes isn't one for live writes).
+ * What a yes for commands like this one is kept under: the machine (a yes on one isn't one on
+ * another, which may reach the internet), the drive, whether it could write there, and whether those
+ * writes stage in its Draft (a yes for Draft writes isn't one for live writes).
  */
 export function linuxGrantScope({
+  machine = '',
   drive = '',
   write = false,
   draft = false,
 }: {
+  machine?: string | null;
   drive?: string | null;
   write?: boolean;
   draft?: boolean;
 }): string {
-  if (!drive) return 'none';
-  return `${write ? (draft ? 'draft' : 'write') : 'read'}:${drive}`;
+  const on = machine ? `${machine}|` : '';
+  if (!drive) return `${on}none`;
+  return `${on}${write ? (draft ? 'draft' : 'write') : 'read'}:${drive}`;
 }
 
 /** The prefixes a command is matched on (app/lib/command-prefix.ts); null: it always asks. */
@@ -93,6 +132,8 @@ export function linuxGrowTurn({
 
 export interface LinuxRunArgs {
   command: string;
+  // The machine's name; null is the default one.
+  machine: string | null;
   drive: string | null;
   folder: string;
   write: boolean;
@@ -109,6 +150,7 @@ export function linuxRunArgs(args: any): LinuxRunArgs {
   if (command.length > 20_000) throw new Error('That command is too long');
   if (command.includes('\0')) throw new Error('That command has a character a shell can’t take');
   const drive = typeof a.drive === 'string' && a.drive.trim() ? a.drive.trim() : null;
+  const machine = typeof a.machine === 'string' && a.machine.trim() ? a.machine.trim().slice(0, 64) : null;
   const folder = cleanFolder(a.folder);
   if (folder && !drive) throw new Error('`folder` is a folder in `drive`: pass `drive` too');
   const write = a.write === true;
@@ -118,7 +160,7 @@ export function linuxRunArgs(args: any): LinuxRunArgs {
   let secs = Number(a.timeoutSeconds);
   if (!Number.isFinite(secs) || secs <= 0) secs = DEFAULT_TIMEOUT_S;
   secs = Math.min(MAX_TIMEOUT_S, Math.max(1, Math.round(secs)));
-  return { command, drive, folder, write, timeoutMs: secs * 1000 };
+  return { command, machine, drive, folder, write, timeoutMs: secs * 1000 };
 }
 
 /** A folder inside a drive, as `a/b` with no leading or trailing slash. Refuses `..`. */
@@ -163,6 +205,7 @@ export function offersChatGrant({ chat, net, holdsPrivate }: { chat?: string | n
 /** What the `aiLinuxRun` prompt shows: plain strings and booleans only. */
 export function linuxPromptOpts({
   command,
+  machine = '',
   drive = '',
   write = false,
   net = false,
@@ -171,6 +214,8 @@ export function linuxPromptOpts({
   prefixes = commandPrefixes(command),
 }: {
   command: string;
+  // The machine's name, when the user has more than one (else '').
+  machine?: string;
   drive?: string;
   write?: boolean;
   net?: boolean;
@@ -183,6 +228,7 @@ export function linuxPromptOpts({
   const shown = {
     command: text.slice(0, PROMPT_COMMAND_MAX),
     commandLength: text.length,
+    machine: String(machine || ''),
     drive: String(drive || ''),
     write: !!drive && !!write,
     net: !!net,
@@ -193,17 +239,32 @@ export function linuxPromptOpts({
     // The phone's prompt gets the same over the AI Bridge, as the PROMPT frame's `request`
     // (mobile/lib/aiPrompts.ts).
     request: { kind: 'linux', ...shown },
-    ...grantChoices({ offered: offersChatGrant({ chat, net, holdsPrivate }), prefixes, drive: shown.drive }),
+    ...grantChoices({
+      offered: offersChatGrant({ chat, net, holdsPrivate }),
+      prefixes,
+      drive: shown.drive,
+      machine: shown.machine,
+    }),
   };
 }
 
 // The prompt's longer yeses. `similar` is the first (a box, or the middle of three choices), and
 // `wider` the second: a Client that knows only `similar` (an older phone) offers just that one.
 // Commands like this one come first, as the narrower; a line with no prefixes offers only all.
-function grantChoices({ offered, prefixes, drive }: { offered: boolean; prefixes: string[] | null; drive: string }) {
+function grantChoices({
+  offered,
+  prefixes,
+  drive,
+  machine,
+}: {
+  offered: boolean;
+  prefixes: string[] | null;
+  drive: string;
+  machine: string;
+}) {
   if (!offered) return {};
   if (!prefixes?.length) return { similar: CHAT_GRANT_LABEL };
-  return { similar: similarCommandsLabel(prefixes, drive), wider: CHAT_GRANT_LABEL };
+  return { similar: similarCommandsLabel(prefixes, drive, machine), wider: CHAT_GRANT_LABEL };
 }
 
 /**
@@ -308,8 +369,10 @@ function mountedText(m: { where: string; writable: boolean; url: string; draft?:
 }
 
 /** What the `aiLinuxGrow` prompt shows: plain strings only. The phone gets it as `request`. */
-export function growPromptOpts(req: GrowRequest) {
+export function growPromptOpts(req: GrowRequest, machine = '') {
   const shown = {
+    // The machine's name, when the user has more than one (else '').
+    machine: String(machine || ''),
     changes: req.changes.map((c) => ({ what: GROW_WHAT[c.what], from: c.from, to: c.to })),
     reason: req.reason,
     disk: req.changes.some((c) => c.what === 'disk'),
@@ -320,10 +383,13 @@ export function growPromptOpts(req: GrowRequest) {
 const GROW_WHAT = { memory: 'Memory', cpus: 'Processors', disk: 'Disk' } as const;
 
 /** What the model reads after the user's yes. */
-export function growResultText(req: GrowRequest, { busy = false }: { busy?: boolean } = {}): string {
+export function growResultText(
+  req: GrowRequest,
+  { busy = false, machine = '' }: { busy?: boolean; machine?: string } = {}
+): string {
   const changed = req.changes.map((c) => `${GROW_WHAT[c.what].toLowerCase()} ${c.from} → ${c.to}`).join(', ');
   return (
-    `The user said yes: ${changed}. The machine now has ${resourcesText(req.next)}. ` +
+    `The user said yes: ${changed}. The machine${machine ? ` ${machine}` : ''} now has ${resourcesText(req.next)}. ` +
     (busy
       ? 'It restarts with them once the commands running in it end; '
       : 'It restarts with them on the next command; ') +
@@ -332,13 +398,19 @@ export function growResultText(req: GrowRequest, { busy = false }: { busy?: bool
 }
 
 /** What a run's result adds when the machine looks too small for it (resources.ts shortOf). */
-export function shortHint(kind: 'disk' | 'memory' | null, resources: Resources, canGrow: boolean): string {
+export function shortHint(
+  kind: 'disk' | 'memory' | null,
+  resources: Resources,
+  canGrow: boolean,
+  machine = ''
+): string {
   if (!kind) return '';
   const has = kind === 'disk' ? `a ${diskText(resources.diskGiB)} disk` : `${memoryText(resources.memoryMiB)} of memory`;
   const what = kind === 'disk' ? 'out of disk space' : 'out of memory';
+  const it = machine ? `the machine ${machine}` : 'the machine';
   return canGrow
-    ? `It looks like the machine ran ${what} (it has ${has}). growLinuxMachine asks the user to make it bigger; then run the command again.`
-    : `It looks like the machine ran ${what} (it has ${has}). The user can make it bigger in Settings → Experimental → Linux machine.`;
+    ? `It looks like ${it} ran ${what} (it has ${has}). growLinuxMachine${machine ? ` with machine "${machine}"` : ''} asks the user to make it bigger; then run the command again.`
+    : `It looks like ${it} ran ${what} (it has ${has}). The user can make it bigger in Settings → Experimental → Linux machine.`;
 }
 
 /** The machine's size, for the turn's prompt. */
@@ -346,9 +418,12 @@ export function sizeText(r: Resources): string {
   return `${memoryText(r.memoryMiB)} of memory, ${cpuText(r.cpus)} and a ${diskText(r.diskGiB)} disk`;
 }
 
-/** What a turn that may run Linux commands is told, by whether the machine reaches the internet. */
-export function linuxPromptText(net: boolean, resources: Resources | null = null, canGrow = false): string {
-  return (
+/** What a turn that may run Linux commands is told: its machines, whether each reaches the internet. */
+export function linuxPromptText(machines: LinuxMachineInfo[], canGrow = false): string {
+  const list = machines.length ? machines : [];
+  const one = list.length <= 1 ? list[0] : null;
+  const anyNet = list.some((m) => m.net);
+  const intro =
     'The user turned on the experimental Linux machine: runLinux runs a shell line in a small Alpine ' +
     'Linux (arm64, busybox tools) on this computer. It sees no drive unless you pass `drive`, which ' +
     'becomes its working folder (read-only unless `write: true`). A drive whose changes stage in its Draft stays ' +
@@ -356,12 +431,37 @@ export function linuxPromptText(net: boolean, resources: Resources | null = null
     'Draft for the user to publish. The user approves each command, so put ' +
     'the work in one line with && or a script. It keeps what you install between runs, and it is slow at ' +
     'heavy computing. `docker` and `docker compose` work in it (each container is its own small machine beside ' +
-    'it; linux/arm64 images only, no `docker build`): run them from the compose file\'s folder with `-d`, and ' +
-    'reach a published port at host.docker.internal:<port> inside it or http://localhost:<port> in a tab. ' +
-    (net
-      ? 'It can reach the internet: `sudo apk add python3` installs a program, and docker pulls images.'
-      : 'It has no internet, so it can’t install programs or pull docker images; the user can allow that in Settings → Experimental.') +
-    (resources ? ` It has ${sizeText(resources)}.` : '') +
+    "it; linux/arm64 images only, no `docker build`): run them from the compose file's folder with `-d`, and " +
+    'reach a published port at host.docker.internal:<port> inside it or http://localhost:<port> in a tab. ';
+  let machinesText: string;
+  if (one) {
+    machinesText =
+      (one.net
+        ? 'It can reach the internet: `sudo apk add python3` installs a program, and docker pulls images.'
+        : 'It has no internet, so it can’t install programs or pull docker images; the user can allow that in Settings → Experimental.') +
+      ` It has ${sizeText(one.resources)}.`;
+  } else {
+    const dflt = list.find((m) => m.isDefault) || list[0];
+    machinesText =
+      `The user has ${list.length} Linux machines, each with its own disk, programs, size and containers. ` +
+      `Pass \`machine\` (its name) to pick one; without it, runLinux uses ${dflt?.name}. ` +
+      `Use the machine the user names, and keep to one machine for one piece of work. ` +
+      list
+        .map(
+          (m) =>
+            `${m.name}${m.isDefault ? ' (the default)' : ''}: ${sizeText(m.resources)}, ` +
+            (m.net ? 'with internet' : 'no internet')
+        )
+        .join('; ') +
+      '. ' +
+      (anyNet
+        ? 'On a machine with internet, `sudo apk add python3` installs a program and docker pulls images. '
+        : '') +
+      'A machine with no internet can’t install programs or pull images; the user can allow that in Settings → Experimental.';
+  }
+  return (
+    intro +
+    machinesText +
     (canGrow
       ? ' When a command needs more (a big build, a large download, many jobs at once), growLinuxMachine asks the ' +
         'user to make it bigger; ask only for what the work needs.'

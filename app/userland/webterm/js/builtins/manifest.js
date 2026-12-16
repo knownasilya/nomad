@@ -377,10 +377,10 @@ export default {
       group: 'linux',
       raw: true,
       help: 'Run a Linux program in this drive (turn it on in Settings, under Experimental)',
-      usage: 'linux {command}',
+      usage: 'linux [@machine] {command}',
       details:
-        'A small Alpine Linux that runs inside Nomad, with this drive as its folder. The whole line goes to its shell, so pipes, &&, ; and > work as they do there, and so do several lines (Shift+Enter). It sees this drive and nothing else on your computer. Programs that draw a full screen (vim, top) don’t work here. Install more with sudo apk add, once you let it use the internet in Settings.',
-      examples: ['linux ls -la', 'linux wc -l *.md | sort -n', 'linux sudo apk add python3', 'linux python3 build.py > out.txt'],
+        'A small Alpine Linux that runs inside Nomad, with this drive as its folder. The whole line goes to its shell, so pipes, &&, ; and > work as they do there, and so do several lines (Shift+Enter). It sees this drive and nothing else on your computer. Programs that draw a full screen (vim, top) don’t work here. Install more with sudo apk add, once you let it use the internet in Settings. With more than one machine (made in Settings), linux @build make runs one line on the machine build, and linux @build alone makes it this terminal’s machine.',
+      examples: ['linux ls -la', 'linux wc -l *.md | sort -n', 'linux sudo apk add python3', 'linux python3 build.py > out.txt', 'linux @build make'],
     },
 
     // terminal

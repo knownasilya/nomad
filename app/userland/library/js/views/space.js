@@ -7,7 +7,8 @@ import * as toast from 'nomad://app-stdlib/js/com/toast.js';
 
 // This Space (#295): the one place for how the Space the tab is in is set up. Its name and color,
 // its Persona, how browsing works here (search engine, new tab page, zoom), its home page, and who
-// it is shared with, with links to the rest of My Library that belongs to the Space. Every setting
+// it is shared with, with links to the rest of My Library that belongs to the Space, and which Linux
+// machine its terminal and AI use (ADR-0050 amendment 7, `linux_machine_space`). Every setting
 // here is the Space's own (nomad.browser.getSetting/setSetting answer for the caller's Space);
 // computer-wide settings stay in nomad://settings.
 
@@ -27,6 +28,7 @@ export class SpaceView extends LitElement {
       name: { type: String },
       color: { type: String },
       saving: { type: Boolean },
+      linux: { type: Object },
     };
   }
 
@@ -46,7 +48,13 @@ export class SpaceView extends LitElement {
 
   async load() {
     try {
-      const [space, settings] = await Promise.all([nomad.browser.getCurrentSpace(), nomad.browser.getSettings()]);
+      const [space, settings, linux] = await Promise.all([
+        nomad.browser.getCurrentSpace(),
+        nomad.browser.getSettings(),
+        // The Linux machines, while they are on (Settings → Experimental).
+        nomad.machines ? nomad.machines.status().catch(() => null) : null,
+      ]);
+      this.linux = linux && linux.enabled ? linux : null;
       this.space = space;
       this.settings = settings || {};
       this.name = space?.name || '';
@@ -152,6 +160,8 @@ export class SpaceView extends LitElement {
         <a class="more" href="nomad://settings/">More in Settings</a>
       </section>
 
+      ${this.renderLinux()}
+
       <section class="card">
         <h2><span class="fas fa-fw fa-home"></span> Home page</h2>
         <p class="hint">
@@ -188,8 +198,38 @@ export class SpaceView extends LitElement {
     `;
   }
 
+  // Which Linux machine this Space's terminal and AI use when they name none.
+  renderLinux() {
+    const l = this.linux;
+    if (!l || !Array.isArray(l.machines) || !l.machines.length) return '';
+    const computer = l.machines.find((m) => m.isDefault) || l.machines[0];
+    const picked = l.spaceDefaultId || '';
+    return html`<section class="card">
+      <h2><span class="fas fa-fw fa-terminal"></span> Linux machine</h2>
+      <p class="hint">
+        The machine the drive terminal’s <code>linux</code> and your AI use in this Space, unless they
+        name another. Programs you install in it stay there.
+      </p>
+      ${l.machines.length > 1
+        ? html`<select aria-label="Linux machine for this Space" @change=${this.onLinux}>
+            <option value="" ?selected=${!picked}>This computer’s default (${computer.name})</option>
+            ${l.machines.map(
+              (m) => html`<option value=${m.id} ?selected=${m.id === picked}>${m.name}</option>`
+            )}
+          </select>`
+        : html`<p class="hint">This computer has one machine, ${computer.name}. Make more to keep each Space’s programs apart.</p>`}
+      <a class="more" href="nomad://settings/?view=experimental">Machines in Settings</a>
+    </section>`;
+  }
+
   // events
   // =
+
+  async onLinux(e) {
+    const id = e.currentTarget.value || '';
+    await this.set('linux_machine_space', id);
+    this.linux = { ...this.linux, spaceDefaultId: id || null };
+  }
 
   async set(key, value) {
     this.settings = { ...this.settings, [key]: value };

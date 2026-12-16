@@ -8,6 +8,7 @@ import { gunzipSync } from 'zlib';
 import { promises as fs } from 'fs';
 import { join, dirname } from 'path';
 import { DISTRO, RUNTIME, untar } from './rules';
+import { MAIN_ID, machineDir as dirOf, machineDisk } from './machine-list';
 
 export function machinesDir(): string {
   return join(app.getPath('userData'), 'machines');
@@ -25,8 +26,13 @@ export function distroPath(): string {
   return join(runtimeDir(), DISTRO.file);
 }
 
-export function diskPath(): string {
-  return join(machinesDir(), 'data.img');
+// A machine's own folder and disk (machine-list.ts): main's are where the one machine's were.
+export function machineDir(id: string = MAIN_ID): string {
+  return dirOf(machinesDir(), id);
+}
+
+export function diskPath(id: string = MAIN_ID): string {
+  return machineDisk(machinesDir(), id);
 }
 
 export async function isInstalled(): Promise<boolean> {
@@ -139,8 +145,14 @@ export async function removeAll(): Promise<void> {
   await fs.rm(machinesDir(), { recursive: true, force: true });
 }
 
-export async function removeDisk(): Promise<void> {
-  await fs.rm(diskPath(), { force: true });
+export async function removeDisk(id: string = MAIN_ID): Promise<void> {
+  await fs.rm(diskPath(id), { force: true });
+}
+
+// A machine that isn't main, deleted: its folder (disk, and containers kept beside it).
+export async function removeMachine(id: string): Promise<void> {
+  if (id === MAIN_ID) throw new Error('The first machine can be reset, not deleted');
+  await fs.rm(machineDir(id), { recursive: true, force: true });
 }
 
 export async function diskBytes(root: string = machinesDir()): Promise<number> {
@@ -170,10 +182,20 @@ export async function diskBytes(root: string = machinesDir()): Promise<number> {
   return total;
 }
 
-// How big the machine's disk is (its file's length, not what it uses), or 0 before it is made.
-export async function diskSize(): Promise<number> {
+// What a disk image really takes (it is sparse), or 0 before it is made.
+export async function fileBytes(path: string): Promise<number> {
   try {
-    return (await fs.stat(diskPath())).size;
+    const st = await fs.stat(path);
+    return Math.min(st.size, (st.blocks || 0) * 512 || st.size);
+  } catch {
+    return 0;
+  }
+}
+
+// How big a machine's disk is (its file's length, not what it uses), or 0 before it is made.
+export async function diskSize(id: string = MAIN_ID): Promise<number> {
+  try {
+    return (await fs.stat(diskPath(id))).size;
   } catch {
     return 0;
   }

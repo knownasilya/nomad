@@ -690,8 +690,10 @@ export function renderPermDesc({ html, bg, url, permId, permParam, permOpts }) {
         ? html`, in <strong>${permOpts.drive}</strong>${permOpts.write ? ', where it can change files' : ' (read-only)'}`
         : '';
       const cut = permOpts?.commandLength > String(permOpts?.command || '').length;
+      // The machine, named when the user has more than one (ADR-0050 amendment 7).
+      const machine = permOpts?.machine ? html` <strong>${permOpts.machine}</strong>` : '';
       return html`<span
-        >Run this in your Linux machine${where}:
+        >Run this in your Linux machine${machine}${where}:
         <code class="block">${permOpts?.command || ''}${cut ? '…' : ''}</code>
         ${permOpts?.privateData
           ? html`<span class="secret-warning"
@@ -709,7 +711,7 @@ export function renderPermDesc({ html, bg, url, permId, permParam, permOpts }) {
     case 'aiLinuxGrow': {
       const changes = Array.isArray(permOpts?.changes) ? permOpts.changes : [];
       return html`<span
-        >Make your Linux machine bigger:
+        >Make your Linux machine${permOpts?.machine ? html` <strong>${permOpts.machine}</strong>` : ''} bigger:
         <ul class="plan-steps">
           ${changes.map(
             (c) => html`<li><strong>${c.what}</strong>: ${c.from} → ${c.to}</li>`

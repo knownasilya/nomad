@@ -101,7 +101,9 @@ export function linuxPrompt (r?: AiPromptRequest | null): { message: string; req
   const where = r?.drive
     ? ` It works in the drive ${r.drive}${r.write ? ', where it can change files' : ', read-only'}.`
     : ''
-  const message = `The AI running on your other device wants to run this command in that computer’s Linux machine.${where}`
+  // The machine, named when the computer has more than one (ADR-0050 amendment 7).
+  const machine = r?.machine ? ` ${r.machine}` : ''
+  const message = `The AI running on your other device wants to run this command in that computer’s Linux machine${machine}.${where}`
   if (!r || r.kind !== 'linux' || typeof r.command !== 'string') {
     return { message, request: [{ text: 'The command wasn’t sent. Deny unless you know what it is.', warn: true }] }
   }
@@ -118,7 +120,8 @@ export function linuxPrompt (r?: AiPromptRequest | null): { message: string; req
 // What a request to make the Linux machine bigger says: each size from and to, the AI's reason,
 // and that the machine restarts (and that a disk can't shrink again).
 export function growPrompt (r?: AiPromptRequest | null): { message: string; request: { text: string; warn?: boolean }[] } {
-  const message = 'The AI running on your other device wants more room in that computer’s Linux machine. It restarts before its next command and keeps what you installed.'
+  const machine = r?.machine ? ` ${r.machine}` : ''
+  const message = `The AI running on your other device wants more room in that computer’s Linux machine${machine}. It restarts before its next command and keeps what you installed.`
   if (!r || r.kind !== 'linuxGrow' || !Array.isArray(r.changes) || !r.changes.length) {
     return { message, request: [{ text: 'The sizes weren’t sent. Deny unless you know what it wants.', warn: true }] }
   }

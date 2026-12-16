@@ -39,6 +39,16 @@ export function wasmLine(input, known = () => false) {
   return `${m[1]}wasm ${String(input).slice(m[1].length)}`;
 }
 
+// A `linux` line's machine (ADR-0050 amendment 7): `linux @build make` runs `make` on the machine
+// build; `linux @build` alone switches the terminal to it. { machine: 'build' | null, shell }.
+// The same rule as app/bg/machines/machine-list.ts machineArg.
+export function linuxMachineArg(shell) {
+  const text = String(shell || '').trim();
+  const m = /^@([^\s]*)(?:\s+([\s\S]*))?$/.exec(text);
+  if (!m) return { machine: null, shell: text };
+  return { machine: m[1], shell: (m[2] || '').trim() };
+}
+
 // Flags that turn a looking command into one that opens something.
 const OPENS = { versions: /(^|\s)(-o|--open)(\s|=|$)/ };
 
@@ -71,8 +81,9 @@ export function classifyAiLine(input, { expand = (s) => s, known = () => true, r
     if (name.startsWith('@')) return { kind: 'refuse', reason: `The page's own commands (${name}) are for the user to run` };
     if (name.startsWith('!')) return { kind: 'refuse', reason: 'History expansion (!) is for the user' };
     if (!known(name)) return { kind: 'refuse', reason: `Command not found: ${name}` };
-    if (name === 'linux' && readOnlyShell(expanded.slice(name.length).trim())) {
-      // Only reads: it looks.
+    const linuxLine = name === 'linux' ? linuxMachineArg(expanded.slice(name.length)) : null;
+    if (linuxLine && (!linuxLine.shell || readOnlyShell(linuxLine.shell))) {
+      // Only reads, or only picks the terminal's machine: it looks.
     } else if (CHANGE.has(name)) change = true;
     else if (LOOK.has(name)) {
       if (OPENS[name] && OPENS[name].test(expanded)) {
@@ -119,9 +130,11 @@ export function aiLineKeys(input, { expand = (s) => s, shellPrefixes = () => nul
       if (!file) return null;
       add(`wasm ${file}`);
     } else if (name === 'linux') {
-      const prefixes = shellPrefixes(expanded.slice(name.length).trim());
+      // A yes on one machine isn't one on another: the key names the machine the line picked.
+      const { machine, shell } = linuxMachineArg(expanded.slice(name.length));
+      const prefixes = shellPrefixes(shell);
       if (!prefixes || !prefixes.length) return null;
-      for (const p of prefixes) add(`linux ${p}`);
+      for (const p of prefixes) add(`linux ${machine ? `@${machine} ` : ''}${p}`);
     } else if (CHANGE.has(name)) add(name);
     if (redirect) add('>');
   }

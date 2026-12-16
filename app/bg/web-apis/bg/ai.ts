@@ -122,7 +122,7 @@ import { keepSite, keepingPermit, siteLabel } from '../../ai/keep-grants.mjs';
 import { isPageAction } from '../../ai/page-control.mjs';
 import * as machines from '../../machines';
 import { driveMount, plainText } from '../../machines/rules';
-import { growRequest, shortOf, type Limits, type Resources } from '../../machines/resources';
+import { growRequest, shortOf } from '../../machines/resources';
 import {
   LINUX_GROW_PERM,
   LINUX_RUN_PERM,
@@ -141,6 +141,8 @@ import {
   LINUX_OFF_PROMPT,
   linuxResultText,
   linuxRunArgs,
+  pickLinuxMachine,
+  type LinuxMachineInfo,
   mountUrl,
   runsWithoutAsking,
 } from '../../ai/linux-run';
@@ -157,6 +159,7 @@ import { createJobPage } from '../../ai/job-page';
 import * as jobChat from '../../ai/job-chat';
 import * as homeLayout from '../../ui/home-layout';
 import * as personas from '../../ui/personas';
+import { senderSpaceId } from './machines';
 import { HOME_LINK } from '../../../../shared/item-links.mjs';
 import {
   getActiveRuntime,
@@ -1068,7 +1071,7 @@ async function runChat(messages, sender, emitter, opts: any = {}) {
     personal ? aiMemory.isEnabled() : false,
     // The user's Linux machine (ADR-0050 amendment 1): the sidebar, the loopback MCP, and a phone
     // that can show its prompt (linux-run.ts linuxTurn).
-    linuxTurnHere || linuxGrowHere ? linuxState() : null,
+    linuxTurnHere || linuxGrowHere ? linuxState(sender) : null,
   ]);
   const systemPrompt = resolved.systemPrompt;
   let runtime = active.runtime;
@@ -1239,7 +1242,7 @@ async function runChat(messages, sender, emitter, opts: any = {}) {
     offerTools && personal ? aiSkills.promptText() : '',
     offerTools && canControlPage ? PAGE_CONTROL_PROMPT : '',
     offerTools && linux && hasCapability(catalog, 'runLinux')
-      ? linuxPromptText(linux.net, linux.resources, hasCapability(catalog, 'growLinuxMachine'))
+      ? linuxPromptText(linux.machines, hasCapability(catalog, 'growLinuxMachine'))
       : '',
     // The machine is off: the model can say where to turn it on, rather than that it has no shell.
     offerTools && personal && !job && linuxTurnHere && !linux ? LINUX_OFF_PROMPT : '',
@@ -1969,8 +1972,12 @@ async function executeToolInner(name, args, sender, opts: any = {}) {
       // (ADR-0055 §5).
       const readsOnly = readOnlyLine(run.command);
       if (readsOnly) run.write = false;
-      const state = await linuxState();
+      const state = await linuxState(sender);
       if (!state) throw new Error('The Linux machine is off. The user turns it on in Settings → Experimental.');
+      // The machine it names, or the default one (ADR-0050 amendment 7). The prompt names it when the
+      // user has more than one.
+      const target = pickLinuxMachine(state.machines, run.machine);
+      const shownMachine = state.machines.length > 1 ? target.name : '';
       // The drive the command works in, if any: read-only unless `write`, and only with the user's yes
       // to write that drive.
       let mount: { url: string; cwd: string; key: string; writable: boolean; draft: boolean; title: string } | null =
@@ -2000,13 +2007,18 @@ async function executeToolInner(name, args, sender, opts: any = {}) {
       // Linux command. Not even then when the machine has internet and the chat read private data.
       const holdsPrivate = !!egress?.holdsPrivate;
       const prefixes = linuxCommandPrefixes(run.command);
-      const scope = linuxGrantScope({ drive: mount?.url, write: !!mount?.writable, draft: !!mount?.draft });
+      const scope = linuxGrantScope({
+        machine: target.id,
+        drive: mount?.url,
+        write: !!mount?.writable,
+        draft: !!mount?.draft,
+      });
       if (
         !readsOnly &&
         !runsWithoutAsking({
           chatAllowed: linuxGrants.has(linuxChat),
           commandsAllowed: linuxGrants.covers(linuxChat, scope, prefixes),
-          net: state.net,
+          net: target.net,
           holdsPrivate,
         })
       ) {
@@ -2015,9 +2027,10 @@ async function executeToolInner(name, args, sender, opts: any = {}) {
           sender,
           linuxPromptOpts({
             command: run.command,
+            machine: shownMachine,
             drive: mount?.title || '',
             write: !!mount?.writable,
-            net: state.net,
+            net: target.net,
             holdsPrivate,
             chat: linuxChat,
             prefixes,
@@ -2075,6 +2088,7 @@ async function executeToolInner(name, args, sender, opts: any = {}) {
       try {
         result = await machines.run({
           command: run.command,
+          machine: target.id,
           cwd: mount ? mount.cwd : undefined,
           api: mount ? api : undefined,
           writable: !!mount?.writable,
@@ -2096,8 +2110,14 @@ async function executeToolInner(name, args, sender, opts: any = {}) {
       const staged = await reportStaged();
       const text = output.text();
       // A machine too small for the work says so, and how to get more (ADR-0050 amendment 4).
-      const hint = shortHint(shortOf(text, result), state.resources, hasCapability(catalog, 'growLinuxMachine'));
+      const hint = shortHint(
+        shortOf(text, result),
+        target.resources,
+        hasCapability(catalog, 'growLinuxMachine'),
+        shownMachine
+      );
       return (
+        (shownMachine ? `Ran on the machine ${target.name}. ` : '') +
         linuxResultText({
           output: text,
           result,
@@ -2114,18 +2134,21 @@ async function executeToolInner(name, args, sender, opts: any = {}) {
       if (!catalog?.personal || job || !hasCapability(catalog, 'growLinuxMachine')) {
         throw new Error('growLinuxMachine is not available here');
       }
-      const state = await linuxState();
+      const state = await linuxState(sender);
       if (!state) throw new Error('The Linux machine is off. The user turns it on in Settings → Experimental.');
-      const req = growRequest(args, state.resources, state.limits);
-      const allowed = await permit(`${LINUX_GROW_PERM}:${++linuxAsks}`, sender, growPromptOpts(req));
+      const target = pickLinuxMachine(state.machines, typeof args?.machine === 'string' ? args.machine : null);
+      const shownMachine = state.machines.length > 1 ? target.name : '';
+      const req = growRequest(args, target.resources, target.limits);
+      const allowed = await permit(`${LINUX_GROW_PERM}:${++linuxAsks}`, sender, growPromptOpts(req, shownMachine));
       if (!allowed) {
         throw new Error(
           "The user didn't let the machine grow. Don't ask again for this; say what the work needed, or find a smaller way."
         );
       }
-      await machines.resize(req.next);
+      await machines.resize(target.id, req.next);
       const after = await machines.status().catch(() => null);
-      return growResultText(req, { busy: !!after?.running });
+      const busy = !!after?.machines?.find((m) => m.id === target.id)?.running;
+      return growResultText(req, { busy, machine: shownMachine });
     }
     case 'createDrive': {
       // A new drive, as the Create Drive dialog makes one (fg/modals/create-drive.js): the user's
@@ -2446,10 +2469,24 @@ async function readTextOrNull(ctx, url, opts = {}) {
   }
 }
 
-// The user's Linux machine (bg/machines), when it is on: whether it reaches the internet.
-async function linuxState(): Promise<{ net: boolean; resources: Resources; limits: Limits } | null> {
-  const st = await machines.status().catch(() => null);
-  return st && st.enabled ? { net: !!st.net, resources: st.resources, limits: st.limits } : null;
+// The user's Linux machines (bg/machines), when they are on: each one's name, size and whether it
+// reaches the internet. The default is the one the asking tab's Space picked, else the computer's
+// (ADR-0050 amendment 7).
+async function linuxState(sender?: any): Promise<{ machines: LinuxMachineInfo[] } | null> {
+  const spaceId = senderSpaceId(sender) ?? null;
+  const st = await machines.status({ spaceId }).catch(() => null);
+  if (!st || !st.enabled || !st.machines?.length) return null;
+  const dflt = st.spaceDefaultId || st.defaultId;
+  return {
+    machines: st.machines.map((m) => ({
+      id: m.id,
+      name: m.name,
+      isDefault: m.id === dflt,
+      net: !!m.net,
+      resources: m.resources,
+      limits: m.limits,
+    })),
+  };
 }
 
 // Sidebar chats whose user allowed Linux commands for the rest of the chat (linux-run.ts), and a
@@ -2860,7 +2897,7 @@ export async function callLocalTool(name, args, turn = null) {
     personal: true,
     memory: await aiMemory.isEnabled(),
     // runLinux and growLinuxMachine, while the user's Linux machine is on (ADR-0050 amendments 1, 4).
-    ...((await linuxState()) ? { linux: true, linuxGrow: true } : {}),
+    ...((await linuxState(sender)) ? { linux: true, linuxGrow: true } : {}),
     skills: aiSkills.enabledList(),
     packages: aiPackages.list(),
     names: names.list(await vaultApps.spaceKey({ sender }).catch(() => null)).filter((r) => !r.hidden),

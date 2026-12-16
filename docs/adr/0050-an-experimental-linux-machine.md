@@ -255,3 +255,51 @@ without a docker daemon in the Linux machine".
 - The AI's `runLinux` description and its prompt say docker is there; `docker compose up` asks like
   any other command, and `docker ps`/`images`/`logs` are matched by `command-prefix.ts` as
   `docker <subcommand>`.
+
+## Amendment 7 (2026-12-16): several machines, and a Space picks its own
+
+Ilya asked "Can we also setup multiple machines?". One machine means a program installed for one
+piece of work is there for every other, one size and one internet switch fit all, and a long build
+holds the only machine. Asked how to organize them, Ilya picked **named machines, and each Space
+picks its default** (over named machines alone, or one machine per Space made automatically).
+
+- **Named machines** (rules `app/bg/machines/machine-list.ts`, tests `tests/unit/machine-list.test.js`).
+  The first is `main`, the machine there was: its size and internet are still the `linux_machine_*`
+  settings and its disk is still `<machines>/data.img`, so nothing moves. Settings → Experimental
+  makes more (**New machine**: a name, memory, processors, disk, internet), up to 8 (`MAX_MACHINES`).
+  Each other machine is a record in the global `linux_machines` setting (`{ id, name, net, memoryMiB,
+  cpus, diskGiB }`, an 8-hex id) with its files under `<machines>/m/<id>/`: its own disk, and its own
+  unoci folder (`docker.ts` `cacheDir(id)`), so `docker ps` in one doesn't list another's containers
+  and `host.docker.internal` reaches only its own. They share the runtime (kernel and Alpine), which
+  is downloaded once. A name is one word (letters, digits, `-`, `_`, up to 24), unique in any case,
+  because the terminal and the AI type it. Main can be renamed and reset but not deleted; any other
+  can be deleted with its disk and containers.
+- **One utility process each** (`index.ts`, a `Machine` per id). Each boots on its first command and
+  stops after 10 idle minutes, as before; several can run at once. Their memory together may not pass
+  half of the computer's (`memoryBudgetMiB`), the same bound one machine had: a machine that starts
+  stops idle ones, the longest idle first, to make room, and refuses, naming them, when the machines
+  holding the memory are running commands (`makeRoom`). Size, internet, Reset, Stop, the graphs and
+  the containers button are per machine; the setting `linux_machine` still turns them all on or off.
+- **Which machine runs a line.** One the line names, else the **Space's** machine, else the computer's
+  default (`linux_machine_default`, main until the user picks another with Make default). A Space picks
+  its machine on its page in My Library (the per-Space setting `linux_machine_space`, '' for the
+  computer's default), so a household's Space and a work Space keep their programs apart without
+  naming a machine each time. The Space is the asking page's (`senderSpaceId` in
+  `bg/web-apis/bg/machines.ts`): the terminal's tab, the sidebar's window, the loopback MCP's focused
+  tab. A phone turn over the Bridge has none here, so it gets the computer's default.
+- **The drive terminal:** `linux @build make` runs one line on build, and `linux @build` alone makes
+  build this terminal's machine until it closes (`machineArg`; the page's copy is `linuxMachineArg` in
+  `webterm/js/lib/ai-run.js`, tested against it). `linux` alone lists the machines. The terminal's AI
+  gets the same, and a line it ran with a yes is kept per machine (`linux @build make`).
+- **The user's AI:** `runLinux` and `growLinuxMachine` take an optional `machine` (a name). A turn is
+  told every machine with its size and internet, and which is the default for it; with one machine
+  it is told what it was before. It can't make, rename or delete machines: only Settings does. The
+  `aiLinuxRun` and `aiLinuxGrow` prompts name the machine when there are several (desktop
+  `permissions.ts`, the phone's `aiPrompts.ts` from the request's `machine`; an older phone leaves the
+  name out and still shows the line). A chat's "commands like this" yes is kept per machine
+  (`linuxGrantScope`), since one machine may reach the internet and another not; "all Linux
+  commands" covers every machine, and the rule that nothing is kept while a machine with internet
+  could send private data still holds for the machine the command runs on.
+- `nomad.machines` (internal) gains `create`, `update` (name, internet, make default) and `remove`;
+  `stop`, `reset`, `resize`, `usage` and `stopContainers` take a machine's id; `run` takes `machine`;
+  `status()` lists `machines` with each one's state and size, and the asking page's `spaceDefaultId`.

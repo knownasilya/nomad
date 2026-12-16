@@ -38,6 +38,18 @@ import { aiPromptText } from '../../mobile/lib/aiPrompts.ts'
 const KEY = 'ab12cd34'.repeat(8)
 const has = (cat) => cat.capabilities.some((c) => c.name === 'runLinux')
 
+
+// A Linux machine as a turn sees it (linux-run.ts LinuxMachineInfo).
+const one = (over = {}) => ({
+  id: 'main',
+  name: 'main',
+  isDefault: true,
+  net: false,
+  resources: { memoryMiB: 1024, cpus: 1, diskGiB: 4 },
+  limits: { maxMemoryMiB: 4096, maxCpus: 8, maxDiskGiB: 64 },
+  ...over,
+})
+
 describe('which turns can run Linux commands', () => {
   it('is the sidebar (and the Space Chat’s @Assistant), the loopback MCP, and a phone that shows its prompt', () => {
     expect(linuxTurn({ stage: 'sidebar' })).toBe(true)
@@ -87,6 +99,7 @@ describe('runLinux arguments', () => {
     expect(() => linuxRunArgs({ command: 'a\0b' })).toThrow()
     expect(linuxRunArgs({ command: ' ls -la ', drive: 'blog', folder: '/posts/', write: true })).toEqual({
       command: 'ls -la',
+      machine: null,
       drive: 'blog',
       folder: 'posts',
       write: true,
@@ -197,7 +210,7 @@ describe('the prompt', () => {
 
   it('shows the line, the drive and whether it can change files', () => {
     const opts = linuxPromptOpts({ command: 'rm -rf build', drive: 'My blog', write: true, chat: 'w1:c1' })
-    const shown = { command: 'rm -rf build', commandLength: 12, drive: 'My blog', write: true, net: false, privateData: false }
+    const shown = { command: 'rm -rf build', commandLength: 12, machine: '', drive: 'My blog', write: true, net: false, privateData: false }
     expect(opts).toEqual({
       ...shown,
       request: { kind: 'linux', ...shown },
@@ -326,8 +339,8 @@ describe('what the model reads', () => {
   })
 
   it('tells the turn whether the machine has internet', () => {
-    expect(linuxPromptText(true)).toMatch(/apk add/)
-    expect(linuxPromptText(false)).toMatch(/no internet/)
+    expect(linuxPromptText([one({ net: true })])).toMatch(/apk add/)
+    expect(linuxPromptText([one({ net: false })])).toMatch(/no internet/)
   })
 })
 
@@ -385,6 +398,7 @@ describe('asking for a bigger machine', () => {
         { what: 'Memory', from: '1 GB', to: '2 GB' },
         { what: 'Disk', from: '4 GB', to: '16 GB' },
       ],
+      machine: '',
       reason: 'Installing PyTorch needs about 6 GB',
       disk: true,
     }
@@ -426,7 +440,7 @@ describe('asking for a bigger machine', () => {
   })
 
   it('tells the turn its size and that it can ask', () => {
-    expect(linuxPromptText(false, now, true)).toMatch(/It has 1 GB of memory, 1 processor and a 4 GB disk\. When a command needs more/)
-    expect(linuxPromptText(false, now, false)).not.toMatch(/growLinuxMachine/)
+    expect(linuxPromptText([one({ resources: now })], true)).toMatch(/It has 1 GB of memory, 1 processor and a 4 GB disk\. When a command needs more/)
+    expect(linuxPromptText([one({ resources: now })], false)).not.toMatch(/growLinuxMachine/)
   })
 })
