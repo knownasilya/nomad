@@ -1546,7 +1546,10 @@ async function handleSpaceAddDrive ({ reqId, rootDriveKey, ns = null, key, type 
 // Query/toggle hosting (seeding) for a drive — desktop's "Host This Hyperdrive" toggle in the
 // peers menu. Actions: 'set' flips one drive's hosting and persists it; 'get' reports one
 // drive's persisted state; 'count' reports the hosted total (drives the Android foreground
-// service); 'settings' reads — or, with a numeric dailyLimitMB, writes — the daily budget.
+// service); 'settings' reads — or, with a numeric dailyLimitMB, writes — the daily budget;
+// 'list' answers every hosted drive as `drives` ([{ key, type, title, synced, peers }], for the
+// Hosting screen the notification opens, mobile/lib/hosting.ts); 'stopAll' stops hosting every
+// drive (the notification's Stop hosting).
 // Every reply carries count/paused/usage so the UI can stay in sync from any call.
 async function handleHosting ({ reqId, action, driveType, key, on = false, dailyLimitMB }) {
   const ck = `${driveType}:${key}`
@@ -1570,9 +1573,28 @@ async function handleHosting ({ reqId, action, driveType, key, on = false, daily
       // While paused, only the persisted list changes — the swarm join stays lookup-only
       // and reconcile announces everything once the budget allows again.
       if (!hostingPaused) await manager.setHosting(driveType, b4a.from(key, 'hex'), on)
-      if (on) hostedDrives[ck] = { key, type: driveType }
+      if (on) hostedDrives[ck] = { ...hostedDrives[ck], key, type: driveType }
       else delete hostedDrives[ck]
       saveHostedDrives()
+    } else if (action === 'stopAll') {
+      const all = Object.values(hostedDrives)
+      hostedDrives = {}
+      saveHostedDrives()
+      for (const d of all) {
+        if (!hostingPaused) await manager.setHosting(d.type, b4a.from(d.key, 'hex'), false).catch(() => {})
+      }
+    } else if (action === 'list') {
+      // Each drive's title as it was last read is kept with it, so one whose title doesn't come
+      // in time (the drive is still opening) shows its name anyway.
+      let changed = false
+      const drives = await Promise.all(Object.values(hostedDrives).map(async (d) => {
+        const info = await manager.hostedInfo(d.type, d.key).catch(() => ({ title: null, synced: false, peers: null }))
+        if (info.title && info.title !== d.title) { d.title = info.title; changed = true }
+        return { key: d.key, type: d.type, title: info.title || d.title || '', synced: info.synced, ...(typeof info.peers === 'number' ? { peers: info.peers } : {}) }
+      }))
+      if (changed) saveHostedDrives()
+      send(RPC_HOSTING_RESULT, { ...status(true), drives })
+      return
     }
     send(RPC_HOSTING_RESULT, status(true))
   } catch (err) {

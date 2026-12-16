@@ -208,6 +208,12 @@ describe('spike S1: a Peer mirrors an Autobase drive in full and serves it', () 
     const st = peer.hostingState(DRIVE_AUTOBASE, key)
     expect(st.cores).toBeGreaterThanOrEqual(2) // the view and the owner's blob core
     expect(st.have).toBe(st.length)
+    // What the phone's Hosting screen lists for it (mobile/lib/hosting.ts).
+    const info = await peer.hostedInfo(DRIVE_AUTOBASE, key)
+    expect(info.title).toBe('Family')
+    expect(info.synced).toBe(true)
+    expect(info.peers).toBeGreaterThanOrEqual(1) // the owner
+    expect(await peer.hostedInfo(DRIVE_AUTOBASE, '9'.repeat(64))).toEqual({ title: null, synced: false, peers: null })
 
     await owner.close()
     owner = null

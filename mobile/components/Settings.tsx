@@ -52,7 +52,7 @@ export default function Settings ({ visible, onClose, onOpenDevices, onOpenHosti
         <ScrollView contentContainerStyle={s.page}>
           <ListSection>
             <ListRow icon='laptop' title='Devices' subtitle='Your other devices, the spaces they share, and sync details' subtitleLines={2} chevron onPress={onOpenDevices} />
-            <ListRow icon='server' title='Hosting' subtitle='How much data hosting drives may use each day' subtitleLines={2} chevron divider onPress={onOpenHosting} />
+            <ListRow icon='server' title='Hosting' subtitle='The drives this phone hosts for peers, and how much data they may use each day' subtitleLines={2} chevron divider onPress={onOpenHosting} />
           </ListSection>
           <ListSection title='Browser'>
             {defaultBrowser.supported ? (
