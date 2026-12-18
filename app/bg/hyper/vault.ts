@@ -20,7 +20,7 @@ import * as settingsDb from '../dbs/settings';
 import * as spacesDb from '../dbs/spaces';
 import * as pdb from '../dbs/profile-data-db';
 import * as peerRules from '../../../shared/peers.mjs';
-import { deletedSpace, isDeletedSpace } from '../../../shared/space-records.mjs';
+import { deletedSpace, isDeletedSpace, personalTaken } from '../../../shared/space-records.mjs';
 import { HOME_SPACES_PREFIX } from '../../../shared/home-layout.mjs';
 
 const logger = logLib.get().child({ category: 'hyper', subcategory: 'vault' });
@@ -405,8 +405,18 @@ export async function putSyncedSetting(key, value) {
 // Record a Space in the Vault so other Devices can discover and replicate its Root Drive.
 // Keyed by rootDriveKey (globally stable) — NOT space.id, which is a device-local autoincrement
 // and would collide/diverge across Devices. originId is a non-authoritative hint only.
+// Returns false (wrote nothing) for a Device that joined someone else's Vault: the Vault's
+// Personal belongs to the Device that published it first, and indexing this Device's default
+// Space (id 1) under its own key would leave two Personals in the Vault — then the phone picks
+// between them and can move the user's tabs and recent sites to the newcomer's (#349).
 export async function registerSpace(space, rootDriveKey) {
   const sess = await ensureVault();
+  if (space.id === 1 && personalTaken(await _listSpaceRecords(), rootDriveKey)) {
+    logger.info('Kept this Device\'s default Space out of the Vault: another Device already published the Personal one', {
+      rootDriveKey,
+    });
+    return false;
+  }
   await _putRecord(sess, `${SPACES_PREFIX}${rootDriveKey}.json`, {
     rootDriveKey,
     name: space.name,
@@ -419,6 +429,7 @@ export async function registerSpace(space, rootDriveKey) {
     createdAt: space.created_at || new Date().toISOString(),
   });
   logger.info('Registered space in vault', { spaceId: space.id, rootDriveKey });
+  return true;
 }
 
 // Publish one local Space to the Vault index, so the user's other Devices pick it up. Each of them
@@ -452,8 +463,7 @@ export async function publishSpace(space) {
     logger.info('Updated space in vault', { spaceId: space.id, rootDriveKey });
     return true;
   }
-  await registerSpace(space, rootDriveKey);
-  return true;
+  return await registerSpace(space, rootDriveKey);
 }
 
 // Queue a Root Drive move and try it now. The queue (a "<fromKey>:<toKey>" setting) outlives a failed

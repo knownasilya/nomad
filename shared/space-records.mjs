@@ -68,3 +68,16 @@ export function removeKind(rec, { personal = false } = {}) {
   if (personal) return null;
   return rec && typeof rec.library === 'string' && rec.library ? 'leave' : 'delete';
 }
+
+// The Vault holds exactly one Personal Space — the one the first Device published (desktop flags
+// its default Space, id 1, in its record; a pre-flag desktop left `originId: 1` instead). A Device
+// that joined must not index its own default Space under a second key: every other Device would
+// then have two Personals to choose between, and one picking the newcomer moves the user's tabs,
+// history and recent sites to its Space (#349). True when the index already carries a live
+// Personal at a different Root Drive key. Move pointers and tombstones don't count.
+/** @param {any[]} records */
+export function personalTaken(records, rootDriveKey) {
+  return (records || []).some(
+    (r) => isLiveSpace(r) && r.rootDriveKey !== rootDriveKey && (r.personal === true || Number(r.originId) === 1)
+  );
+}

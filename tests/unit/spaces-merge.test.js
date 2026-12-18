@@ -23,6 +23,42 @@ describe('pickVaultPersonal', () => {
     const list = [rec(A, 'Personal', { originId: 1, createdAt: '2026-05-01T00:00:00Z' }), rec(B, 'Personal', { originId: 1, createdAt: '2026-02-01T00:00:00Z' })]
     expect(pickVaultPersonal(list).rootDriveKey).toBe(B)
   })
+
+  it('reads desktop’s numeric-ms createdAt as a time', () => {
+    // Desktop writes its Space's numeric-ms created_at; Date.parse of a number is NaN, which made
+    // every record tie for "oldest" and the choice fall to the order records came back in (#349).
+    const list = [rec(B, 'Personal', { personal: true, createdAt: 200 }), rec(A, 'Personal', { personal: true, createdAt: 100 })]
+    expect(pickVaultPersonal(list).rootDriveKey).toBe(A)
+  })
+
+  it('compares numeric-ms and ISO dates in one list', () => {
+    const list = [
+      rec(A, 'Personal', { personal: true, createdAt: '2026-06-01T00:00:00Z' }),
+      rec(B, 'Personal', { personal: true, createdAt: Date.UTC(2026, 0, 1) }),
+    ]
+    expect(pickVaultPersonal(list).rootDriveKey).toBe(B) // Jan 2026 (numeric) is older than Jun 2026 (ISO)
+  })
+
+  it('breaks a tie by Root Drive key, the same on every Device and every sync', () => {
+    const list = [rec(B, 'Personal', { personal: true }), rec(A, 'Personal', { personal: true })]
+    expect(pickVaultPersonal(list).rootDriveKey).toBe(A)
+    expect(pickVaultPersonal(list.slice().reverse()).rootDriveKey).toBe(A)
+  })
+
+  it('keeps the phone’s current Personal when the choice is a tie', () => {
+    // A two-Personal Vault (before the guard) must not make the phone bounce between the two on
+    // every sync: the one it already follows wins among records of equal age.
+    const list = [rec(A, 'Personal', { personal: true }), rec(B, 'Personal', { personal: true })]
+    expect(pickVaultPersonal(list, B).rootDriveKey).toBe(B)
+    expect(pickVaultPersonal(list, C).rootDriveKey).toBe(A) // not a candidate: smallest key
+  })
+
+  it('takes a strictly older Personal over the one the phone follows', () => {
+    // The phone was repointed to a newcomer’s copy; the older record is the truth, so the pick
+    // doesn't yield to the current one when the ages differ.
+    const list = [rec(B, 'Personal', { personal: true, createdAt: 200 }), rec(A, 'Personal', { personal: true, createdAt: 100 })]
+    expect(pickVaultPersonal(list, B).rootDriveKey).toBe(A)
+  })
 })
 
 describe('mergeVaultSpaces', () => {
@@ -96,5 +132,33 @@ describe('mergeVaultSpaces', () => {
     const second = mergeVaultSpaces(first.next, vault, 6)
     expect(second.changed).toBe(false)
     expect(second.next).toBe(first.next)
+  })
+
+  it('comes home from a second Personal a newcomer published (#349)', () => {
+    // Two Devices published a Personal before the Vault guard: the phone ended up on the
+    // newcomer's (newer) copy. The older record is the truth, so the phone repoints back to it
+    // and folds a stray local copy of the newcomer's Root Drive away.
+    const vault = [
+      rec(P, 'Personal', { personal: true, createdAt: 100 }), // the original, older
+      rec(A, 'Personal', { personal: true, createdAt: 200 }), // a newcomer's, published before the guard
+    ]
+    const res = mergeVaultSpaces([personal({ rootDriveKey: A, rootDriveUrl: `hyper://${A}/` }), local(P, 'Personal')], vault, 5)
+    expect(res.next.find((s) => s.id === PERSONAL_ID)).toMatchObject({ rootDriveKey: P, ns: undefined })
+    expect(res.dropped).toEqual([P])
+    expect(res.toPublish).toEqual([])
+  })
+
+  it('does not bounce between two equally old Personals', () => {
+    // The Vault still lists both (a two-Personal Vault from before the guard), equally old: the
+    // phone stays where it is no matter which order the records come back in.
+    const vault = [rec(A, 'Personal', { personal: true }), rec(B, 'Personal', { personal: true })]
+    const prev = [
+      personal({ rootDriveKey: B, icon: 'circle', color: '#3ab36e' }),
+      { ...local(A, 'Personal', { color: '#3ab36e' }), source: 'vault', ns: undefined },
+    ]
+    const first = mergeVaultSpaces(prev, vault, 5)
+    expect(first.changed).toBe(false)
+    const second = mergeVaultSpaces(first.next, [rec(B, 'Personal', { personal: true }), rec(A, 'Personal', { personal: true })], 6)
+    expect(second.next.find((s) => s.id === PERSONAL_ID).rootDriveKey).toBe(B)
   })
 })

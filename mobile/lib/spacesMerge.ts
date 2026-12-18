@@ -24,21 +24,40 @@ export interface MergeVaultSpace {
   deleted?: boolean // a tombstone: the Space was deleted or left on one of the user's Devices
   personal?: boolean // set by desktop on its default Personal Space
   originId?: number | string // desktop's local Space id (1 is its Personal), a hint only
-  createdAt?: string
+  createdAt?: string | number // an ISO date (the phone, older desktops) or numeric ms (desktop's space record)
 }
 
 export const PERSONAL_ID = 'personal'
 const FALLBACK_COLOR = '#6c6cff'
 
-const time = (s?: string) => {
-  const t = s ? Date.parse(s) : NaN
+// A Vault record's createdAt as a timestamp. Desktop writes its Space's numeric-ms created_at; the
+// phone and older desktops write an ISO string. Date.parse of a number is NaN, which made every
+// record tie for "oldest" and the choice fall to the order records came back in — a phone could
+// repoint its Personal to whichever newcomer synced last (#349). Read both shapes.
+const time = (s?: string | number) => {
+  if (typeof s === 'number') return Number.isFinite(s) ? s : Infinity
+  const t = s ? Date.parse(String(s)) : NaN
   return Number.isFinite(t) ? t : Infinity
 }
 
 // The Vault's Personal Space: the one desktop marks `personal` (or, from a desktop before that
 // flag, originId 1), else one named Personal. The oldest wins when several Devices published one.
-export function pickVaultPersonal<T extends MergeVaultSpace> (live: T[]): T | null {
-  const oldest = (list: T[]) => list.slice().sort((a, b) => time(a.createdAt) - time(b.createdAt))[0] || null
+// `currentKey` is the phone's Personal's Root Drive key: among records of equal age (a tie, or
+// times this can't read) the one the phone already follows wins, so a two-Personal Vault can't
+// make it bounce between them on every sync; otherwise the smallest key breaks the tie, the same
+// choice on every Device and every sync (#349).
+export function pickVaultPersonal<T extends MergeVaultSpace> (live: T[], currentKey?: string): T | null {
+  const oldest = (list: T[]) =>
+    list
+      .slice()
+      .sort((a, b) => {
+        const ta = time(a.createdAt)
+        const tb = time(b.createdAt)
+        if (ta !== tb) return ta - tb
+        if (currentKey && (a.rootDriveKey === currentKey || b.rootDriveKey === currentKey))
+          return a.rootDriveKey === currentKey ? -1 : 1
+        return a.rootDriveKey < b.rootDriveKey ? -1 : a.rootDriveKey > b.rootDriveKey ? 1 : 0
+      })[0] || null
   return oldest(live.filter((vs) => vs.personal === true)) ||
     oldest(live.filter((vs) => Number(vs.originId) === 1)) ||
     oldest(live.filter((vs) => (vs.name || '').trim().toLowerCase() === 'personal'))
@@ -87,18 +106,18 @@ export function mergeVaultSpaces<S extends MergeSpace> (prev: S[], vaultSpaces: 
   }
 
   // The phone's Personal is the Vault's Personal. It keeps its id (and so its tabs and history);
-  // an earlier sync's second copy of the Vault's Personal goes.
-  const vp = pickVaultPersonal(live)
-  if (vp) {
-    const personal = list.find((s) => s.id === PERSONAL_ID)
-    if (personal && personal.rootDriveKey !== vp.rootDriveKey) {
-      list = list.flatMap((s) => {
-        if (s.id === PERSONAL_ID) return [{ ...s, rootDriveKey: vp.rootDriveKey, rootDriveUrl: `hyper://${vp.rootDriveKey}/`, ns: undefined }]
-        if (s.rootDriveKey === vp.rootDriveKey) { dropped.push(s.id); return [] }
-        return [s]
-      })
-      changed = true
-    }
+  // an earlier sync's second copy of the Vault's Personal goes. The phone's current key is offered
+  // to the pick as the tie-breaker: a strictly older Vault Personal still wins, so a phone left
+  // pointing at a newcomer's copy (a two-Personal Vault from before the guard) comes home (#349).
+  const personal = list.find((s) => s.id === PERSONAL_ID)
+  const vp = pickVaultPersonal(live, personal?.rootDriveKey)
+  if (vp && personal && personal.rootDriveKey !== vp.rootDriveKey) {
+    list = list.flatMap((s) => {
+      if (s.id === PERSONAL_ID) return [{ ...s, rootDriveKey: vp.rootDriveKey, rootDriveUrl: `hyper://${vp.rootDriveKey}/`, ns: undefined }]
+      if (s.rootDriveKey === vp.rootDriveKey) { dropped.push(s.id); return [] }
+      return [s]
+    })
+    changed = true
   }
 
   // Names, icons and colors follow the Vault.
