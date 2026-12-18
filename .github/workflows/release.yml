@@ -51,6 +51,11 @@ jobs:
         run: npm install
 
       - name: Build
+        # The build's Vite pass (the VS Code editor's workbench bundle) peaks at ~2.5 GB of heap;
+        # a hosted runner's default Node cap is ~2 GB, which kills it (exit 134) on every release
+        # since the editor landed (1.77.0). Give it room.
+        env:
+          NODE_OPTIONS: --max-old-space-size=4096
         run: npm run build
 
       - name: Verify build output
