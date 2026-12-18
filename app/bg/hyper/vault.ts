@@ -628,6 +628,39 @@ export async function publishOwnVersion(version) {
   return true;
 }
 
+// A Device that just paired in has no Spaces on its Vault record yet: the member's addWriter only
+// becomes writable once the Vault linearises it (seconds after the approve), and publishOwnSpaces
+// then returns false silently with nothing to re-fire it until the next Spaces change or a
+// Devices-page poll — so the owner's Devices page showed the newcomer with no Spaces at all (#348).
+// Retry until this Device's own record carries a `spaces` list (the observable published state:
+// publishOwnSpaces returns false for "no change" too, so its return can't be the stop condition),
+// giving up after `attempts` so a Device that never becomes writable stops quietly.
+export async function publishOwnRecordWithRetry({
+  name,
+  platform,
+  version,
+  attempts = 12,
+  delayMs = 5000,
+}: { name?: string; platform?: string; version?: string; attempts?: number; delayMs?: number } = {}) {
+  for (let i = 0; i < attempts; i++) {
+    const sess = await getVault();
+    const localKey = sess?.base?.local?.key ? b4a.toString(sess.base.local.key, 'hex') : null;
+    if (sess?.writable && localKey) {
+      const path = `${DEVICES_PREFIX}${localKey}.json`;
+      const rec = await _readRecord(sess, path);
+      if (Array.isArray(rec?.spaces)) return true; // already published
+      await registerOwnDevice({ name, platform });
+      await publishOwnSpaces();
+      if (version) await publishOwnVersion(version);
+      // The publish may have landed: check once more before waiting out another attempt.
+      const after = await _readRecord(sess, path);
+      if (Array.isArray(after?.spaces)) return true;
+    }
+    await new Promise((r) => setTimeout(r, delayMs));
+  }
+  return false;
+}
+
 // Republish this Device's Space list whenever a Space is created, renamed or removed. Debounced:
 // creating a Space fires once for the row and again when its Root Drive URL lands.
 let _publishTimer = null;

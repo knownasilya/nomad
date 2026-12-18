@@ -289,6 +289,16 @@ export default {
       await vault.syncSpacesFromVault();
     } catch {}
     driveWriters.watch();
+    // This Device's own record in the Vault carries no Spaces until its Vault writer linearises
+    // (seconds after the member approves). Publish it in the background, retrying until the record
+    // shows them, so the owner's Devices page doesn't show the newcomer with no Spaces at all (#348).
+    vault
+      .publishOwnRecordWithRetry({
+        name: opts.name || defaultDeviceName(),
+        platform: thisPlatform(),
+        version: app.getVersion(),
+      })
+      .catch(() => {});
     return res;
   },
 

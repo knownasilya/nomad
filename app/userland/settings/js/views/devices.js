@@ -340,9 +340,17 @@ class DevicesView extends LitElement {
       : html`<span class="tag">v${version}</span>`;
   }
 
-  // The Spaces a Device says it has (its record's `spaces`, written by that Device itself).
+  // The Spaces a Device says it has (its record's `spaces`, written by that Device itself). A Device
+  // that hasn't published them yet — one that just joined, or one running an older Nomad — says so
+  // instead of showing nothing (#348).
   renderDeviceSpaces(d) {
-    if (!Array.isArray(d.spaces)) return '';
+    if (!Array.isArray(d.spaces))
+      return html`<div
+        class="meta"
+        title="This device hasn't published its Spaces to your Vault yet. Keep Nomad open on it until it syncs, or update it."
+      >
+        Spaces: not published yet
+      </div>`;
     if (!d.spaces.length) return html`<div class="meta">No spaces</div>`;
     return html`<div class="meta">Spaces: ${d.spaces.map((sp) => sp.name || 'Space').join(', ')}</div>`;
   }
