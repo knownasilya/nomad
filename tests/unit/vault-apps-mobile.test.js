@@ -624,7 +624,11 @@ describe('phone makes a Persona (ADR-0031 amendment)', () => {
 // The calendar (ADR-0042, mobile/backend/lib/calendar.mjs): the phone reads and writes the records
 // desktop's nomad://calendar keeps, and keeps a feed's copy from the file its UI fetched.
 describe('phone calendar', () => {
-  const ICS = ['BEGIN:VCALENDAR', 'BEGIN:VEVENT', 'UID:inset', 'SUMMARY:Inset day', 'DTSTART;VALUE=DATE:20261113', 'END:VEVENT', 'END:VCALENDAR'].join('\r\n')
+  // A feed's copy keeps anything that repeats or ends within the last 30 days, and the agenda
+  // looks from now on, so the feed's event sits relative to today — a fixed date stops passing
+  // once it is more than 30 days old.
+  const day = (days) => new Date(Date.now() + days * 86400000).toISOString().slice(0, 10)
+  const ICS = ['BEGIN:VCALENDAR', 'BEGIN:VEVENT', 'UID:inset', 'SUMMARY:Inset day', `DTSTART;VALUE=DATE:${day(2).replace(/-/g, '')}`, 'END:VEVENT', 'END:VCALENDAR'].join('\r\n')
 
   it('lists what the computer added, adds its own, and keeps a fetched feed', async () => {
     const calendar = await import('../../mobile/backend/lib/calendar.mjs')
@@ -645,12 +649,12 @@ describe('phone calendar', () => {
       expect(feed).toMatchObject({ url: 'https://school.example/cal.ics', space: SPACE }) // a Space not shared keeps it in the Vault
       expect((await calendar.listCalendar(base, SPACE)).feeds[0].due).toBe(true)
       expect(await calendar.feedFetched(base, SPACE, { id: feed.id, text: ICS })).toMatchObject({ count: 1, error: '' })
-      const after = await calendar.listCalendar(base, SPACE, { from: '2026-11-13', to: '2026-11-14' })
+      const after = await calendar.listCalendar(base, SPACE, { from: day(1), to: day(3) })
       expect(after.feeds[0]).toMatchObject({ due: false, count: 1 })
       expect(after.occurrences.map((o) => o.title)).toEqual(['Inset day'])
       // A failed fetch keeps the last copy.
       await calendar.feedFetched(base, SPACE, { id: feed.id, error: 'The feed answered 500' })
-      expect((await calendar.listCalendar(base, SPACE, { from: '2026-11-13', to: '2026-11-14' })).occurrences).toHaveLength(1)
+      expect((await calendar.listCalendar(base, SPACE, { from: day(1), to: day(3) })).occurrences).toHaveLength(1)
 
       expect(await calendar.deleteEvent(base, SPACE, dentist.id)).toBe(true)
       expect(await calendar.deleteFeed(base, SPACE, feed.id)).toBe(true)
