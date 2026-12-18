@@ -2,6 +2,14 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+### [1.77.1](https://github.com/knownasilya/nomad/compare/v1.77.0...v1.77.1) (2026-12-18)
+
+
+### Bug Fixes
+
+* **devices:** a Device that just joined publishes its Spaces ([6fa6cfc](https://github.com/knownasilya/nomad/commit/6fa6cfc74500df330186afd982f02429e61ce61f))
+* **spaces:** a Device that joined doesn't publish a second Personal Space ([aa8af07](https://github.com/knownasilya/nomad/commit/aa8af0729ddf53d40c441f91a69eec6bcf988fba))
+
 ## [1.77.0](https://github.com/knownasilya/nomad/compare/v1.76.0...v1.77.0) (2026-12-16)
 
 
