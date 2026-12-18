@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+### [1.77.2](https://github.com/knownasilya/nomad/compare/v1.77.1...v1.77.2) (2026-12-18)
+
+
+### Bug Fixes
+
+* **ci:** the release build gets 4 GB of heap and stops OOMing on macOS ([24d4540](https://github.com/knownasilya/nomad/commit/24d45406ae0e0368a0be47df7e460d50457108aa))
+
 ### [1.77.1](https://github.com/knownasilya/nomad/compare/v1.77.0...v1.77.1) (2026-12-18)
 
 
