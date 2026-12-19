@@ -377,6 +377,8 @@ export function createShellWindow(
   registerGlobalKeybinding(win, 'Alt+D', onFocusLocation);
   registerGlobalKeybinding(win, 'F5', onReload);
   registerGlobalKeybinding(win, 'F6', onFocusLocation);
+  // Toggle between this window's last two Spaces (the Spaces menu has Ctrl/Cmd+1–9 for picking one)
+  registerGlobalKeybinding(win, 'CmdOrCtrl+Shift+S', () => tabManager.toggleLastSpace(win));
   if (process.platform === 'darwin') {
     // Chrome's and Arc's previous / next tab on macOS (the menu has Alt+Cmd+Left / Right)
     registerGlobalKeybinding(win, 'Cmd+Shift+[', () => tabManager.changeActiveBy(win, -1));

@@ -37,6 +37,7 @@ import {
 } from '../windows';
 import { examineLocationInput } from '../../../lib/urls';
 import { resolveRoutedSpaceId } from '../../../lib/url-routing';
+import { toggleTarget, rememberSpaceLeft } from '../../../lib/space-toggle';
 import { findWebContentsParentWindow } from '../../lib/electron';
 import * as sitedataDb from '../../dbs/sitedata';
 import * as settingsDb from '../../dbs/settings';
@@ -82,6 +83,8 @@ var closedItems = {}; // map of {[win.id]: Array<Object>}
 var windowEvents = {}; // mapof {[win.id]: EventEmitter}
 var tabGroups = {}; // map of {[win.id]: Array<{id, name, color}>}
 var windowActiveSpaceId = {}; // map of {[win.id]: spaceId} — per-window active space
+var windowSpaceHistory = {}; // map of {[win.id]: Array<spaceId>} — Spaces this window showed
+  // before its current one, most recent first; Ctrl/Cmd+Shift+S toggles between them
 var defaultUrl = 'nomad://desktop/';
 
 const GROUP_COLORS = ['#e04850', '#f5a623', '#f8de4c', '#3ecf8e', '#5b5ef4', '#b570f5'];
@@ -1180,6 +1183,7 @@ export function create(
   // A matched rule switches this window into the routed Space (so the tab strip/sidebar and the
   // new tab agree on what's showing) and persists it like a normal space switch, best-effort.
   if (routedSpaceId !== undefined && routedSpaceId !== windowActiveSpaceId[win.id]) {
+    noteSpaceSwitch(win, windowActiveSpaceId[win.id], routedSpaceId);
     windowActiveSpaceId[win.id] = routedSpaceId;
     spacesDb
       .setActive(routedSpaceId)
@@ -1498,6 +1502,7 @@ export async function destroyAll(win) {
   }
   delete activeTabs[win.id];
   delete windowActiveSpaceId[win.id];
+  delete windowSpaceHistory[win.id];
 }
 
 export async function removeAllExcept(win, tab) {
@@ -2052,9 +2057,19 @@ export async function dropSpace(id) {
   emitReplaceStateAllWindows();
 }
 
+// Remember the Space a window leaves (rules in app/lib/space-toggle.ts), so the hotkey
+// (Ctrl/Cmd+Shift+S, registered in app/bg/ui/windows.ts) can toggle back to it.
+function noteSpaceSwitch(win, fromId, toId) {
+  if (fromId === undefined || fromId === toId) return;
+  windowSpaceHistory[win.id] = rememberSpaceLeft(windowSpaceHistory[win.id] || [], fromId, toId);
+}
+
 export async function setActiveSpace(win, id) {
   win = getTopWindow(win);
   const space = await spacesDb.setActive(id);
+
+  // Remember the Space this window leaves, for the toggle hotkey
+  noteSpaceSwitch(win, getWindowActiveSpaceId(win), id);
 
   // Track the active space per-window (not globally)
   windowActiveSpaceId[win.id] = id;
@@ -2087,6 +2102,19 @@ export async function setActiveSpace(win, id) {
   lastActiveTabBySpace[win.id][id] = target;
 
   emitReplaceState(win);
+}
+
+// Ctrl/Cmd+Shift+S: switch this window to the Space it showed most recently — pressing it again
+// toggles back. No-op when there's only one Space or nothing to toggle to.
+export function toggleLastSpace(win) {
+  win = getTopWindow(win);
+  const target = toggleTarget(
+    getWindowActiveSpaceId(win),
+    windowSpaceHistory[win.id] || [],
+    (spacesDb.getCachedAll() || []).map((s) => s.id)
+  );
+  if (target === undefined) return;
+  return setActiveSpace(win, target);
 }
 
 // rpc api
