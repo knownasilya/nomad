@@ -1,16 +1,21 @@
 // Internal web API: nomad.browserImport — My Library → Import. Reads Arc's sidebar file on this
-// computer and brings its Spaces in (the mapping is shared/arc-import.mjs). The page names a file
-// only by a path this API gave it (the one it found, or one the user picked), so no nomad:// page
-// can make it read anything else; only nomad://library can import.
+// computer and brings its Spaces in (the mapping is shared/arc-import.mjs), and brings saved
+// passwords in from Arc or a passwords CSV (bg/passwords/arc.ts, ADR-0056 amendment). The page names
+// a file only by a path this API gave it (the one it found, or one the user picked), so no nomad://
+// page can make it read anything else; only nomad://library can import. Passwords go straight into
+// the password store: the page gets counts, never a password, a site or a username.
 
 import fs from 'fs';
 import path from 'path';
-import { app, dialog } from 'electron';
+import { app, dialog, shell } from 'electron';
 import { findWebContentsParentWindow } from '../../lib/electron';
 import * as tabManager from '../../ui/tabs/manager';
 import * as spacePins from '../../ui/space-pins';
 import * as spacesDb from '../../dbs/spaces';
 import * as arc from '../../../../shared/arc-import.mjs';
+import * as arcPasswords from '../../passwords/arc';
+import * as passwordStore from '../../passwords/store';
+import { skippedTotal, summarize, type ImportSet } from '../../../lib/password-import';
 
 const allowed = new Set<string>();
 
@@ -41,6 +46,24 @@ async function readArc(file) {
   if (!stat || !stat.isFile()) throw new Error('Arc’s sidebar file isn’t there anymore');
   if (stat.size > arc.MAX_FILE_BYTES) throw new Error('That file is too big to be Arc’s sidebar');
   return arc.parseArcSidebar(await fs.promises.readFile(file, 'utf8'));
+}
+
+const allowedCsv = new Set<string>();
+
+async function passwordSummary(set: ImportSet<unknown>) {
+  const [logins, never] = await Promise.all([passwordStore.list(), passwordStore.neverList()]);
+  return summarize(set, logins, never);
+}
+
+function csvFile(file) {
+  const f = String(file || '');
+  if (!allowedCsv.has(f)) throw new Error('Pick the passwords file first');
+  return f;
+}
+
+async function importSet(set: ImportSet<string>, opts: any) {
+  const res = await passwordStore.importLogins(set.logins, set.never, { replace: opts?.replace === true });
+  return { ...res, skipped: skippedTotal(set.skipped) };
 }
 
 async function existingSpaces() {
@@ -110,5 +133,60 @@ export default {
       results.push(out);
     }
     return { results };
+  },
+
+  // Passwords
+  // =
+
+  /** What importing Arc's saved passwords would bring in. Reads no password. */
+  async previewArcPasswords() {
+    const status = await passwordStore.encryptionStatus();
+    if (!arcPasswords.canReadArc()) return { supported: false, found: false, status };
+    const files = await arcPasswords.arcLoginFiles();
+    if (!files.length) return { supported: true, found: false, status };
+    const set = await arcPasswords.readArc();
+    return { supported: true, found: true, status, profiles: set.profiles, ...(await passwordSummary(set)) };
+  },
+
+  /** Imports Arc's saved passwords: macOS asks the user to let Nomad use Arc's keychain key. */
+  async importArcPasswords(opts: any = {}) {
+    assertLibrary(this);
+    if (!arcPasswords.canReadArc()) throw new Error('Import Arc’s passwords from a file it exported instead');
+    return importSet(await arcPasswords.openArc(), opts);
+  },
+
+  async pickPasswordsCsv() {
+    const win = this?.sender ? findWebContentsParentWindow(this.sender) : null;
+    const opts: any = {
+      title: 'Choose a passwords file',
+      buttonLabel: 'Choose',
+      filters: [{ name: 'Passwords (CSV)', extensions: ['csv'] }],
+      properties: ['openFile'],
+      defaultPath: app.getPath('downloads'),
+    };
+    const res = win ? await dialog.showOpenDialog(win, opts) : await dialog.showOpenDialog(opts);
+    this?.sender?.focus?.();
+    const file = res.canceled ? null : res.filePaths[0] || null;
+    if (file) allowedCsv.add(file);
+    return file;
+  },
+
+  async previewPasswordsCsv(file) {
+    const f = csvFile(file);
+    const set = await arcPasswords.readCsv(f);
+    return { path: f, status: await passwordStore.encryptionStatus(), ...(await passwordSummary(set)) };
+  },
+
+  async importPasswordsCsv(file, opts: any = {}) {
+    assertLibrary(this);
+    return importSet(await arcPasswords.readCsv(csvFile(file)), opts);
+  },
+
+  /** The CSV holds every password in plain text: once they're in, the user can bin it from here. */
+  async trashPasswordsCsv(file) {
+    assertLibrary(this);
+    const f = csvFile(file);
+    await shell.trashItem(f);
+    allowedCsv.delete(f);
   },
 };

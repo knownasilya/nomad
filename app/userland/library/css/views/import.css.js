@@ -8,6 +8,8 @@ const cssStr = css`
     --import-good-bg: #dcfce7;
     --import-good: #15803d;
     --import-bad-bg: #fee2e2;
+    --import-warn-bg: #fef3c7;
+    --import-warn: #92400e;
   }
 
   @media (prefers-color-scheme: dark) {
@@ -15,6 +17,8 @@ const cssStr = css`
       --import-good-bg: #14532d;
       --import-good: #86efac;
       --import-bad-bg: #450a0a;
+      --import-warn-bg: #422006;
+      --import-warn: #fcd34d;
     }
   }
 
@@ -132,6 +136,67 @@ const cssStr = css`
 
   .group-head {
     margin-top: 4px;
+  }
+
+  .group-head.passwords-head {
+    margin-top: 20px;
+  }
+
+  .actions {
+    gap: 6px;
+  }
+
+  /* Passwords: what macOS will ask, what an import did, the CSV warning. */
+  .note {
+    margin: 10px 0 0 40px;
+    font-size: 12px;
+    color: var(--text-color--light);
+  }
+
+  .note.warn {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 10px;
+    border-radius: 6px;
+    background: var(--import-warn-bg);
+    color: var(--import-warn);
+  }
+
+  .note.warn button {
+    margin-left: auto;
+  }
+
+  button.small {
+    flex-shrink: 0;
+    height: 26px;
+    padding: 0 10px;
+    font-size: 12px;
+  }
+
+  .result {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin: 10px 0 0 40px;
+    font-size: 13px;
+    color: var(--text-color--default);
+  }
+
+  .result .badge {
+    flex-basis: 22px;
+    width: 22px;
+    height: 22px;
+    border-radius: 6px;
+    font-size: 11px;
+  }
+
+  .card.source + .card.source {
+    margin-top: -6px;
+  }
+
+  .hint a {
+    color: var(--mods-accent);
   }
 `;
 export default cssStr;

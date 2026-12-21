@@ -15,6 +15,7 @@ import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
 import { isLogin, makeLogin, originOf, MAX_PASSWORD, type Login } from '../../lib/passwords';
+import type { IncomingLogin, ImportResult } from '../../lib/password-import';
 
 const FILE = 'passwords.json';
 
@@ -153,6 +154,80 @@ export function save({ origin, username, password }: { origin: string; username:
     await persist();
     events.emit('changed');
     return rec;
+  });
+}
+
+/**
+ * Bring in logins from another browser or a CSV (bg/passwords/arc.ts), kept in one write. A login
+ * Nomad has (same origin and username) with the same password is left alone; with a different one,
+ * Nomad’s is kept unless `replace`. `neverSites` adds Never sites that have no login.
+ */
+export function importLogins(
+  incoming: IncomingLogin[],
+  neverSites: string[] = [],
+  { replace = false } = {}
+): Promise<Omit<ImportResult, 'skipped'>> {
+  return serial(async () => {
+    const status = await encryptionStatus();
+    if (!status.ok) throw new Error(status.reason || 'No keychain');
+    const out = { added: 0, updated: 0, same: 0, kept: 0, never: 0, failed: 0 };
+    const byKey = new Map([...logins.values()].map((l) => [`${l.rec.origin}\n${l.rec.username}`, l]));
+    const now = new Date().toISOString();
+    for (const l of incoming) {
+      if (originOf(l.origin + '/') !== l.origin || !l.password || l.password.length > MAX_PASSWORD) {
+        out.failed++;
+        continue;
+      }
+      const old = byKey.get(`${l.origin}\n${l.username}`);
+      if (old) {
+        let current: string | null = null;
+        try {
+          current = await decrypt(old.secret);
+        } catch {}
+        if (current === l.password) {
+          out.same++;
+          continue;
+        }
+        if (!replace && current !== null) {
+          out.kept++;
+          continue;
+        }
+      }
+      let secret: string;
+      try {
+        secret = (await safeStorage.encryptStringAsync(l.password)).toString('base64');
+      } catch {
+        out.failed++;
+        continue;
+      }
+      const rec = old
+        ? makeLogin({ ...old.rec, updatedAt: now })
+        : makeLogin({
+            id: crypto.randomUUID(),
+            origin: l.origin,
+            username: l.username,
+            createdAt: l.createdAt || now,
+            updatedAt: l.updatedAt || l.createdAt || now,
+            lastUsedAt: l.lastUsedAt,
+          });
+      const entry = { rec, secret };
+      logins.set(rec.id, entry);
+      byKey.set(`${rec.origin}\n${rec.username}`, entry);
+      never.delete(rec.origin);
+      if (old) out.updated++;
+      else out.added++;
+    }
+    const withLogin = new Set([...logins.values()].map((l) => l.rec.origin));
+    for (const origin of neverSites) {
+      if (originOf(origin + '/') !== origin || withLogin.has(origin) || never.has(origin)) continue;
+      never.add(origin);
+      out.never++;
+    }
+    if (out.added || out.updated || out.never) {
+      await persist();
+      events.emit('changed');
+    }
+    return out;
   });
 }
 
