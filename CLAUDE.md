@@ -82,9 +82,12 @@ A program on this machine can call the same two tools over MCP at `http://127.0.
 ## WebMCP page tools (`document.modelContext`)
 
 Nomad polyfills the [WebMCP](https://webmachinelearning.github.io/webmcp/) standard so a page can
-register tools the built-in AI assistant can call. The polyfill (`@mcp-b/webmcp-polyfill`) is
-injected into every eligible page's **main world** by `app/fg/webview-preload/model-context.js`
-(same technique as `prompt.js`); tool descriptors + invocations are bridged to bg by
+register tools the built-in AI assistant can call. The polyfill (`@mcp-b/webmcp-polyfill` 7, the W3C
+`@w3c/webmcp-polyfill` plus declarative form tools) is injected into every eligible page's **main
+world** by `app/fg/webview-preload/model-context.js` (same technique as `prompt.js`). The current draft
+has `document.modelContext` only; the preload keeps `navigator.modelContext` as the same object, with
+no console warning, for pages written to the old draft. It wraps `registerTool` so a tool's own error
+message reaches the model (the polyfill's `executeTool` rejects with a bare `OperationError`); tool descriptors + invocations are bridged to bg by
 `app/bg/web-apis/bg/model-context.ts` (pure helpers split into `webmcp-schema.ts` +
 `webmcp-invoke.ts`, both unit-tested). `bg/ai.ts` `runChat` lists them in the `page` domain of
 `search` on a local turn with page tools enabled. `execute` calls one as `nomad.page.<registeredName>(params)`.

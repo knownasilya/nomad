@@ -523,33 +523,60 @@ declare const experimental: Nomad.Experimental | undefined;
 // scripts can register tools that Nomad's AI assistant may call. See
 // nomad.dev/src/content/docs/docs/api/developers/webmcp.md.
 declare namespace WebMCP {
+  interface ToolAnnotations {
+    readOnlyHint?: boolean;
+    untrustedContentHint?: boolean;
+    consequentialHint?: boolean;
+  }
   interface ToolDefinition {
     name: string;
+    title?: string;
     description: string;
     /** JSON Schema for the tool's arguments. */
     inputSchema?: object;
+    /** JSON Schema for what execute returns. */
+    outputSchema?: object;
     /** Runs in the page; return { content: [{ type: 'text', text }] } (or a string). */
-    execute: (args: any) => any | Promise<any>;
+    execute: (input: any, options: { signal: AbortSignal }) => any | Promise<any>;
+    annotations?: ToolAnnotations;
   }
-  interface RegisteredTool {
-    name: string;
-    description: string;
-    inputSchema?: object;
+  interface Tool {
+    readonly name: string;
+    readonly title: string;
+    readonly description: string;
+    readonly inputSchema: object | null;
+    readonly outputSchema: object | null;
+    readonly origin: string;
+    readonly source: Window | null;
+    readonly annotations: ToolAnnotations | null;
   }
-  interface ModelContext {
+  interface ModelContext extends EventTarget {
     /** Register a tool. Pass { signal } and abort it to unregister. */
-    registerTool(tool: ToolDefinition, opts?: { signal?: AbortSignal }): Promise<void>;
-    getTools(): Promise<RegisteredTool[]>;
-    executeTool(tool: RegisteredTool | string, argsJson: string): Promise<any>;
-    addEventListener(type: 'toolchange', listener: () => void): void;
-    removeEventListener(type: 'toolchange', listener: () => void): void;
+    registerTool(
+      tool: ToolDefinition,
+      options?: { signal?: AbortSignal; exposedTo?: string[] }
+    ): Promise<void>;
+    getTools(options?: { fromOrigins?: string[] }): Promise<Tool[]>;
+    /** Runs a tool from getTools(); resolves to its result as JSON text. */
+    executeTool(tool: Tool, input?: object, options?: { signal?: AbortSignal }): Promise<string>;
+    ontoolchange: ((ev: Event) => any) | null;
+    addEventListener(
+      type: 'toolchange' | 'toolactivated' | 'toolcancel',
+      listener: (ev: Event) => any,
+      options?: boolean | AddEventListenerOptions
+    ): void;
+    removeEventListener(
+      type: 'toolchange' | 'toolactivated' | 'toolcancel',
+      listener: (ev: Event) => any,
+      options?: boolean | EventListenerOptions
+    ): void;
   }
 }
 interface Document {
   readonly modelContext?: WebMCP.ModelContext;
 }
 interface Navigator {
-  /** @deprecated use document.modelContext */
+  /** @deprecated The WebMCP draft moved this to document.modelContext; Nomad keeps it as the same object. */
   readonly modelContext?: WebMCP.ModelContext;
 }
 `;
