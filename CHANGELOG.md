@@ -2,6 +2,22 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+## [1.79.0](https://github.com/knownasilya/nomad/compare/v1.78.0...v1.79.0) (2026-12-21)
+
+
+### Features
+
+* **ai:** suggest Jobs and secrets; Jobs post each run in a chat ([3a6f65b](https://github.com/knownasilya/nomad/commit/3a6f65b4a8d24c5214c2c6c12ca3455343610ceb))
+* **import:** import an Arc Space into any Space ([c6d0694](https://github.com/knownasilya/nomad/commit/c6d0694ff267d5c5b987d64ffbbbbc243b43d602))
+* **sidebar:** search field under the view icons that filters the current view ([34adf9a](https://github.com/knownasilya/nomad/commit/34adf9aa90f7c5d32352ae61df0cbd81d5a5aece))
+* **webmcp:** follow the current draft's document.modelContext, keep navigator.modelContext ([bdd893e](https://github.com/knownasilya/nomad/commit/bdd893eb7bf0dbce8e64cb2dc13650fc6f375585))
+
+
+### Bug Fixes
+
+* **desktop:** show the tab for a link from another app ([523ff59](https://github.com/knownasilya/nomad/commit/523ff59afd6fac49af1b4f359dfca29360f137e5))
+* **mobile:** the tab count opens the tab grid again after it stopped responding ([0facd3b](https://github.com/knownasilya/nomad/commit/0facd3b8b0570946e2303646aaa5bd528d5f255d))
+
 ## [1.78.0](https://github.com/knownasilya/nomad/compare/v1.77.2...v1.78.0) (2026-12-21)
 
 
