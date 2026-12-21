@@ -230,10 +230,10 @@ class ShellWindowSidebar extends LitElement {
           </button>
         </div>
         <div class="sidebar-top">
-          ${this._renderViewSwitcher()}
           ${this.view === 'tabs'
             ? html`
-                ${this._renderPins(tiles)}
+                ${this._renderPins(tiles)} ${this._renderViewSwitcher()}
+                ${this._showsPins(tiles) ? html`<div class="tab-separator"></div>` : ''}
                 <button
                   class="new-tab-inline"
                   title="New tab"
@@ -246,7 +246,7 @@ class ShellWindowSidebar extends LitElement {
                   <span class="new-tab-label">New tab</span>
                 </button>
               `
-            : ''}
+            : this._renderViewSwitcher()}
         </div>
         ${this.view === 'tabs'
           ? html`
@@ -277,11 +277,7 @@ class ShellWindowSidebar extends LitElement {
   // A tile opens its pinned tab (opening it again if it was closed); drag tiles to reorder them, or
   // drag a tab onto them to pin it.
   _renderPins(tiles) {
-    const draggingTab =
-      this.draggedTabIndex !== null &&
-      !this.tabs[this.draggedTabIndex]?.isPinned &&
-      this.pinsWritable;
-    if (!tiles.length && !draggingTab) return '';
+    if (!this._showsPins(tiles)) return '';
     return html`
       <div
         class="pins ${tiles.length ? '' : 'empty'}"
@@ -298,8 +294,17 @@ class ShellWindowSidebar extends LitElement {
             )
           : html`<div class="pins-hint">Drop a tab here to pin it</div>`}
       </div>
-      <div class="tab-separator"></div>
     `;
+  }
+
+  // Pins show when there are some, or as a drop target while a tab that isn't pinned is dragged.
+  _showsPins(tiles) {
+    if (tiles.length) return true;
+    return (
+      this.draggedTabIndex !== null &&
+      !this.tabs[this.draggedTabIndex]?.isPinned &&
+      this.pinsWritable
+    );
   }
 
   _renderPin(tile, position) {
@@ -1869,9 +1874,9 @@ ShellWindowSidebar.styles = css`
     text-align: left;
   }
 
-  /* sidebar view modes (SIDEBAR_VIEWS): the switcher sits in .sidebar-top under the header and
-     the chosen view's rows take the place of the tab list. Colors are the tab list's tokens, so
-     light and dark follow like they do everywhere else. */
+  /* sidebar view modes (SIDEBAR_VIEWS): the switcher sits in .sidebar-top, under the pinned
+     pages and above their separator, and the chosen view's rows take the place of the tab list.
+     Colors are the tab list's tokens, so light and dark follow like they do everywhere else. */
 
   .view-switcher {
     display: flex;
