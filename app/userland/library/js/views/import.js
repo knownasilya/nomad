@@ -9,7 +9,8 @@ import importCSS from '../../css/views/import.css.js';
 
 // My Library → Import: bring Arc's Spaces in (nomad.browserImport, bg/web-apis/bg/browser-import.ts;
 // the mapping is shared/arc-import.mjs). Each Arc Space goes into a Nomad Space with its name, made
-// if there's none, and its pinned tabs are bookmarked there in their folders
+// if there's none, or into whichever Space the user picks on its row (or a new one), and its pinned
+// tabs are bookmarked there in their folders
 // (shared/bookmark-folders.mjs). Arc's Favorites stay in Arc. Below that, saved passwords come in
 // from Arc itself (macOS asks to let Nomad use Arc's keychain key) or from a passwords CSV
 // (bg/passwords/arc.ts, ADR-0056 amendment); the page only ever sees counts.
@@ -23,6 +24,8 @@ export class ImportView extends LitElement {
       preview: { type: Object },
       selected: { type: Object },
       pinTabs: { type: Boolean },
+      into: { type: Object }, // { [arcId]: spaceId | 'new' }, only the rows the user changed
+      ownFolder: { type: Boolean },
       state: { type: String }, // 'looking' | 'missing' | 'ready' | 'importing' | 'done'
       error: { type: String },
       results: { type: Array },
@@ -42,6 +45,8 @@ export class ImportView extends LitElement {
     this.preview = null;
     this.selected = new Set();
     this.pinTabs = false;
+    this.into = {};
+    this.ownFolder = true;
     this.state = 'looking';
     this.error = '';
     this.results = [];
@@ -76,6 +81,8 @@ export class ImportView extends LitElement {
       this.file = file;
       this.preview = preview;
       this.selected = new Set(preview.spaces.map((s) => s.arcId));
+      if (file !== this.loaded) this.into = {};
+      this.loaded = file;
       this.results = [];
       this.state = 'ready';
     } catch (err) {
@@ -92,8 +99,8 @@ export class ImportView extends LitElement {
       <link rel="stylesheet" href="nomad://app-stdlib/css/fontawesome.css" />
       <div class="intro">
         Bring your Arc browser’s Spaces into Nomad. Each Arc Space becomes a Nomad Space with the same
-        name, or goes into the one you already have. Its pinned tabs become bookmarks in that Space, in
-        the same folders, and its saved passwords can come too. Arc’s Favorites and Today’s tabs stay
+        name, or goes into the one you already have, or into any Space you pick. Its pinned tabs become
+        bookmarks in that Space, in the same folders, and its saved passwords can come too. Arc’s Favorites and Today’s tabs stay
         in Arc. Importing again adds only what’s new.
       </div>
       ${this.state === 'looking' ? html`<div class="empty">Looking for Arc…</div>` : ''}
@@ -255,9 +262,29 @@ export class ImportView extends LitElement {
       ${spaces.length === 0
         ? html`<div class="empty">This file has no Spaces in it.</div>`
         : html`
-            <div class="group-head"><span class="site">Spaces</span></div>
+            <div class="group-head">
+              <span class="site">Spaces</span>
+              ${this.preview.targets?.length
+                ? html`<select class="all-into" aria-label="Put every Arc Space into" title="Put every Arc Space into"
+                    ?disabled=${busy} @change=${this.onAllInto}>
+                    <option value="" selected>Put all into…</option>
+                    <option value="default">Each its own Space</option>
+                    <option value="new">New Spaces</option>
+                    <optgroup label="One Space">
+                      ${this.preview.targets.map((t) => html`<option value=${String(t.id)}>${t.name}</option>`)}
+                    </optgroup>
+                  </select>`
+                : ''}
+            </div>
             ${repeat(spaces, (s) => s.arcId, (s) => this.renderSpace(s, busy))}
             <div class="options">
+              ${this.anyRenamed()
+                ? html`<label class="check">
+                    <input type="checkbox" .checked=${this.ownFolder} ?disabled=${busy}
+                      @change=${(e) => (this.ownFolder = e.target.checked)} />
+                    In a Space with another name, keep the Arc Space’s bookmarks in a folder named after it
+                  </label>`
+                : ''}
               <label class="check">
                 <input type="checkbox" .checked=${this.pinTabs} ?disabled=${busy}
                   @change=${(e) => (this.pinTabs = e.target.checked)} />
@@ -300,13 +327,53 @@ export class ImportView extends LitElement {
             <div class="title">${s.title}</div>
             <div class="summary">${parts.join(' · ')}</div>
           </div>
-          <div class="into">
-            ${s.into
-              ? html`Into your <strong>${s.into.name}</strong> Space`
-              : html`New Space`}
-          </div>
+          ${this.renderInto(s, busy)}
         </div>
       </label>
+    `;
+  }
+
+  // Where the row's Arc Space goes: the Space with its name (or a new one) until the user picks.
+  intoValue(s) {
+    if (Object.prototype.hasOwnProperty.call(this.into, s.arcId)) return String(this.into[s.arcId]);
+    return s.into ? String(s.into.id) : 'new';
+  }
+
+  // The Space a row goes into, or null for a new one.
+  intoTarget(s) {
+    const v = this.intoValue(s);
+    return v === 'new' ? null : (this.preview.targets || []).find((t) => String(t.id) === v) || null;
+  }
+
+  // Whether a chosen Arc Space goes into a Space named something else.
+  anyRenamed() {
+    return this.preview.spaces.some((s) => {
+      if (!this.selected.has(s.arcId)) return false;
+      const t = this.intoTarget(s);
+      return t && t.name.trim().toLowerCase() !== s.title.trim().toLowerCase();
+    });
+  }
+
+  renderInto(s, busy) {
+    const targets = this.preview.targets || [];
+    const value = this.intoValue(s);
+    const t = this.intoTarget(s);
+    return html`
+      <div class="into">
+        <span class="into-label">Into</span>
+        ${t ? html`<span class="dot small" style="background: ${t.color || 'var(--import-dot)'}" aria-hidden="true"></span>` : ''}
+        <select aria-label="Where ${s.title} goes" title="Where ${s.title} goes" ?disabled=${busy}
+          @change=${(e) => this.onInto(s.arcId, e.target.value)}>
+          <option value="new" ?selected=${value === 'new'}>New Space “${s.newName || s.title}”</option>
+          ${targets.length
+            ? html`<optgroup label="Your Spaces">
+                ${targets.map(
+                  (x) => html`<option value=${String(x.id)} ?selected=${value === String(x.id)}>${x.name}</option>`
+                )}
+              </optgroup>`
+            : ''}
+        </select>
+      </div>
     `;
   }
 
@@ -321,7 +388,7 @@ export class ImportView extends LitElement {
                 <span class="fas fa-fw ${r.error ? 'fa-exclamation' : 'fa-check'}" aria-hidden="true"></span>
               </span>
               <div class="meta">
-                <div class="title">${r.name}</div>
+                <div class="title">${r.title || r.name}</div>
                 <div class="summary">${resultSummary(r)}</div>
                 ${r.error ? html`<div class="error">${r.error}</div>` : ''}
               </div>
@@ -356,6 +423,18 @@ export class ImportView extends LitElement {
     this.selected = next;
   }
 
+  onInto(arcId, value) {
+    this.into = { ...this.into, [arcId]: value };
+  }
+
+  onAllInto(e) {
+    const value = e.target.value;
+    e.target.value = '';
+    if (!value) return;
+    if (value === 'default') this.into = {};
+    else this.into = Object.fromEntries(this.preview.spaces.map((s) => [s.arcId, value]));
+  }
+
   async onImport() {
     this.state = 'importing';
     this.error = '';
@@ -363,8 +442,14 @@ export class ImportView extends LitElement {
       const { results } = await nomad.browserImport.importArc(this.file, {
         spaces: [...this.selected],
         pinTabs: this.pinTabs,
+        into: this.into,
+        ownFolder: this.ownFolder,
       });
       this.results = results;
+      // A row sent to a new Space now names the one it made, so importing again doesn't make another.
+      const into = { ...this.into };
+      for (const r of results) if (r.created && into[r.arcId] === 'new') into[r.arcId] = r.spaceId;
+      this.into = into;
       const failed = results.filter((r) => r.error).length;
       toast.create(
         failed ? `${plural(failed, 'Space')} couldn’t be imported` : `Imported ${plural(results.length, 'Space')}`,
@@ -436,7 +521,7 @@ export class ImportView extends LitElement {
 }
 
 function resultSummary(r) {
-  const parts = [r.created ? 'New Space' : 'Existing Space'];
+  const parts = [r.created ? `New Space “${r.name}”` : `Into ${r.name}`];
   if (r.pins) parts.push(plural(r.pins, 'page') + ' pinned');
   if (r.bookmarks) parts.push(plural(r.bookmarks, 'bookmark') + ' added');
   if (!r.pins && !r.bookmarks && !r.error) parts.push('nothing new');

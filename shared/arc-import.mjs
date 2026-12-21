@@ -23,7 +23,8 @@
 //
 // How it maps (My Library → Import, app/bg/web-apis/bg/browser-import.ts):
 //   Arc Space                → a Nomad Space with the same name (an existing one is reused), its
-//                              color the nearest of SPACE_COLORS
+//                              color the nearest of SPACE_COLORS; or, by choice, any Space the user
+//                              can edit (`into`), or a new one even when the name is taken
 //   Favorites                → left out: the icon row is Arc's, not a Space's (Ilya, 2026-12-14)
 //   pinned tabs              → that Space's bookmarks, in their Arc folders (`folder` "Work/Docs",
 //                              shared/bookmark-folders.mjs); or, by choice, the top-level ones pinned
@@ -31,7 +32,7 @@
 //
 // Pure: no imports but the shared palette. Tests: tests/unit/arc-import.test.js.
 
-import { SPACE_COLORS, cleanSpaceName } from './space-records.mjs';
+import { SPACE_COLORS, SPACE_NAME_MAX, cleanSpaceName } from './space-records.mjs';
 
 export const ARC_FILE = 'StorableSidebar.json';
 export const MAX_FILE_BYTES = 50 * 1024 * 1024;
@@ -289,11 +290,45 @@ export function matchSpace(title, existing = []) {
   return (existing || []).find((s) => cleanSpaceName(s?.name).toLowerCase() === want) || null;
 }
 
+// The Spaces an Arc Space can go into: every Space but one shared with the user to view only.
+// `existing`: [{ id, name, color?, role? }].
+export function targetSpaces(existing = []) {
+  return (existing || [])
+    .filter((s) => s && s.role !== 'viewer')
+    .map((s) => ({ id: s.id, name: cleanSpaceName(s.name) || 'Space', color: s.color || null }));
+}
+
+// A name no Space has yet: `title`, else "title 2", "title 3", …
+export function freeSpaceName(title, existing = []) {
+  const base = cleanSpaceName(title) || 'Space';
+  const taken = new Set((existing || []).map((s) => cleanSpaceName(s?.name).toLowerCase()));
+  if (!taken.has(base.toLowerCase())) return base;
+  for (let n = 2; ; n++) {
+    const tail = ` ${n}`;
+    const name = cleanSpaceName(base.slice(0, SPACE_NAME_MAX - tail.length) + tail);
+    if (!taken.has(name.toLowerCase())) return name;
+  }
+}
+
+// Where the user sent an Arc Space: `into` is a Space id, 'new', or missing (the Space with its
+// name, else a new one). Returns { space (an entry of `existing`) | null, fresh (make one even if
+// the name is taken) }. An id that isn't a target falls back to the default.
+export function resolveInto(title, existing = [], into) {
+  if (into === 'new') return { space: null, fresh: true };
+  if (into !== undefined && into !== null && into !== '') {
+    const want = String(into);
+    const space = targetSpaces(existing).find((s) => String(s.id) === want);
+    if (space) return { space: (existing || []).find((s) => String(s.id) === want), fresh: false };
+  }
+  const match = matchSpace(title, existing);
+  return { space: match && match.role !== 'viewer' ? match : null, fresh: false };
+}
+
 // What the import page lists for each Arc Space: counts and where it goes.
 export function summarize(parsed, existing = []) {
   return (parsed?.spaces || []).map((s) => {
     const tabs = flattenTabs(s.pinned);
-    const into = matchSpace(s.title, existing);
+    const into = resolveInto(s.title, existing).space;
     return {
       arcId: s.arcId,
       title: s.title,
@@ -303,6 +338,7 @@ export function summarize(parsed, existing = []) {
       folders: countFolders(s.pinned),
       today: s.today,
       into: into ? { id: into.id, name: into.name } : null,
+      newName: freeSpaceName(s.title, existing),
     };
   });
 }
@@ -313,9 +349,14 @@ export function summarize(parsed, existing = []) {
 // `opts.pinTabs` (default false) pins the top-level pinned tabs. Every other pinned tab is
 // bookmarked, in its Arc folder (an Arc Space often has 40 to 70 pinned tabs: too many tiles). Pins
 // past the cap become bookmarks too. Arc's Favorites never come across.
+// `opts.into` picks the Space (resolveInto). In a Space with another name, the bookmarks go in a
+// folder named after the Arc Space, so two Arc Spaces in one Nomad Space stay apart, unless
+// `opts.ownFolder` is false. A new Space is named so no other Space has its name.
 export function planSpace(space, existing = [], opts = {}) {
-  const { pinTabs = false } = opts;
-  const into = matchSpace(space.title, existing);
+  const { pinTabs = false, ownFolder = true } = opts;
+  const { space: into, fresh } = resolveInto(space.title, existing, opts.into);
+  const sameName = !into || cleanSpaceName(into.name).toLowerCase() === cleanSpaceName(space.title).toLowerCase();
+  const prefix = ownFolder && !sameName ? space.title.replace(/\//g, '-') : '';
   const tabs = flattenTabs(space.pinned);
   const pins = [];
   const bookmarks = [];
@@ -332,11 +373,12 @@ export function planSpace(space, existing = [], opts = {}) {
     if (!t.folder && pinTabs && pin(t)) continue;
     if (pinned.has(t.url) || marked.has(t.url)) continue;
     marked.add(t.url);
-    bookmarks.push({ href: t.url, title: t.title, folder: t.folder });
+    const folder = prefix ? (t.folder ? `${prefix}/${t.folder}` : prefix) : t.folder;
+    bookmarks.push({ href: t.url, title: t.title, folder });
   }
   return {
     arcId: space.arcId,
-    name: space.title,
+    name: into ? into.name : fresh ? freeSpaceName(space.title, existing) : space.title,
     color: space.color || SPACE_COLORS[0],
     spaceId: into ? into.id : null,
     pins,

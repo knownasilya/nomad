@@ -11,7 +11,6 @@ import { app, dialog, shell } from 'electron';
 import { findWebContentsParentWindow } from '../../lib/electron';
 import * as tabManager from '../../ui/tabs/manager';
 import * as spacePins from '../../ui/space-pins';
-import * as spacesDb from '../../dbs/spaces';
 import * as arc from '../../../../shared/arc-import.mjs';
 import * as arcPasswords from '../../passwords/arc';
 import * as passwordStore from '../../passwords/store';
@@ -66,8 +65,10 @@ async function importSet(set: ImportSet<string>, opts: any) {
   return { ...res, skipped: skippedTotal(set.skipped) };
 }
 
+// Every Space on this computer, with `role` 'viewer' for one shared with the user to view only
+// (shared/arc-import.mjs leaves those out of where an Arc Space can go).
 async function existingSpaces() {
-  return (await spacesDb.list()).map((s) => ({ id: s.id, name: s.name }));
+  return (await tabManager.listSpacesWithShare()).map((s) => ({ id: s.id, name: s.name, color: s.color, role: s.role }));
 }
 
 export default {
@@ -100,27 +101,39 @@ export default {
 
   async previewArc(file) {
     const parsed = await readArc(String(file || ''));
-    return { path: file, spaces: arc.summarize(parsed, await existingSpaces()), skipped: parsed.skipped };
+    const existing = await existingSpaces();
+    return {
+      path: file,
+      spaces: arc.summarize(parsed, existing),
+      targets: arc.targetSpaces(existing),
+      skipped: parsed.skipped,
+    };
   },
 
+  // opts: { spaces: arcId[], pinTabs?, into?: { [arcId]: spaceId | 'new' }, ownFolder? }. An Arc
+  // Space `into` leaves out goes into the Space with its name, else a new one.
   async importArc(file, opts: any = {}) {
     assertLibrary(this);
     const parsed = await readArc(String(file || ''));
     const want = new Set(Array.isArray(opts?.spaces) ? opts.spaces.map(String) : []);
-    const planOpts = { pinTabs: opts?.pinTabs === true };
+    const into = opts?.into && typeof opts.into === 'object' ? opts.into : {};
     const existing = await existingSpaces();
     const results = [];
     for (const space of parsed.spaces) {
       if (!want.has(space.arcId)) continue;
-      const plan = arc.planSpace(space, existing, planOpts);
-      const out: any = { arcId: plan.arcId, name: plan.name, spaceId: plan.spaceId, created: false, pins: 0, bookmarks: 0 };
+      const plan = arc.planSpace(space, existing, {
+        pinTabs: opts?.pinTabs === true,
+        ownFolder: opts?.ownFolder !== false,
+        into: Object.prototype.hasOwnProperty.call(into, space.arcId) ? into[space.arcId] : undefined,
+      });
+      const out: any = { arcId: plan.arcId, title: space.title, name: plan.name, spaceId: plan.spaceId, created: false, pins: 0, bookmarks: 0 };
       try {
         if (!out.spaceId) {
           const made = await tabManager.createSpace({ name: plan.name, color: plan.color }, { waitForDrive: true });
           out.spaceId = made.id;
           out.created = true;
-          // A second Arc Space with the same name goes into this one.
-          existing.push({ id: made.id, name: made.name });
+          // A second Arc Space with the same name goes into this one, unless it asks for a new one.
+          existing.push({ id: made.id, name: made.name, color: made.color, role: null });
         }
         if (plan.pins.length) {
           await spacePins.pinAll(out.spaceId, plan.pins);
