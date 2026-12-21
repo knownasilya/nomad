@@ -4,7 +4,7 @@ import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 import { WebView } from 'react-native-webview'
 import type { WebViewNavigation } from 'react-native-webview'
 import type { ShouldStartLoadRequest } from 'react-native-webview/lib/WebViewTypes'
-import { router, useFocusEffect } from 'expo-router'
+import { router, useFocusEffect, useNavigation } from 'expo-router'
 import { captureRef } from 'react-native-view-shot'
 import * as Clipboard from 'expo-clipboard'
 import AsyncStorage from '@react-native-async-storage/async-storage'
@@ -79,6 +79,7 @@ import webViewInsets from '../modules/nomad-webview-insets'
 import webViewWindows from '../modules/nomad-webview-windows'
 import browserIntents, { type SharedText } from '../modules/nomad-browser-intents'
 import { pagesToKeep } from '../lib/keptPages'
+import { planGridTap, routesOverBrowser } from '../lib/tabGrid'
 import { SAVED_TABS_KEY, parseSavedTabs, saveSpaceTabs, saveTab, isBlank, type SavedTab, type SavedTabs } from '../lib/savedTabs'
 import { sharedAddress, isWebLink, isUnusedTab, desktopUserAgent, menuLink } from '../lib/browserIntents'
 import { findJs } from '../lib/findInPage'
@@ -1403,17 +1404,39 @@ export default function Browser () {
   }, [captureActive])
 
   // Open the tab grid (app/tabs.tsx). The capture gets a short head start so the current tab's
-  // card shows what was just on screen; a slow one lands in the grid when it finishes.
-  const gridOpening = useRef(false)
+  // card shows what was just on screen; a slow one lands in the grid when it finishes. A grid the
+  // router still holds over this screen when the tab count is tapped never showed or went away on
+  // screen; it is dropped first, or the new grid would open behind it (lib/tabGrid.ts).
+  const navigation = useNavigation()
+  const gridOpeningSince = useRef(0)
+  const gridPushedAt = useRef(0)
   const openTabGrid = useCallback(async () => {
-    if (gridOpening.current) return
-    gridOpening.current = true
-    Keyboard.dismiss()
-    leaveAddress()
-    await Promise.race([captureActive(true), new Promise((resolve) => setTimeout(resolve, 400))])
-    router.push('/tabs')
-    gridOpening.current = false
-  }, [captureActive, leaveAddress])
+    const tap = planGridTap({
+      now: Date.now(),
+      openingSince: gridOpeningSince.current,
+      pushedAt: gridPushedAt.current,
+      over: routesOverBrowser(navigation.getState())
+    })
+    if (tap.action === 'wait') return
+    gridOpeningSince.current = Date.now()
+    try {
+      Keyboard.dismiss()
+      leaveAddress()
+      await Promise.race([captureActive(true), new Promise((resolve) => setTimeout(resolve, 400))])
+      const state = navigation.getState()
+      const over = routesOverBrowser(state)
+      if (over > 0 && state) {
+        console.warn(`tab grid: ${over} screen(s) the router held over the browser weren't on screen; closing them`, state.routes.map((r) => r.name).join(' > '))
+        navigation.dispatch({ type: 'POP', payload: { count: over }, target: state.key })
+      }
+      router.push('/tabs')
+      gridPushedAt.current = Date.now()
+    } catch (err) {
+      console.warn('tab grid: could not open it', err)
+    } finally {
+      gridOpeningSince.current = 0
+    }
+  }, [captureActive, leaveAddress, navigation])
 
   const focusAddressOnReturn = useRef(false)
 
