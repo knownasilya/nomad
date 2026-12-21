@@ -7,6 +7,9 @@ import {
   matchSpace,
   summarize,
   planSpace,
+  targetSpaces,
+  freeSpaceName,
+  resolveInto,
 } from '../../shared/arc-import.mjs';
 
 // A StorableSidebar.json shaped like a recent Arc's (1.7x): alternating id/object lists, a newer
@@ -247,5 +250,74 @@ describe('planSpace', () => {
     expect(plan.pins).toHaveLength(100);
     expect(plan.bookmarks).toHaveLength(5);
     expect(plan.color).toBe('#6c6cff');
+  });
+});
+
+describe('choosing where an Arc Space goes', () => {
+  const { spaces } = parseArcSidebar(sample());
+  const existing = [
+    { id: 1, name: 'Personal', color: '#6c6cff', role: null },
+    { id: 4, name: 'Work', color: '#2b9fd4', role: null },
+    { id: 7, name: 'Family', color: '#e85d4a', role: 'viewer' },
+    { id: 8, name: 'Home', role: 'viewer' },
+  ];
+
+  it('offers every Space but one the user can only view', () => {
+    expect(targetSpaces(existing).map((s) => s.id)).toEqual([1, 4]);
+  });
+
+  it('defaults to the Space with the name, but never one the user can only view', () => {
+    expect(resolveInto('Work', existing)).toEqual({ space: existing[1], fresh: false });
+    expect(resolveInto('Home', existing)).toEqual({ space: null, fresh: false });
+    const [, home] = summarize(parseArcSidebar(sample()), existing);
+    expect(home.into).toBe(null);
+  });
+
+  it('takes a picked Space, a new one, or falls back on an id it can’t write', () => {
+    expect(resolveInto('Home', existing, 1).space).toBe(existing[0]);
+    expect(resolveInto('Home', existing, '1').space).toBe(existing[0]);
+    expect(resolveInto('Work', existing, 'new')).toEqual({ space: null, fresh: true });
+    expect(resolveInto('Work', existing, 7).space).toBe(existing[1]);
+    expect(resolveInto('Work', existing, 99).space).toBe(existing[1]);
+  });
+
+  it('puts the bookmarks in a folder named after the Arc Space in a Space with another name', () => {
+    const plan = planSpace(spaces[0], existing, { into: 1 });
+    expect(plan.spaceId).toBe(1);
+    expect(plan.name).toBe('Personal');
+    expect(plan.bookmarks.map((b) => [b.title, b.folder])).toEqual([
+      ['Nomad repo', 'Work'],
+      ['Pulls', 'Work'],
+      ['Doc A', 'Work/Docs'],
+      ['Spec', 'Work/Docs/Specs'],
+      ['Left', 'Work'],
+      ['Right', 'Work'],
+    ]);
+  });
+
+  it('keeps Arc’s folders as they are when asked, or when the names match', () => {
+    const flat = planSpace(spaces[0], existing, { into: 1, ownFolder: false });
+    expect(flat.bookmarks.map((b) => b.folder)).toEqual(['', '', 'Docs', 'Docs/Specs', '', '']);
+    const same = planSpace(spaces[0], [{ id: 4, name: 'work' }], { into: 4 });
+    expect(same.bookmarks.map((b) => b.folder)).toEqual(['', '', 'Docs', 'Docs/Specs', '', '']);
+  });
+
+  it('still pins the top-level tabs in another Space', () => {
+    const plan = planSpace(spaces[0], existing, { into: 1, pinTabs: true });
+    expect(plan.pins.map((p) => p.title)).toEqual(['Nomad repo', 'Pulls', 'Left', 'Right']);
+    expect(plan.bookmarks.map((b) => b.folder)).toEqual(['Work/Docs', 'Work/Docs/Specs']);
+  });
+
+  it('names a new Space so it doesn’t take another’s name', () => {
+    const plan = planSpace(spaces[0], existing, { into: 'new' });
+    expect(plan.spaceId).toBe(null);
+    expect(plan.name).toBe('Work 2');
+    expect(plan.bookmarks[0].folder).toBe('');
+    expect(freeSpaceName('Work', [...existing, { id: 9, name: 'work 2' }])).toBe('Work 3');
+    expect(freeSpaceName('Garden', existing)).toBe('Garden');
+    const long = 'x'.repeat(60);
+    expect(freeSpaceName(long, [{ id: 1, name: long }])).toBe('x'.repeat(58) + ' 2');
+    const [work] = summarize(parseArcSidebar(sample()), existing);
+    expect(work.newName).toBe('Work 2');
   });
 });

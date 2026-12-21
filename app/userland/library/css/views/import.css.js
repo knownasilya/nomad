@@ -96,6 +96,45 @@ const cssStr = css`
     color: var(--text-color--light);
   }
 
+  .into {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .into select,
+  .all-into {
+    max-width: 220px;
+    padding: 3px 6px;
+    border: 1px solid var(--border-color--light);
+    border-radius: 6px;
+    background: var(--bg-color--default);
+    color: var(--text-color--default);
+    font: inherit;
+    font-size: 12px;
+    cursor: pointer;
+  }
+
+  .into select:focus-visible,
+  .all-into:focus-visible {
+    outline: 2px solid var(--mods-accent);
+    outline-offset: 1px;
+  }
+
+  .into select {
+    width: 200px;
+  }
+
+  .group-head .all-into {
+    margin-left: auto;
+  }
+
+  .dot.small {
+    flex-basis: 8px;
+    width: 8px;
+    height: 8px;
+  }
+
   .into strong {
     color: var(--text-color--default);
     font-weight: 600;
