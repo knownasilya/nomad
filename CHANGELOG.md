@@ -2,6 +2,20 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+## [1.78.0](https://github.com/knownasilya/nomad/compare/v1.77.2...v1.78.0) (2026-12-21)
+
+
+### Features
+
+* **import:** bring saved passwords in from Arc or a passwords CSV ([14909ff](https://github.com/knownasilya/nomad/commit/14909ffce764879710d4a52f3d3ecda39b846588))
+* **sidebar:** a button switcher between six sidebar views ([802ead5](https://github.com/knownasilya/nomad/commit/802ead50f7acc0335ccde9ba14532af4866f26a1))
+* **spaces:** Ctrl/Cmd+Shift+S toggles between the last two Spaces ([a406c17](https://github.com/knownasilya/nomad/commit/a406c17d7ffe0ca355c626a96d0147b874bb3652))
+
+
+### Bug Fixes
+
+* **tests:** the phone calendar test's weekly Bins stops after 3 times ([1a3770d](https://github.com/knownasilya/nomad/commit/1a3770d9c5892b72f551db7f55b97a1dab22f7f0))
+
 ### [1.77.2](https://github.com/knownasilya/nomad/compare/v1.77.1...v1.77.2) (2026-12-18)
 
 
