@@ -88,3 +88,11 @@ and the UI is My Library → Secrets (`app/userland/library/js/views/secrets.js`
   yet" until the user sets it again.
 - `httpRequest` returns text bodies up to 100,000 characters and describes binary ones. It is the
   user's own AI's only; `fetchUrl` stays for pages' own AI.
+
+## Amendment: the assistant suggests a secret (2026-12)
+
+In the AI Sidebar the model can suggest a secret it needs with `suggestSecret` (ADR-0030 amendment of
+2026-12): a card whose Add secret opens My Library → Secrets with the name, hosts and where it goes
+filled in from the page's address. The user types the value there, as before; no API takes a value
+from the chat or the sidebar, and the card learns only whether a secret by that name is saved
+(`aiShell.secretStatus`).

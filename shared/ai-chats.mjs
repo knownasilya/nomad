@@ -150,3 +150,66 @@ export function sessionRow(id, data, names = {}, words = []) {
 export function sortRows(rows) {
   return rows.filter(Boolean).sort((a, b) => b.updatedAt - a.updatedAt);
 }
+
+// Posts from Jobs (shared/jobs.mjs postTo, ADR-0030 amendment)
+// =
+//
+// A Job tied to a chat adds each run's answer to it as an assistant message with `jobPost`:
+//
+//   { role: 'assistant', content, jobPost: { jobId, runId, title, at, status } }
+//
+// The chat shows it as the Job's, and the model reads it as the Job's when the user replies
+// (historyContent).
+
+const JOB_ID = /^[a-z0-9-]{6,40}$/;
+
+// The message a run posts, or null when the run isn't one.
+export function jobPostMessage(job, run, content) {
+  if (!job || !run || !JOB_ID.test(String(job.id || '')) || !JOB_ID.test(String(run.id || ''))) return null;
+  const text = String(content || '').trim();
+  if (!text) return null;
+  return {
+    role: 'assistant',
+    content: text,
+    jobPost: {
+      jobId: job.id,
+      runId: run.id,
+      title: String(job.title || '').slice(0, MAX_TITLE),
+      at: typeof run.finishedAt === 'string' ? run.finishedAt : new Date().toISOString(),
+      status: run.status === 'error' ? 'error' : 'ok',
+    },
+  };
+}
+
+// A message's post from a Job ({ jobId, runId, title, at, status }), or null.
+export function jobPostOf(m) {
+  const p = m?.jobPost;
+  if (!p || typeof p !== 'object' || !JOB_ID.test(String(p.jobId || '')) || !JOB_ID.test(String(p.runId || '')))
+    return null;
+  return {
+    jobId: p.jobId,
+    runId: p.runId,
+    title: typeof p.title === 'string' ? p.title.slice(0, MAX_TITLE) : '',
+    at: typeof p.at === 'string' ? p.at : '',
+    status: p.status === 'error' ? 'error' : 'ok',
+  };
+}
+
+// `messages` with `msg` added at the end, unless that run already posted there (the same list then).
+export function addJobPost(messages, msg) {
+  const list = Array.isArray(messages) ? messages : [];
+  const post = jobPostOf(msg);
+  if (!post) return list;
+  if (list.some((m) => jobPostOf(m)?.runId === post.runId)) return list;
+  return [...list, msg];
+}
+
+// What the model reads for a message: a Job's post says whose it is, so the assistant doesn't
+// take it for its own answer.
+export function historyContent(m) {
+  const post = jobPostOf(m);
+  const text = textOf(m);
+  if (!post) return text;
+  const when = post.at ? ` (${post.at.slice(0, 16).replace('T', ' ')} UTC)` : '';
+  return `[Posted in this chat by the user's Job “${post.title || 'Job'}”${when}${post.status === 'error' ? ', which failed' : ''}:]\n\n${text}`;
+}

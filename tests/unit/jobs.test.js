@@ -128,6 +128,7 @@ describe('normalizeSchedule', () => {
     expect(normalizeSchedule('last day of the month 18:00')).toEqual({ kind: 'monthly', dates: [-1], times: ['18:00'] });
     expect(normalizeSchedule('tomorrow 9:00', now)).toEqual({ kind: 'once', at: at(31, 9).toISOString() });
     expect(normalizeSchedule('in 2 hours', now)).toEqual({ kind: 'once', at: at(30, 12).toISOString() });
+    expect(normalizeSchedule('in 45 seconds', now)).toEqual({ kind: 'once', at: new Date(now.getTime() + 45_000).toISOString() });
     expect(normalizeSchedule('2026-11-02 09:00', now)).toEqual({ kind: 'once', at: new Date(2026, 10, 2, 9).toISOString() });
     expect(normalizeSchedule('Nov 5 at noon', now)).toEqual({ kind: 'once', at: new Date(2026, 10, 5, 12).toISOString() });
     expect(normalizeSchedule('0 8 * * 1-5')).toEqual({ kind: 'cron', expr: '0 8 * * 1-5' });

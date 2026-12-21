@@ -225,7 +225,7 @@ export type ChatRun = { text: string; mention?: string; link?: string }
 export interface ChatReaction { emoji: string; count: number; mine: boolean; by: string[] }
 export interface ChatMessage {
   type: 'nomad/chat-message'; id: string; channel: string; by: string; name?: string; text: string; thread: string | null
-  mentions?: string[]; at: string; editedAt?: string; deleted?: boolean; ai?: 'ask' | 'answer'
+  mentions?: string[]; at: string; editedAt?: string; deleted?: boolean; ai?: 'ask' | 'answer' | 'job'; job?: { id: string; title: string }
   author: string; runs: ChatRun[]; reactions?: ChatReaction[]
   // On a channel's page (top-level messages): its thread's replies.
   replies?: number; lastReplyAt?: string | null; repliers?: string[]

@@ -39,6 +39,7 @@ import * as homeDash from '../../../../shared/home-dashboard.mjs';
 import * as hl from '../../../../shared/home-layout.mjs';
 import { localWallTime, isDateTime } from '../../../../shared/calendar.mjs';
 import * as inbox from '../../hyper/inbox';
+import * as spaceChat from '../../hyper/space-chat';
 import * as autobases from '../../hyper/autobases';
 import * as permissions from '../../ui/permissions';
 import * as personas from '../../ui/personas';
@@ -1053,7 +1054,8 @@ export default {
     return jobs.clearRuns(id);
   },
 
-  // ({ id?, title?, prompt?, source?, writes?, schedule?, notify?, timeLimit?, enabled?, runHere? }) -> record.
+  // ({ id?, title?, prompt?, source?, writes?, postTo?, schedule?, notify?, timeLimit?, enabled?, runHere? }) -> record.
+  // `postTo` is { chat?: boolean (keep the AI chat it posts in, or false to stop), channel?: { space, id } | null }.
   // `timeLimit` is the minutes a run may go on with nobody watching (null for the default). A
   // new Job runs on this Device and reads the Reader of the calling page's Space. `source` is a drive
   // URL to read now (the user's own drive stays live, anyone else's is copied), { url, module, prompt }
@@ -1084,12 +1086,30 @@ export default {
       source = { url, live: false, module, prompt: text };
     }
     const writes = f.writes === undefined ? undefined : await resolveJobWrites(f.writes, space || null);
+    // Where its runs post: the AI chat it was tied to (kept or taken away here; the AI Sidebar ties
+    // one) and a channel of a shared Space's chat, which only the user picks, here or on the
+    // assistant's card. The channel must be one this computer can post in.
+    let postTo;
+    if (f.postTo !== undefined) {
+      const prev = id ? jobs.get(id) : null;
+      const chat = f.postTo?.chat === undefined ? prev?.postTo?.chat || null : f.postTo?.chat ? prev?.postTo?.chat || null : null;
+      let channel = null;
+      const want = f.postTo?.channel;
+      if (want) {
+        const found = await spaceChat.channelNamed(String(want.space || ''), String(want.id || ''));
+        if (!found) throw new Error('That channel is gone, or its Space has no chat on this computer');
+        if (!found.writable) throw new Error('This computer can’t post in that Space’s chat yet');
+        channel = { space: want.space, id: found.id, name: found.name, spaceName: vaultApps.spaceNameOf(want.space) || '' };
+      }
+      postTo = chat || channel ? { ...(chat ? { chat } : {}), ...(channel ? { channel } : {}) } : null;
+    }
     return jobs.save({
       id,
       title,
       prompt,
       source,
       writes,
+      postTo,
       schedule,
       notify,
       audience,
@@ -1098,6 +1118,12 @@ export default {
       runHere: !!runHere,
       space: f.id ? undefined : space,
     });
+  },
+
+  // The channels a Job may post its runs in (the Jobs editor): [{ space, spaceName, channels: [{ id,
+  // name }] }], one per shared Space whose chat this computer can write.
+  async jobChannels() {
+    return spaceChat.jobChannels();
   },
 
   // A schedule as the Jobs editor has it (an object, a phrase or cron), checked: { schedule, when,

@@ -99,6 +99,8 @@ const blank = () => ({
   sharedSpaceName: null, // that Space's name, when the Job's Space is shared
   timeLimit: DEFAULT_TIME_LIMIT, // minutes a run may go on with nobody watching
   enabled: true,
+  postChat: null, // { id, space, title }: the AI chat its runs post in (tied from the AI sidebar)
+  channel: '', // '<space>:<channel id>': the Space Chat channel its runs post in, '' for none
   error: '',
 });
 
@@ -117,6 +119,7 @@ export class JobsView extends LitElement {
       sharedSpace: { type: Object }, // { space, name }: this Space is shared, so a Job can notify everyone in it
       live: { type: Object }, // the open Job's run going on now: bg job-chat.js progress(), or null
       stopping: { type: Object }, // a Set of Job ids the user stopped, until their run ends
+      channels: { type: Array }, // where a Job may post: [{ space, spaceName, channels: [{ id, name }] }]
     };
   }
 
@@ -136,6 +139,7 @@ export class JobsView extends LitElement {
     this.secrets = [];
     this.live = null;
     this.stopping = new Set();
+    this.channels = null; // loaded when the editor first opens
     this.liveJobId = null; // the Job whose progress this.liveWatch follows
     this.liveWatch = null;
     this.openId = new URLSearchParams(location.search).get('id') || null;
@@ -335,6 +339,7 @@ export class JobsView extends LitElement {
       parts.push(j.notify === 'auto' ? `notifies ${who} when it finds something` : `notifies ${who}`);
     }
     if (j.source?.changed) parts.push('a newer version is in its drive');
+    if (j.postTo?.chat || j.postTo?.channel) parts.push(j.postTo.channel ? `posts in #${j.postTo.channel.name}` : 'posts in an AI chat');
     const w = j.writes;
     if (w?.notes || w?.reader || w?.drives?.length) parts.push('can change things');
     if (w?.pages?.length) parts.push(`uses ${w.pages.length === 1 ? w.pages[0].site : `${w.pages.length} sites`}`);
@@ -352,6 +357,7 @@ export class JobsView extends LitElement {
               <div class="prompt">${j.prompt}</div>`
           : ''}
         ${this.renderGrants(j)}
+        ${this.renderPostTo(j)}
         ${j.here
           ? ''
           : html`<div class="elsewhere">
@@ -498,6 +504,85 @@ export class JobsView extends LitElement {
   }
 
   // What a Job may change on its own, and the sites it may use.
+  // Where each run is posted besides its history (shared/jobs.mjs postTo): an AI chat, a channel.
+  renderPostTo(j) {
+    const p = j.postTo;
+    if (!p?.chat && !p?.channel) return '';
+    return html`
+      <div class="label">Posts each run in</div>
+      <ul class="grants">
+        ${p.chat
+          ? html`<li>
+              <span class="fas fa-fw fa-comment"></span> The AI chat <strong>${p.chat.title || 'from the AI sidebar'}</strong>
+              <button class="link" title="Open the chat in the AI sidebar" @click=${() => this.onOpenChat(p.chat)}>Open</button>
+            </li>`
+          : ''}
+        ${p.channel
+          ? html`<li>
+              <span class="fas fa-fw fa-hashtag"></span> <strong>#${p.channel.name}</strong>${p.channel.spaceName ? html` in ${p.channel.spaceName}` : ''},
+              <span class="muted">as you, for everyone in that Space to read</span>
+            </li>`
+          : ''}
+      </ul>
+    `;
+  }
+
+  async onOpenChat(chat) {
+    try {
+      await nomad.aiChats.open(chat.id, { space: chat.space });
+    } catch (err) {
+      toast.create(cleanError(err), 'error');
+    }
+  }
+
+  // The editor's "Post each run in" block. The AI chat is tied from the AI sidebar; a channel is
+  // the user's pick here.
+  renderPostEditor(e, set) {
+    if (this.channels === null) {
+      this.channels = [];
+      nomad.vault
+        .jobChannels()
+        .then((list) => (this.channels = list || []))
+        .catch(() => (this.channels = []));
+    }
+    const groups = this.channels || [];
+    const known = groups.some((g) => g.channels.some((c) => `${g.space}:${c.id}` === e.channel));
+    return html`
+      <div class="block">
+        <div class="label">
+          Post each run in
+          <span class="hint">Besides its history here. Ask the assistant in a chat to post a Job there.</span>
+        </div>
+        ${e.postChat
+          ? html`<div class="post-chat">
+              <label class="check">
+                <input type="checkbox" checked @change=${(ev) => !ev.target.checked && set({ postChat: null })} />
+                The AI chat <strong>${e.postChat.title || 'from the AI sidebar'}</strong>
+              </label>
+            </div>`
+          : ''}
+        <select aria-label="Space Chat channel" @change=${(ev) => set({ channel: ev.target.value })}>
+          <option value="" ?selected=${!e.channel}>No Space Chat channel</option>
+          ${groups.map(
+            (g) => html`<optgroup label=${g.spaceName}>
+              ${g.channels.map(
+                (c) => html`<option value=${`${g.space}:${c.id}`} ?selected=${e.channel === `${g.space}:${c.id}`}>
+                  #${c.name} · ${g.spaceName}
+                </option>`
+              )}
+            </optgroup>`
+          )}
+          ${e.channel && !known ? html`<option value=${e.channel} selected>#${e.channelName || 'its channel'}</option>` : ''}
+        </select>
+        ${e.channel
+          ? html`<div class="hint-row">Each run’s answer is your message in that channel, marked as this Job’s, for everyone in the Space to read. Keep private things out of its prompt.</div>`
+          : groups.length
+            ? ''
+            : html`<div class="hint-row">A shared Space with a chat lets a Job post there.</div>`}
+      </div>
+    `;
+  }
+
   renderGrants(j) {
     const w = j.writes;
     if (!w) return '';
@@ -787,6 +872,8 @@ export class JobsView extends LitElement {
             : ''}
         </div>
 
+        ${this.renderPostEditor(e, set)}
+
         <div class="block">
           <div class="label">
             Time limit
@@ -992,6 +1079,9 @@ export class JobsView extends LitElement {
       sharedSpaceName: j.sharedSpaceName || null,
       timeLimit: j.timeLimit || DEFAULT_TIME_LIMIT,
       enabled: j.enabled,
+      postChat: j.postTo?.chat || null,
+      channel: j.postTo?.channel ? `${j.postTo.channel.space}:${j.postTo.channel.id}` : '',
+      channelName: j.postTo?.channel?.name || '',
     };
     if (s?.kind === 'interval') {
       const hours = s.minutes % 60 === 0;
@@ -1116,6 +1206,10 @@ export class JobsView extends LitElement {
         notify: e.notify,
         ...(e.sharedSpaceName ? { audience: e.audience } : {}),
         timeLimit: e.timeLimit,
+        postTo: {
+          chat: !!e.postChat,
+          channel: e.channel ? { space: e.channel.split(':')[0], id: e.channel.split(':')[1] } : null,
+        },
       });
       this.editing = null;
       this.openId = rec.id;

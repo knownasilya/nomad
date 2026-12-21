@@ -20,8 +20,11 @@
 // - Each Job keeps its newest KEEP_HISTORY runs as its history, the newest KEEP_RUNS with their
 //   whole answer (shared/jobs.mjs afterRun). The user can clear it (clearRuns).
 //
+// - A Job can post each run where the user said (`postTo`: one of their AI chats, a channel of a
+//   shared Space's chat; job-posts.ts). It posts once the run is saved (shared/jobs.mjs postsRun).
+//
 // The turn itself is passed in by setup() ({ runTurn }), as auto-names takes completeText, so this
-// module doesn't import ai.ts (which imports this one through ai-vault.ts).
+// module doesn't import ai.ts (which imports this one through ai-vault.ts). So is `postRun`.
 
 import { powerMonitor } from 'electron';
 import { EventEmitter } from 'events';
@@ -41,6 +44,8 @@ const TICK_MS = 30_000;
 export const events = new EventEmitter();
 
 let runTurn = null;
+/** @type {null | ((job: any, run: any, prevRun: any) => Promise<any>)} */
+let postRun = null;
 let jobs = new Map(); // id -> record
 let runs = new Map(); // jobId -> runs, newest first
 let watchedBase = null;
@@ -54,9 +59,10 @@ const running = new Map(); // jobId -> AbortController
 const attempted = new Map(); // jobId -> ISO time
 let draining = false;
 
-/** @param {{ runTurn: (job: any, opts: { signal: AbortSignal, notify: (n: any) => void, trigger: string, lastRun: any, changes: any[], needs: any[], watch: any, onGrant: (writes: any) => Promise<any>, chat: { id: string | null }, outcome: { stopped: boolean }, onWatch: (watching: boolean) => void }) => Promise<{ output: string, sourceHash?: string | null }> }} opts */
+/** @param {{ runTurn: (job: any, opts: { signal: AbortSignal, notify: (n: any) => void, trigger: string, lastRun: any, changes: any[], needs: any[], watch: any, onGrant: (writes: any) => Promise<any>, chat: { id: string | null }, outcome: { stopped: boolean }, onWatch: (watching: boolean) => void }) => Promise<{ output: string, sourceHash?: string | null }>, postRun?: (job: any, run: any, prevRun: any) => Promise<any> }} opts */
 export function setup(opts) {
   runTurn = opts.runTurn;
+  postRun = opts.postRun || null;
   refresh();
   vault.events.on('changed', () => refresh());
   setInterval(tick, TICK_MS).unref?.();
@@ -168,7 +174,8 @@ export { ownKey };
 // Device.
 // `source` is what job-source.ts read from a drive (shared/jobs.mjs makeSource), null to drop it.
 // `writes` is what the Job may change (shared/jobs.mjs normalizeWrites), null for nothing.
-/** @param {{ id?: string, title?: string, prompt?: string, source?: any, writes?: any, schedule?: any, notify?: string, audience?: string, timeLimit?: number | null, enabled?: boolean, space?: string, runHere?: boolean }} fields */
+// `postTo` is where its runs are posted (shared/jobs.mjs normalizePostTo), null for nowhere.
+/** @param {{ id?: string, title?: string, prompt?: string, source?: any, writes?: any, postTo?: any, schedule?: any, notify?: string, audience?: string, timeLimit?: number | null, enabled?: boolean, space?: string, runHere?: boolean }} fields */
 export function save(fields) {
   const run = writes.then(async () => {
     const { runHere, ...rest } = fields;
@@ -426,6 +433,13 @@ async function runOne(job, trigger, watch = null) {
     runs.set(job.id, keep);
   } catch (err) {
     logger.warn('Could not save a Job’s run', { id: job.id, error: err?.message });
+  }
+  // Where the user told the Job to post (an AI chat, a Space's channel). The Job as it is now, so
+  // a place the user took away while it ran gets nothing.
+  if (postRun && jobs.get(job.id)?.postTo) {
+    await postRun(jobs.get(job.id), run, prevRun).catch((err) =>
+      logger.warn('Could not post a Job’s run', { id: job.id, error: err?.message })
+    );
   }
   // A Job that notifies its shared Space tells everyone in it, too.
   const shared = jl.spaceNotification(job, run);

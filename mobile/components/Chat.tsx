@@ -349,7 +349,7 @@ export default function Chat ({ visible, onClose, apps, onVaultChange, onChatEve
             {row.head ? (
               <View style={s.msgMeta}>
                 <Text style={s.author} numberOfLines={1}>{name}</Text>
-                {m.ai ? <View style={s.aiTag}><Icon name='robot' size={10} color={t.accent} /><Text style={s.aiTagText}>{m.ai === 'answer' ? 'Assistant' : 'Asked the Assistant'}</Text></View> : null}
+                {m.ai ? <View style={s.aiTag}><Icon name='robot' size={10} color={t.accent} /><Text style={s.aiTagText}>{m.ai === 'answer' ? 'Assistant' : m.ai === 'job' ? (m.job?.title ? `Job: ${m.job.title}` : 'A Job') : 'Asked the Assistant'}</Text></View> : null}
                 <Text style={s.time}>{timeLabel(m.at)}</Text>
               </View>
             ) : null}

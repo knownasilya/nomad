@@ -1047,7 +1047,7 @@ export const CAPABILITIES = [
           description:
             'Optional. null to run only by hand (the default), or a phrase: "daily 08:00", "weekdays 9:00 and 17:00", ' +
             '"Mondays and Fridays 6pm", "every 2 hours", "every 30 minutes from 9:00 to 17:00 on weekdays", "monthly on ' +
-            'the 1st and 15th at 9am", "last day of the month 18:00", "tomorrow 9:00", "in 2 hours", "2026-11-02 09:00", ' +
+            'the 1st and 15th at 9am", "last day of the month 18:00", "tomorrow 9:00", "in 2 hours", "in 45 seconds" (checked every 30 seconds), "2026-11-02 09:00", ' +
             'or a five-field cron expression ("0 8 * * 1-5"). Or an object: { "kind": "interval", "minutes": 120, ' +
             '"from"?: "09:00", "to"?: "17:00", "days"?: [1,2,3,4,5] }; { "kind": "daily", "times": ["08:00","17:00"], ' +
             '"days"?: [...] }; { "kind": "monthly", "dates": [1, 15, -1], "times": ["09:00"] } (-1 = last day); ' +
@@ -1068,6 +1068,13 @@ export const CAPABILITIES = [
             'Raise it for long work (a big site update, many pages). A run the user watches (Run with me) has no limit.',
         },
         enabled: { type: 'boolean', description: 'Optional. On (default) or paused' },
+        chat: {
+          type: ['string', 'null'],
+          enum: ['this', null],
+          description:
+            'Optional. "this" posts each run\'s answer in this chat (the AI Sidebar\'s), so the user reads and answers it ' +
+            'here; null stops posting in a chat. Only the user picks a Space Chat channel, in My Library → Jobs.',
+        },
         writes: {
           type: ['object', 'null'],
           description:
@@ -1116,6 +1123,80 @@ export const CAPABILITIES = [
       required: [],
     },
     gates: { personal: true },
+  },
+  // Cards in the AI Sidebar the user makes something from with a click (app/lib/ai-suggestions.ts):
+  // the model suggests, the user decides. Only a turn that draws them has these (`suggest`).
+  {
+    name: 'suggestJob',
+    description:
+      'Suggest a Job to the user as a card under your answer, with a Create Job button: nothing is saved until they ' +
+      'click it, and their click is their yes to everything the card shows, so it asks no permission now. Use it when ' +
+      'a Job would help and the user hasn\'t asked you to make one: they want something every day or week, ask to be ' +
+      'told when something changes, or ask for the same thing again. When they ask you to make a Job, use saveJob. ' +
+      'The fields are saveJob\'s (write `prompt` as a complete instruction: each run gets it alone, with no chat ' +
+      'history). `postHere: true` posts each run\'s answer in this chat, so the user reads and answers it here. ' +
+      '`channel` posts each run in a channel of one of the user\'s shared Spaces\' chats, when the user asked for that ' +
+      'channel by name. `secrets` names secrets the Job needs (listSecrets); one the user doesn\'t have yet, suggest ' +
+      'with suggestSecret too.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        title: { type: 'string', description: 'A short name, e.g. "Morning digest"' },
+        prompt: { type: 'string', description: 'What the AI does each run, as a complete instruction' },
+        why: { type: 'string', description: 'One sentence the card shows: why this Job helps the user' },
+        schedule: { description: 'As saveJob\'s: null (by hand), a phrase like "weekdays 8:00", or an object' },
+        notify: { type: 'string', enum: ['always', 'auto', 'never'], description: 'As saveJob\'s. Default "always"' },
+        timeLimit: { type: ['integer', 'null'], description: 'As saveJob\'s' },
+        writes: { type: ['object', 'null'], description: 'As saveJob\'s: what it may change. Give only what the task needs' },
+        secrets: {
+          type: 'array',
+          items: { type: 'string' },
+          description: 'Optional. Names of the secrets the Job may use, e.g. ["GITHUB_TOKEN"]',
+        },
+        postHere: { type: 'boolean', description: 'Optional. Post each run\'s answer in this chat' },
+        channel: {
+          type: 'object',
+          description: 'Optional. A channel of a shared Space\'s chat the user named, to post each run in',
+          properties: {
+            space: { type: 'string', description: 'The Space\'s name' },
+            channel: { type: 'string', description: 'The channel\'s name, e.g. "general"' },
+          },
+          required: ['space', 'channel'],
+        },
+      },
+      required: ['title', 'prompt'],
+    },
+    gates: { personal: true, suggest: true },
+  },
+  {
+    name: 'suggestSecret',
+    description:
+      'Suggest a secret (an API key or token) for the user to add, as a card under your answer: its Add secret button ' +
+      'opens My Library → Secrets with the name, the sites and where it goes in a request filled in, and the user ' +
+      'pastes the value there. You never see it. Use it when a request needs a key the user has no secret for ' +
+      '(listSecrets), instead of asking them to paste one. Then use it with httpRequest by name once they say it\'s saved.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        name: { type: 'string', description: 'Capital letters, digits and _, e.g. "GITHUB_TOKEN"' },
+        hosts: {
+          type: 'array',
+          items: { type: 'string' },
+          description: 'The hosts it may be sent to, e.g. ["api.github.com"]. Leave out for a secret that is a whole URL',
+        },
+        inject: {
+          type: 'object',
+          description:
+            'Optional. Where it goes: { "in": "header", "name": "Authorization", "format": "Bearer {value}" } (the ' +
+            'default), { "in": "query", "name": "api_key" }, { "in": "body", "name": "token" }, or { "in": "url" } (a webhook URL)',
+        },
+        note: { type: 'string', description: 'Optional. A few words My Library shows with it, e.g. "GitHub, read-only"' },
+        why: { type: 'string', description: 'One sentence the card shows: what it is for' },
+        docs: { type: 'string', description: 'Optional. The https page where the user makes the key' },
+      },
+      required: ['name', 'why'],
+    },
+    gates: { personal: true, suggest: true },
   },
   {
     name: 'runJob',
@@ -1414,7 +1495,9 @@ const TAB_DRIVE_ARG = {
 // linuxGrowTurn, ADR-0050 amendment 4). It adds growLinuxMachine.
 // `assetsChange`: the turn can show the prompts to change and remove Assets: every turn but a phone
 // too old to know them. It adds updateAsset and deleteAsset.
-/** @param {{ allowWrite?: boolean, allowVision?: boolean, remote?: boolean, personal?: boolean, tab?: boolean, job?: false | { extra?: string[], pages?: boolean }, secrets?: boolean, memory?: boolean, scratch?: boolean, terminal?: boolean, linux?: boolean, linuxGrow?: boolean, assetsChange?: boolean }} [opts] */
+// `suggest`: the turn draws suggestion cards (the AI Sidebar; app/lib/ai-suggestions.ts). It adds
+// suggestJob and suggestSecret.
+/** @param {{ allowWrite?: boolean, allowVision?: boolean, remote?: boolean, personal?: boolean, tab?: boolean, job?: false | { extra?: string[], pages?: boolean }, secrets?: boolean, memory?: boolean, scratch?: boolean, terminal?: boolean, linux?: boolean, linuxGrow?: boolean, assetsChange?: boolean, suggest?: boolean }} [opts] */
 export function visibleCapabilities({
   allowWrite = true,
   allowVision = false,
@@ -1429,6 +1512,7 @@ export function visibleCapabilities({
   linux = false,
   linuxGrow = false,
   assetsChange = true,
+  suggest = false,
 } = {}) {
   const jobExtra = job && Array.isArray(job.extra) ? job.extra : []
   return CAPABILITIES.filter((cap) => {
@@ -1447,6 +1531,7 @@ export function visibleCapabilities({
     if (cap.gates?.linux && (!linux || job)) return false
     if (cap.gates?.linuxGrow && (!linuxGrow || job)) return false
     if (cap.gates?.assetsChange && !assetsChange) return false
+    if (cap.gates?.suggest && (!suggest || job)) return false
     if (job && (cap.gates?.personal || cap.gates?.job) && !JOB_CAPS.has(cap.name) && !jobExtra.includes(cap.name)) {
       return false
     }
@@ -1647,7 +1732,7 @@ export function dashboardGuide() {
 const GUIDES = [...splitGuides(API_REFERENCE), genuiPagesGuide(), genuiComponentsGuide(), dashboardGuide()]
 
 export function buildCatalog(opts) {
-  const { allowWrite, allowVision, remote, pageTools, listedDrives, personal, tab, job, secrets, memory, scratch, terminal, linux, linuxGrow, assetsChange, names, skills, packages, ownerId } =
+  const { allowWrite, allowVision, remote, pageTools, listedDrives, personal, tab, job, secrets, memory, scratch, terminal, linux, linuxGrow, assetsChange, suggest, names, skills, packages, ownerId } =
     opts || {}
   const caps = visibleCapabilities({
     allowWrite,
@@ -1667,6 +1752,8 @@ export function buildCatalog(opts) {
     linuxGrow: !!personal && !!linuxGrow,
     // updateAsset and deleteAsset, unless the turn says it can't show their prompts.
     assetsChange: assetsChange !== false,
+    // suggestJob and suggestSecret: the AI Sidebar draws their cards.
+    suggest: !!personal && !!suggest,
   })
   return {
     capabilities: caps,

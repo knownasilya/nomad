@@ -37,6 +37,7 @@ describe('vault tools: permissions', () => {
     // searchDrives reads the user's drives, like readDriveFile: no Vault data, no prompt.
     // runTerminalCommand runs in the drive terminal, which asks the user there before a change.
     // runLinux asks aiLinuxRun for each command (linux-run.ts).
+    // suggestJob and suggestSecret only draw a card: the user's click on it is the yes.
     const gated = CAPABILITIES.filter(
       (c) =>
         c.gates?.personal &&
@@ -45,6 +46,7 @@ describe('vault tools: permissions', () => {
         !c.gates?.terminal &&
         !c.gates?.linux &&
         !c.gates?.linuxGrow &&
+        !c.gates?.suggest &&
         !c.namedDescription &&
         c.name !== 'openTab' &&
         c.name !== 'createDrive' &&

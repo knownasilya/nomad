@@ -66,8 +66,11 @@ export const ASSISTANT_TYPE = 'nomad/chat-assistant-thread';
 export const ASSISTANT_NAME = 'Assistant';
 // What a person types to ask it: @Assistant or @AI.
 export const ASSISTANT_HANDLES = ['assistant', 'ai'];
-// A shared message's `ai`: the asker's question, or the assistant's answer.
-export const AI_KINDS = ['ask', 'answer'];
+// A message's `ai`: the asker's question or the assistant's answer, shared from an Assistant
+// Thread, or 'job': the answer of one of the poster's AI Jobs, which the poster told to post in
+// this channel (shared/jobs.mjs postTo; the message then has `job: { id, title }`).
+export const AI_KINDS = ['ask', 'answer', 'job'];
+const JOB_ID = /^[a-z0-9-]{6,40}$/;
 // An Assistant Thread keeps its newest turns, each up to MAX_TURN_TEXT characters.
 export const MAX_TURNS = 40;
 export const MAX_TURN_TEXT = 20000;
@@ -311,11 +314,11 @@ export function personThumbUrl(person) {
 }
 
 /**
- * @param {{ id: string, channel: string, by: string, name?: string, text: string, thread?: string|null, mentions?: string[], ai?: string|null }} fields
+ * @param {{ id: string, channel: string, by: string, name?: string, text: string, thread?: string|null, mentions?: string[], ai?: string|null, job?: { id: string, title?: string } | null }} fields
  * @param {string} [now]
  */
 export function makeMessage(
-  { id, channel, by, name, text, thread = null, mentions = [], ai = null },
+  { id, channel, by, name, text, thread = null, mentions = [], ai = null, job = null },
   now = new Date().toISOString()
 ) {
   messagePath(channel, id); // validates
@@ -333,6 +336,9 @@ export function makeMessage(
     thread: thread || null,
     mentions: [...new Set((mentions || []).filter(isMemberId))].slice(0, 50),
     ...(AI_KINDS.includes(ai) ? { ai } : {}),
+    ...(ai === 'job' && job && JOB_ID.test(String(job.id || ''))
+      ? { job: { id: job.id, title: oneLine(job.title || '').slice(0, MAX_NAME) } }
+      : {}),
     at: now,
   };
 }
@@ -1112,6 +1118,7 @@ export function createChatStore(adapter, { now = () => Date.now(), rand = random
     mentions = null,
     people: dir = null,
     ai = null,
+    job = null,
   }) {
     assertMember(me, members);
     const ch = await channel(channelId);
@@ -1138,6 +1145,7 @@ export function createChatStore(adapter, { now = () => Date.now(), rand = random
         thread: rootId,
         mentions: mentions || (dir ? findMentions(text, dir) : []),
         ai,
+        job,
       },
       iso()
     );

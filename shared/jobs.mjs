@@ -4,8 +4,8 @@
 // result can notify the user's phone. A Job and each of its runs are Vault records, so every linked
 // Device sees them:
 //
-//   /.vault/jobs/<id>.json                { type, id, title, prompt, source?, writes?, schedule, notify, enabled,
-//                                           device, space, createdAt, updatedAt, scheduleFrom, cleared? }
+//   /.vault/jobs/<id>.json                { type, id, title, prompt, source?, writes?, postTo?, schedule, notify,
+//                                           enabled, device, space, createdAt, updatedAt, scheduleFrom, cleared? }
 //   /.vault/job-runs/<jobId>/<runId>.json { type, id, jobId, title, device, trigger, startedAt, finishedAt,
 //                                           status, output, error?, notification, changes?, needs?, summary?,
 //                                           trimmed?, stopped? }
@@ -66,6 +66,17 @@
 //
 // `notify` is 'always' (every run sends its answer), 'auto' (only when the AI calls notify), or
 // 'never'. A failed run notifies too, once per streak of failures, unless 'never'.
+//
+// `postTo` says where each run's answer is posted, besides the Job's history (ADR-0030 amendment):
+//
+//   postTo: { chat?: { id, space, title }, channel?: { space, id, name, spaceName } }
+//
+// `chat` is one of the user's AI chats (shared/ai-chats.mjs, kept in the Root Drive of Space
+// `space`): the answer is added to it as a message, so the user can reply there and the assistant
+// reads it. `channel` is a channel of a shared Space's chat (shared/space-chat.mjs): the answer is
+// posted there as the user's message, marked as the Job's. Only the user picks a channel (My
+// Library, or a click on the assistant's suggestion card); the AI may tie a Job to the chat it is
+// in, never to a channel. Which runs post is postsRun.
 //
 // Pure: no imports. Used by app/bg/ai/jobs.js (desktop), mobile/backend (the phone) and the phone's UI.
 
@@ -457,11 +468,11 @@ function parseSchedule(text, now) {
     }
   }
 
-  // Once: "in 2 hours", "tomorrow 9:00", "today at 5pm", "2026-11-02 09:00", "Nov 2 9:00", "once …".
-  const rel = /^(?:once )?in (\d+) ?(m|min|mins|minutes?|h|hr|hrs|hours?|d|days?)$/.exec(s);
+  // Once: "in 2 hours", "in 45 seconds", "tomorrow 9:00", "today at 5pm", "2026-11-02 09:00", "Nov 2 9:00", "once …".
+  const rel = /^(?:once )?in (\d+) ?(s|sec|secs|seconds?|m|min|mins|minutes?|h|hr|hrs|hours?|d|days?)$/.exec(s);
   if (rel) {
     const n = Number(rel[1]);
-    const unit = rel[2][0] === 'm' ? 60_000 : rel[2][0] === 'h' ? 3_600_000 : 86_400_000;
+    const unit = { s: 1000, m: 60_000, h: 3_600_000 }[rel[2][0]] || 86_400_000;
     return onceAt(new Date(new Date(now).getTime() + n * unit));
   }
   const iso = /\b(\d{4})-(\d{2})-(\d{2})(?:[t ](\d{1,2}):(\d{2}))?\b/.exec(s);
@@ -747,6 +758,7 @@ export function makeJob(fields, prev = null, now = new Date()) {
   const timeLimit =
     f.timeLimit !== undefined ? normalizeTimeLimit(f.timeLimit) : timeLimitOf(prev);
   const writes = f.writes !== undefined ? normalizeWrites(f.writes) : prev?.writes || null;
+  const postTo = f.postTo !== undefined ? normalizePostTo(f.postTo) : prev?.postTo || null;
 
   const device = f.device !== undefined ? f.device : prev?.device || null;
   if (device != null && !KEY_RE.test(device)) throw new Error('Not a Device key');
@@ -767,6 +779,7 @@ export function makeJob(fields, prev = null, now = new Date()) {
     prompt,
     ...(source ? { source } : {}),
     ...(writes ? { writes } : {}),
+    ...(postTo ? { postTo } : {}),
     schedule,
     notify,
     ...(audience === 'space' ? { audience } : {}),
@@ -790,6 +803,68 @@ export function normalizeTimeLimit(input) {
     throw new Error(`timeLimit is a whole number of minutes from 1 to ${MAX_TIME_LIMIT} (${MAX_TIME_LIMIT / 60} hours)`);
   }
   return n;
+}
+
+// Where a Job posts its runs
+// =
+
+const SESSION_ID = /^[a-z0-9]{1,40}$/;
+const CHANNEL_ID_RE = /^(general|[0-9a-f]{16})$/;
+const MAX_PLACE_NAME = 80;
+
+// A Job's `postTo` as a form or the AI's suggestion card gives it, tidied. Null when it posts
+// nowhere. Throws for a bad chat or channel.
+export function normalizePostTo(input) {
+  if (!input) return null;
+  if (typeof input !== 'object') throw new Error('postTo is { chat?, channel? }');
+  const out = {};
+  if (input.chat) {
+    const c = input.chat;
+    if (!SESSION_ID.test(String(c.id || ''))) throw new Error('Not an AI chat id');
+    if (c.space != null && !KEY_RE.test(String(c.space))) throw new Error('Not a Space key');
+    out.chat = { id: c.id, space: c.space || null, title: clip(c.title, MAX_PLACE_NAME) };
+  }
+  if (input.channel) {
+    const c = input.channel;
+    if (!KEY_RE.test(String(c.space || ''))) throw new Error('A channel names its Space');
+    if (!CHANNEL_ID_RE.test(String(c.id || ''))) throw new Error('Not a channel id');
+    out.channel = {
+      space: c.space,
+      id: c.id,
+      name: clip(c.name, MAX_PLACE_NAME) || c.id,
+      spaceName: clip(c.spaceName, MAX_PLACE_NAME),
+    };
+  }
+  return out.chat || out.channel ? out : null;
+}
+
+// Whether a finished run is posted where the Job posts (postTo): every run that went well, unless
+// the Job tells only when its run calls notify ('auto'), and a failure once per streak, as a
+// notification. A run the user stopped posts nothing: they were there.
+export function postsRun(job, run, prevRun = null) {
+  if (!job?.postTo || !run || run.stopped) return false;
+  if (run.status === 'error') return prevRun?.status !== 'error';
+  if (job.notify === 'auto') return !!run.notification;
+  return true;
+}
+
+// What a run posts: its answer, or why it failed. Never empty.
+export function postText(job, run) {
+  if (run?.status === 'error') {
+    return `The Job “${job?.title || 'Job'}” failed: ${run.error || 'it didn’t finish'}`;
+  }
+  return String(run?.output || '').trim() || `The Job “${job?.title || 'Job'}” ran and had nothing to say.`;
+}
+
+// "Posts to the AI chat “Plan the trip” and #chores in Family": where a Job posts, in words, or ''.
+export function describePostTo(postTo) {
+  const parts = [];
+  if (postTo?.chat) parts.push(postTo.chat.title ? `the AI chat “${postTo.chat.title}”` : 'an AI chat');
+  if (postTo?.channel) {
+    const c = postTo.channel;
+    parts.push(`#${c.name}${c.spaceName ? ` in ${c.spaceName}` : ''}`);
+  }
+  return parts.length ? `Posts to ${parts.join(' and ')}` : '';
 }
 
 // The minutes a Job's run may go on with nobody watching: its own `timeLimit`, or the default (a

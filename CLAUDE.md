@@ -859,7 +859,8 @@ or AI capability reads it. The phone runs the same store (ADR-0051 amendment 2):
 `mobile/backend/lib/space-chat.mjs` over `RPC_APPS` `chat` (it asks for its key through the Vault
 drive-writers flow, and with a `member` grant when it writes the Library), `RPC_CHAT_EVENT` back to
 the UI, `mobile/components/Chat.tsx` (layout in `mobile/lib/chatView.ts`), and local notifications in
-`mobile/lib/useChatNotifications.ts`. Starting a chat, channels and the @Assistant stay on desktop.
+`mobile/lib/useChatNotifications.ts`. Starting a chat, channels and the @Assistant stay on desktop. A message with `ai: 'job'` (and
+`job: { id, title }`) is a run of the poster's Job that they told to post in that channel (ADR-0030 amendment).
 
 **@Assistant in the chat** (ADR-0051 amendment): a message naming @Assistant or @AI
 (`asksAssistant`) is never posted. It is a private Assistant Thread in the asker's Vault
@@ -930,6 +931,16 @@ still counts from the last run. The AI gets `listJobs`/`saveJob`/`runJob`/`delet
 Job, `notify`. Desktop UI is My Library → Jobs (`nomad.vault.listJobs`/…/`watchJobs`). The phone lists
 them (`mobile/components/Jobs.tsx`, `RPC_APPS` `jobs`) and posts local notifications with
 `expo-notifications` for new runs (`mobile/lib/useJobNotifications.ts`); there is no push server.
+The AI Sidebar's assistant can also **suggest** a Job or a secret (`suggestJob`, `suggestSecret`, gate
+`suggest`: only a GenUI turn, never a Job; checks and the card fields `app/lib/ai-suggestions.ts`, I/O
+`app/bg/ai/suggest-tools.ts`, tests `tests/unit/ai-suggestions.test.js`): a card under the answer, kept on
+the message as `suggestions`. Create Job (`aiShell.acceptSuggestion`) saves it as shown with no prompt, the
+click being the yes; Add secret opens My Library → Secrets filled in (`secretFormUrl`), where the user pastes
+the value. A Job can **post each run** (`postTo`, `normalizePostTo`/`postsRun` in `shared/jobs.mjs`;
+`app/bg/ai/job-posts.ts`): into an AI chat (a `jobPost` message, `shared/ai-chats.mjs`, the sidebar adds it on
+`ai-chats-changed` `posted`; the AI ties it with `saveJob({ chat: 'this' })`) or a Space Chat channel (the
+user's message with `ai: 'job'`, `space-chat.ts` `postFromJob`). Only the user picks a channel (My Library's
+Jobs editor, `nomad.vault.jobChannels`, or a click on a card); never let the AI set one (ADR-0030 amendment).
 A Job can come from a drive (`source`): `job.md` is its prompt and `job.js` an `execute`-format module
 run first (`runJobTurn`/`runJobModule` in `ai.ts`, files read by `bg/web-apis/bg/job-source.ts`). The
 user's own drives are live; anyone else's is copied into the record, and a newer version waits for the

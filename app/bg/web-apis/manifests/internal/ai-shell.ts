@@ -22,6 +22,8 @@ export default {
   getLastSessionId: 'promise',
   pinToHome: 'promise',
   liveQuery: 'promise',
+  acceptSuggestion: 'promise',
+  secretStatus: 'promise',
   getPrefs: 'promise',
   savePrefs: 'promise',
 };

@@ -33,6 +33,10 @@ import * as homeLive from './home-live';
 import * as settingsDb from '../../dbs/settings';
 import * as spaceChat from '../../hyper/space-chat';
 import { createSteering } from '../../ai/steering.mjs';
+import * as jobs from '../../ai/jobs';
+import * as secretStore from '../../ai/secret-store';
+import { cleanSuggestion, jobFields } from '../../../lib/ai-suggestions';
+import { jobLink } from '../../../../shared/item-links.mjs';
 
 // The sidebar's one model choice, on this device (ADR-0021).
 const PREFS_SETTING = 'ai_sidebar_prefs';
@@ -443,6 +447,41 @@ export default {
   // sidebar's screen only; the model never sees it.
   async liveQuery(source, args = {}) {
     return homeLive.query({ sender: this.sender }, String(source), args);
+  },
+
+  // Create Job on a Job the assistant suggested (app/lib/ai-suggestions.ts): the user's click is
+  // their yes to all the card showed, so it is saved as it is, with no prompt. It runs on this
+  // computer and reads the window's Space; posts to this chat when the card said so. The secrets
+  // the card named that the user has are let to the Job. Returns { id, title, url, missing }:
+  // `missing` are the secrets it named that the user doesn't have yet.
+  async acceptSuggestion(suggestion, opts: any = {}) {
+    const s = cleanSuggestion(suggestion);
+    if (!s || s.kind !== 'job') throw new Error('That isn’t a Job to make');
+    const space = await vaultApps.spaceKey({ sender: this.sender }).catch(() => null);
+    const chatId = typeof opts.chatId === 'string' && opts.chatId ? opts.chatId : null;
+    const chat =
+      s.postHere && chatId && space
+        ? { id: chatId, space, title: (await chatStore.findSession(this.sender, chatId).catch(() => null))?.title || '' }
+        : null;
+    if (s.postHere && !chat) throw new Error('This chat isn’t saved yet, so a Job can’t post in it. Send a message first.');
+    const rec: any = await jobs.save(jobFields(s, { chat, space }));
+    const missing = [];
+    for (const name of s.secrets) {
+      if (await secretStore.get(name).catch(() => null)) await secretStore.setJobGrant(name, rec.id, true).catch(() => {});
+      else missing.push(name);
+    }
+    return { id: rec.id, title: rec.title, url: jobLink(rec.id), missing };
+  },
+
+  // Which of these secrets the user has saved, { NAME: true | false }: a secret card says Added once
+  // its secret is there. Names only; nothing else about a secret.
+  async secretStatus(names = []) {
+    const out = {};
+    for (const n of (Array.isArray(names) ? names : []).slice(0, 20)) {
+      const name = String(n || '');
+      out[name] = !!(await secretStore.get(name).catch(() => null))?.hasValue;
+    }
+    return out;
   },
 
   async getPrefs() {

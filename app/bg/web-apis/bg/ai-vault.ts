@@ -14,6 +14,7 @@ import { highlightForAi, assertCanHighlight } from '../../ui/highlights';
 import * as mods from '../../ui/mods';
 import * as homeLayout from '../../ui/home-layout';
 import * as jobs from '../../ai/jobs';
+import * as chatStore from '../../ai/chat-store';
 import * as memory from '../../ai/memory';
 import * as aiPackages from '../../ai/packages';
 import * as secretStore from '../../ai/secret-store';
@@ -439,8 +440,22 @@ export async function runVaultTool(
           if (!ok) throw new Error("The user didn't let this Job change those. Save it without `writes`, or ask them.");
         }
       }
+      // `chat: "this"` posts each run in the chat this turn is in (ADR-0030 amendment). A channel stays
+      // as the user set it: only they pick one.
+      let postTo;
+      if (args.chat !== undefined) {
+        const keep = prev?.postTo?.channel ? { channel: prev.postTo.channel } : null;
+        if (args.chat === null) postTo = keep;
+        else if (args.chat === 'this') {
+          if (!origin?.chat || !apps.isSpaceKey(origin?.space)) {
+            throw new Error('chat: "this" is for a chat in the AI Sidebar or the phone’s AI panel. Leave it out here.');
+          }
+          const found = await chatStore.findSession(undefined, origin.chat, origin.space).catch(() => null);
+          postTo = { ...(keep || {}), chat: { id: origin.chat, space: origin.space, title: found?.title || '' } };
+        } else throw new Error('chat is "this" or null');
+      }
       const space = id ? undefined : await readerSpace().catch(() => null);
-      const rec = await jobs.save({ id, title, prompt, source, writes, schedule, notify, timeLimit, enabled, space });
+      const rec = await jobs.save({ id, title, prompt, source, writes, postTo, schedule, notify, timeLimit, enabled, space });
       const row = jobs.list().find((j) => j.id === rec.id) || rec;
       return json({
         ...jobForModel(row, await deviceNamer()),

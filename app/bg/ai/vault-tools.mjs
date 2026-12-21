@@ -11,7 +11,7 @@
 
 import { noteTitle, noteSnippet, sortNotes, makeResolver, findLinks, driveRoot, feedUrl } from '../../../shared/vault-apps.mjs'
 import { PRESETS, normalizeSite, describeMod } from '../../../shared/mods.mjs'
-import { describeNeed, describeSchedule, describeTimeLimit, describeWrites, timeLimitOf, writePermissions } from '../../../shared/jobs.mjs'
+import { describeNeed, describePostTo, describeSchedule, describeTimeLimit, describeWrites, timeLimitOf, writePermissions } from '../../../shared/jobs.mjs'
 import { noteLink, jobLink, modLink } from '../../../shared/item-links.mjs'
 import { PART_CHARS, textPart, partFields, isPartial } from './text-part.mjs'
 import { scratchKey } from './scratch.mjs'
@@ -391,6 +391,8 @@ export function jobForModel(j, deviceName = () => 'another device') {
     // What it may change; it reads and changes nothing else.
     writes: j.writes || null,
     canChange: describeWrites(j.writes),
+    // Where each run is posted (an AI chat, a Space's channel), in words, or ''.
+    postsTo: describePostTo(j.postTo),
     schedule: j.schedule,
     when: describeSchedule(j.schedule),
     notify: j.notify,

@@ -23,6 +23,7 @@ import * as hyperDrives from '../../hyper/drives';
 import * as driveSearch from '../../hyper/drive-search';
 import * as driveHistory from '../../hyper/drive-history';
 import { isVaultTool, runVaultTool } from './ai-vault';
+import { SUGGEST_TOOLS, runSuggestTool } from '../../ai/suggest-tools';
 import * as aiMemory from '../../ai/memory';
 import * as driveAi from '../../ai/drive-ai';
 import * as aiSkills from '../../ai/skills';
@@ -64,6 +65,7 @@ import {
   promptWithResult,
   writeCaps,
   writesInDraft,
+  describePostTo,
 } from '../../../../shared/jobs.mjs';
 import { readJobSource } from './job-source';
 import { completionStreamError } from '../../ai/stream-error.mjs';
@@ -967,7 +969,13 @@ function jobContext(job) {
   const change = may.length
     ? `This Job may change ${may.join('; ')}. Change only what its prompt asks for, and say in your answer what you changed. Nothing else can be changed.`
     : 'This Job changes nothing: it can only read.';
-  return `The Job: “${job.title}”. ${rule} ${change}`;
+  // Where its answer goes besides the Job's history (shared/jobs.mjs postTo): a chat, so it reads
+  // as a message there.
+  const posts = describePostTo(job.postTo);
+  const where = posts
+    ? ` ${posts.replace(/^Posts/, 'Your answer is posted')}${job.postTo?.channel ? ', where the people in that Space read it' : ''}: write it as a message for them.`
+    : '';
+  return `The Job: “${job.title}”. ${rule} ${change}${where}`;
 }
 
 // One plain completion for Nomad's own background work (hyper/auto-names.js): no tools, no
@@ -1178,6 +1186,8 @@ async function runChat(messages, sender, emitter, opts: any = {}) {
     // updateAsset and deleteAsset: everywhere but a phone too old to show their prompts, which
     // would show them as a drive edit (mobile/lib/aiPrompts.ts, `assetsPrompt`).
     assetsChange: opts.stage !== 'phone' || opts.assetsPrompt === true,
+    // suggestJob and suggestSecret: the AI Sidebar draws their cards (genUi says it's the sidebar).
+    suggest: !!opts.genUi && !job,
     ownerId: opts.ownerId,
   });
   // What the AI saves to use again in this chat: the store the caller passes (a Job's run), the
@@ -1620,6 +1630,13 @@ async function executeToolInner(name, args, sender, opts: any = {}) {
   const stagesInDraft = (base) =>
     writeStagesInDraft(ctx, base, draftFor(base) ? { draft: true } : {}).catch(() => false);
   const readOpts = (staged) => (staged ? { draft: true } : {});
+
+  // A Job or a secret the AI suggests as a card in the sidebar (suggest-tools.ts): nothing is
+  // saved, so nothing asks. The user's click makes it.
+  if (SUGGEST_TOOLS.has(name)) {
+    if (!hasCapability(catalog, name)) throw new Error(`${name} is not available here`);
+    return runSuggestTool(name, args || {}, { space: nameSpace, emitter });
+  }
 
   // The user's Notes and Reader (ai-vault.ts): a personal turn only, each after its permission.
   if (isVaultTool(name)) {
