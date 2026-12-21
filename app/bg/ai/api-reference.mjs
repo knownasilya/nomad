@@ -399,7 +399,7 @@ const png = await experimental.capturePage('https://example.com', { width: 1200,
 ## Page-provided tools (WebMCP)
 
 A page can register its own tools with \`document.modelContext.registerTool({ name, description, inputSchema, execute })\`
-(the \`navigator.modelContext\` alias also works). search lists them in the \`page\` domain. Open one with
+(older pages' \`navigator.modelContext\` is the same object). search lists them in the \`page\` domain. Open one with
 \`{ entity: "page:<name>" }\` and execute the module it returns. That module calls \`nomad.page.<name>(params)\`.
 The name is the one the page registered: a page tool named \`search\` is \`nomad.page.search\`, not the search tool.
 The call runs in the page and can only do what the page's own scripts can do. Page tools are unavailable

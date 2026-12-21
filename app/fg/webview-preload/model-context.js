@@ -1,9 +1,11 @@
 /*
 WebMCP (webview preload, isolated world).
 
-Injects the @mcp-b/webmcp-polyfill into the page's MAIN world so page scripts get a real
-`document.modelContext.registerTool(...)` (+ the deprecated `navigator.modelContext` alias),
-then bridges the tools the page registers to the AI agent loop in bg/ai.ts:
+Injects the @mcp-b/webmcp-polyfill (the W3C @w3c/webmcp-polyfill plus declarative form tools)
+into the page's MAIN world so page scripts get a real `document.modelContext.registerTool(...)`,
+then bridges the tools the page registers to the AI agent loop in bg/ai.ts. The May 27, 2026
+WebMCP draft moved `modelContext` from Navigator to Document; pages written before that still
+reach the same object through `navigator.modelContext` (NAVIGATOR_FALLBACK below).
 
   main world (polyfill + shim)  ──register({listTools,executeTool})──►  this module (isolated)
                                                                           │ publishTools()  ─► bg
@@ -30,7 +32,10 @@ const PUBLISH_DEBOUNCE_MS = 50;
 
 function debugOn() {
   try {
-    return window.localStorage && window.localStorage.getItem('nomad-webmcp-debug') === '1';
+    return (
+      window.localStorage &&
+      window.localStorage.getItem('nomad-webmcp-debug') === '1'
+    );
   } catch {
     return false;
   }
@@ -48,7 +53,8 @@ function isEligible() {
     proto === 'nomad:' ||
     proto === 'hyper:' ||
     proto === 'https:' ||
-    (proto === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(window.location.hostname));
+    (proto === 'http:' &&
+      ['localhost', '127.0.0.1', '[::1]'].includes(window.location.hostname));
   if (!okScheme) return false;
   if (!window.isSecureContext) return false;
   if (window.top !== window) return false; // main frame only (v1)
@@ -71,7 +77,12 @@ export function setupModelContext() {
       .then(() => host.listTools())
       .then((list) => {
         const tools = Array.isArray(list) ? list : [];
-        log('publishing', tools.length, 'tool(s):', tools.map((t) => t && t.name).join(', '));
+        log(
+          'publishing',
+          tools.length,
+          'tool(s):',
+          tools.map((t) => t && t.name).join(', '),
+        );
         return mc.publishTools(tools);
       })
       .catch((err) => warn('publish failed', err));
@@ -89,12 +100,16 @@ export function setupModelContext() {
     try {
       if (!host) throw new Error('no page tool host');
       const result = await host.executeTool(name, argsJson);
-      mc.resolveInvocation({ callId, ok: true, result: toPlain(result) }).catch(() => {});
+      mc.resolveInvocation({ callId, ok: true, result: toPlain(result) }).catch(
+        () => {},
+      );
     } catch (err) {
       warn('invoke failed', name, err);
-      mc.resolveInvocation({ callId, ok: false, error: String((err && err.message) || err) }).catch(
-        () => {}
-      );
+      mc.resolveInvocation({
+        callId,
+        ok: false,
+        error: String((err && err.message) || err),
+      }).catch(() => {});
     }
   }
 
@@ -126,29 +141,37 @@ export function setupModelContext() {
 
   webFrame
     .executeJavaScript(
-      ORIGIN_AGENT_CLUSTER_SHIM +
-        `window.__webMCPPolyfillOptions = { installTestingShim: true };\n` +
-        polyfillIifeSource +
-        '\n;' +
-        MAIN_WORLD_BOOTSTRAP
+      polyfillIifeSource + '\n;' + NAVIGATOR_FALLBACK + MAIN_WORLD_BOOTSTRAP,
     )
     .catch((err) => warn('main-world injection failed', err));
 }
 
-// The polyfill refuses registerTool() unless the page is origin-keyed
-// (`window.originAgentCluster !== false`). That check guards against same-site cross-origin
-// pages sharing an agent cluster — a concern that doesn't exist for hyper:// (every drive key
-// is a distinct origin with no registrable-domain siblings). Present it as origin-keyed so
-// registration is allowed. Runs in the main world before the polyfill IIFE; fully guarded.
-const ORIGIN_AGENT_CLUSTER_SHIM = `
-try {
-  if (window.originAgentCluster === false) {
-    Object.defineProperty(window, 'originAgentCluster', {
+// The old draft put the context on `navigator.modelContext`; the current one has it only on
+// `document.modelContext`, and the polyfill no longer installs the old getter. Keep pages written
+// for the old draft working: `navigator.modelContext` is the same object, with no console
+// warning (it logs once under `nomad-webmcp-debug`). Never shadows a native one.
+const NAVIGATOR_FALLBACK = `
+(function () {
+  try {
+    if (!document.modelContext || 'modelContext' in navigator) return;
+    var noted = false;
+    Object.defineProperty(Navigator.prototype, 'modelContext', {
       configurable: true,
-      get: function () { return true; }
+      enumerable: true,
+      get: function () {
+        if (!noted) {
+          noted = true;
+          try {
+            if (localStorage.getItem('nomad-webmcp-debug') === '1') {
+              console.info('[webmcp] navigator.modelContext is the old name; use document.modelContext');
+            }
+          } catch (e) {}
+        }
+        return document.modelContext;
+      }
     });
-  }
-} catch (e) {}
+  } catch (e) {}
+})();
 `;
 
 // Best-effort structured-clone guard before the result crosses RPC (contextBridge already
@@ -161,31 +184,34 @@ function toPlain(value) {
   }
 }
 
-// Runs in the MAIN world, right after the polyfill IIFE. Wires the page-facing modelContext
-// (via the testing shim when present, else the core surface) to `window.__nomadWebmcpBridge`.
+// Runs in the MAIN world, right after the polyfill IIFE. Wires `document.modelContext` to
+// `window.__nomadWebmcpBridge`. `navigator.modelContextTesting` (Chromium's removed preview
+// API, which the polyfill no longer installs) is used only when a native context lacks
+// getTools/executeTool.
 const MAIN_WORLD_BOOTSTRAP = `
 (function () {
   try {
     var bridge = window.__nomadWebmcpBridge;
     if (!bridge) return;
 
-    var testing = navigator.modelContextTesting || null;
     var core = document.modelContext || null;
+    var testing = navigator.modelContextTesting || null;
+    var coreGetTools = !!(core && typeof core.getTools === 'function');
+    var coreExecuteTool = !!(core && typeof core.executeTool === 'function');
 
     var status = {
-      polyfillGlobal: typeof window.WebMCPPolyfill !== 'undefined',
+      polyfillGlobal: typeof window.ModelContext !== 'undefined',
       hasCore: !!core,
-      coreGetTools: !!(core && typeof core.getTools === 'function'),
-      coreExecuteTool: !!(core && typeof core.executeTool === 'function'),
+      coreGetTools: coreGetTools,
+      coreExecuteTool: coreExecuteTool,
+      navigatorFallback: !!core && navigator.modelContext === core,
       hasTesting: !!testing,
-      testingListTools: !!(testing && typeof testing.listTools === 'function'),
-      testingExecuteTool: !!(testing && typeof testing.executeTool === 'function'),
-      secureContext: window.isSecureContext,
-      originAgentCluster: window.originAgentCluster
+      secureContext: window.isSecureContext
     };
     try { bridge.report(status); } catch (e) {}
 
-    if (!testing && !core) {
+    var useCore = coreGetTools && coreExecuteTool;
+    if (!useCore && !(testing && typeof testing.listTools === 'function')) {
       // still expose the inspector so a dev can see WHY it's inert
       try {
         window.__nomadWebmcp = { status: status, tools: function () { return Promise.resolve([]); } };
@@ -194,19 +220,55 @@ const MAIN_WORLD_BOOTSTRAP = `
     }
 
     var notify = function () { try { bridge.notifyChange(); } catch (e) {} };
-    if (testing && typeof testing.addEventListener === 'function') {
-      testing.addEventListener('toolchange', notify);
-    } else if (testing) {
-      testing.ontoolchange = notify;
-    }
     if (core && typeof core.addEventListener === 'function') {
       core.addEventListener('toolchange', notify);
     }
+    if (!useCore) {
+      if (typeof testing.addEventListener === 'function') testing.addEventListener('toolchange', notify);
+      else testing.ontoolchange = notify;
+    }
 
-    // Normalise a tool's inputSchema to a clean, cloneable plain object. The polyfill's
-    // testing shim returns it as a JSON *string* (getTools() returns an object); accept both.
-    // Round-tripping through JSON also strips the page realm's prototype so contextBridge can
-    // clone it.
+    // executeTool() rejects with a bare DOMException ('OperationError') when a tool's callback
+    // throws, which tells the model nothing. Keep the callback's own message per tool name so the
+    // bridge can pass it on.
+    var lastError = {};
+    if (useCore) {
+      try {
+        var proto = Object.getPrototypeOf(core);
+        var register = proto.registerTool;
+        if (typeof register === 'function' && !register.__nomadWrapped) {
+          var wrapped = function (tool) {
+            var args = Array.prototype.slice.call(arguments);
+            if (tool && typeof tool === 'object' && typeof tool.execute === 'function') {
+              var run = tool.execute;
+              var name = tool.name;
+              args[0] = Object.assign({}, tool, {
+                execute: function () {
+                  try {
+                    return Promise.resolve(run.apply(tool, arguments)).catch(function (err) {
+                      lastError[name] = String((err && err.message) || err);
+                      throw err;
+                    });
+                  } catch (err) {
+                    lastError[name] = String((err && err.message) || err);
+                    throw err;
+                  }
+                }
+              });
+            }
+            return register.apply(this, args);
+          };
+          wrapped.__nomadWrapped = true;
+          Object.defineProperty(proto, 'registerTool', {
+            configurable: true, enumerable: true, writable: true, value: wrapped
+          });
+        }
+      } catch (e) {}
+    }
+
+    // Normalise a tool's inputSchema to a clean, cloneable plain object (it may come as a JSON
+    // string). Round-tripping through JSON also strips the page realm's prototype so
+    // contextBridge can clone it.
     var cloneSchema = function (s) {
       if (typeof s === 'string') {
         try { s = JSON.parse(s); } catch (e) { return null; }
@@ -215,52 +277,48 @@ const MAIN_WORLD_BOOTSTRAP = `
       try { return JSON.parse(JSON.stringify(s)); } catch (e) { return null; }
     };
 
+    // getTools() also returns same-origin tools from other frames that load the polyfill
+    // themselves; the bridge is main frame only, so keep this window's own.
+    var ownTools = function () {
+      return Promise.resolve(core.getTools()).then(function (list) {
+        return (list || []).filter(function (t) {
+          return t && (t.source == null || t.source === window);
+        });
+      });
+    };
+
     var host = {
       listTools: function () {
-        var listP, toolsP;
-        try {
-          listP = Promise.resolve(
-            testing && typeof testing.listTools === 'function' ? testing.listTools() : []
-          );
-        } catch (e) { listP = Promise.resolve([]); }
-        try {
-          toolsP = Promise.resolve(
-            core && typeof core.getTools === 'function' ? core.getTools() : []
-          );
-        } catch (e) { toolsP = Promise.resolve([]); }
-
-        return Promise.all([listP, toolsP]).then(function (r) {
-          var fromTesting = r[0] || [];
-          var fromCore = r[1] || [];
-          var schemaByName = {};
-          fromCore.forEach(function (t) {
-            if (t && t.name && t.inputSchema) schemaByName[t.name] = t.inputSchema;
-          });
-          // getTools() parses inputSchema to an object; listTools() leaves it a string.
-          // Prefer core as the base, fall back to the testing shim.
-          var base = fromCore.length ? fromCore : fromTesting;
-          return base.map(function (t) {
-            var schema = (t && t.inputSchema) || schemaByName[t && t.name] || null;
+        var p = useCore ? ownTools() : Promise.resolve(testing.listTools());
+        return p.then(function (list) {
+          return (list || []).map(function (t) {
             return {
               name: t && t.name,
               description: (t && t.description) || '',
-              inputSchema: cloneSchema(schema)
+              inputSchema: cloneSchema(t && t.inputSchema)
             };
           });
         });
       },
       executeTool: function (name, argsJson) {
-        if (testing && typeof testing.executeTool === 'function') {
+        if (!useCore) {
+          if (typeof testing.executeTool !== 'function') {
+            return Promise.reject(new Error('this page has no executable modelContext'));
+          }
           return Promise.resolve(testing.executeTool(name, argsJson, {}));
         }
-        if (core && typeof core.executeTool === 'function' && typeof core.getTools === 'function') {
-          return Promise.resolve(core.getTools()).then(function (list) {
-            var tool = (list || []).find(function (t) { return t && t.name === name; });
-            if (!tool) throw new Error('unknown tool: ' + name);
-            return core.executeTool(tool, argsJson);
+        var input = {};
+        try { input = JSON.parse(argsJson || '{}') || {}; } catch (e) { input = {}; }
+        return ownTools().then(function (list) {
+          var tool = list.find(function (t) { return t.name === name; });
+          if (!tool) throw new Error('unknown tool: ' + name);
+          delete lastError[name];
+          return core.executeTool(tool, input).catch(function (err) {
+            var msg = lastError[name];
+            delete lastError[name];
+            throw new Error(msg || String((err && (err.message || err.name)) || err));
           });
-        }
-        throw new Error('this page has no executable modelContext');
+        });
       }
     };
 
