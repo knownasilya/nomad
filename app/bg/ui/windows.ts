@@ -115,7 +115,6 @@ export async function setup() {
     }
   });
 
-  openURL.setup();
   await tabManager.setup();
 
   app.on('custom-background-tabs-update', (backgroundTabs) => {
@@ -353,6 +352,8 @@ export function createShellWindow(
         setSidebarHidden(win, true);
       }
       tabManager.emitReplaceState(win);
+      // a link that came in while the window loaded goes in after its tabs are restored
+      openURL.windowReady(win);
       win.emit('custom-pages-ready');
 
       // DISABLED
