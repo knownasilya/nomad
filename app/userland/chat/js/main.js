@@ -748,7 +748,7 @@ function renderMessages(msgs, { inThread, newLine = null, after = null }) {
       newShown = true
       out.push(el('div', { class: 'new-line' }, [el('span', {}, ['New'])]))
     }
-    const grouped = !!prev && !isNew && prev.by === m.by && (prev.ai === 'answer') === (m.ai === 'answer') && dayOf(prev.at) === dayOf(m.at) && new Date(m.at) - new Date(prev.at) < 5 * 60e3 && !prev.deleted && !m.deleted && !(prev.replies && !inThread)
+    const grouped = !!prev && !isNew && prev.by === m.by && (prev.ai === 'answer') === (m.ai === 'answer') && (prev.ai === 'job') === (m.ai === 'job') && dayOf(prev.at) === dayOf(m.at) && new Date(m.at) - new Date(prev.at) < 5 * 60e3 && !prev.deleted && !m.deleted && !(prev.replies && !inThread)
     out.push(renderMessage(m, { grouped, inThread }))
     prev = m
   }
@@ -759,6 +759,8 @@ function renderMessage(m, { grouped, inThread }) {
   const mine = m.by === state.ov.memberId
   const editing = state.editing?.id === m.id
   const answer = m.ai === 'answer'
+  // One of the poster's AI Jobs posted it (shared/jobs.mjs postTo): their message, the Job's words.
+  const fromJob = m.ai === 'job'
   const canEdit = mine && !m.deleted && state.ov.canPost && !answer
   const canDelete = !m.deleted && state.ov.canPost && (mine || state.ov.role === 'owner')
   const actions =
@@ -774,7 +776,7 @@ function renderMessage(m, { grouped, inThread }) {
     ? el('div', { class: 'msg-text deleted' }, ['This message was deleted.'])
     : editing
       ? renderEditBox(m)
-      : answer
+      : answer || fromJob
         ? mdNode(m.text, 'msg-text')
         : el('div', { class: 'msg-text' }, [...renderRuns(m.runs || [{ text: m.text }]), m.editedAt ? el('span', { class: 'edited', title: `Edited ${new Date(m.editedAt).toLocaleString()}` }, [' (edited)']) : null])
   const who = m.author || person(m.by)?.name || m.name || 'Someone'
@@ -788,6 +790,7 @@ function renderMessage(m, { grouped, inThread }) {
             answer ? el('span', { class: 'msg-sub' }, [`${mine ? 'your' : who + '’s'} AI, shared by ${mine ? 'you' : who}`]) : null,
             el('span', { class: 'msg-time', title: new Date(m.at).toLocaleString() }, [timeOf(m.at)]),
             m.ai === 'ask' ? el('span', { class: 'chip ai-chip', title: 'Asked the Assistant, then shared' }, [icon('robot'), ' asked the Assistant']) : null,
+            fromJob ? el('span', { class: 'chip ai-chip', title: `Posted by ${mine ? 'your' : who + '’s'} AI Job${m.job?.title ? ` “${m.job.title}”` : ''}` }, [icon('robot'), m.job?.title ? ` Job: ${m.job.title}` : ' a Job']) : null,
           ]),
       body,
       m.reactions?.length ? renderReactions(m) : null,

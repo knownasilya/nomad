@@ -26,6 +26,8 @@ import {
   thoughtLabel,
 } from '../../../shared/ai-steps.mjs';
 import './genui/index.js';
+import { addJobPost, historyContent, jobPostOf } from '../../../shared/ai-chats.mjs';
+import { MAX_SUGGESTIONS, cleanSuggestion, jobCardLine, secretFormUrl } from '../../lib/ai-suggestions';
 
 // Live data for a drawing's Queries: read in bg, shown here, never sent to the model.
 const liveQuery = (source, args) => bg.aiShell.liveQuery(source, args);
@@ -115,6 +117,7 @@ class ShellWindowAiSidebar extends LitElement {
       _attachNote: { state: true },
       _dropping: { state: true },
       _imagesModel: { state: true },
+      _secretKnown: { state: true },
     };
   }
 
@@ -1098,6 +1101,175 @@ class ShellWindowAiSidebar extends LitElement {
     .genui-pin.pinned {
       color: var(--ai-success);
     }
+    /* A Job's run posted in this chat (shared/jobs.mjs postTo). */
+    .job-post {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      margin: 6px 0 -6px;
+      font-size: 11px;
+      color: var(--ai-text-muted);
+    }
+    .job-post a {
+      color: inherit;
+      font-weight: 600;
+      text-decoration: none;
+    }
+    .job-post a:hover {
+      color: var(--ai-text);
+      text-decoration: underline;
+    }
+    .job-post.failed .fas {
+      color: var(--ai-error-text);
+    }
+
+    /* What the assistant suggests making: a Job or a secret (app/lib/ai-suggestions.ts). */
+    .suggest-cards {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      align-self: stretch;
+    }
+    .suggest-card {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      padding: 10px 12px;
+      border: 1px solid var(--ai-border);
+      border-radius: 10px;
+      background: var(--ai-surface);
+      font-size: 12px;
+    }
+    .suggest-card.dismissed {
+      opacity: 0.65;
+    }
+    .suggest-kind {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      font-size: 10px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--ai-accent);
+    }
+    .suggest-title {
+      font-size: 14px;
+      font-weight: 600;
+    }
+    .suggest-title code,
+    .suggest-line code {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 0.92em;
+      background: var(--ai-inline-code-bg);
+      padding: 1px 4px;
+      border-radius: 4px;
+    }
+    .suggest-note {
+      font-weight: normal;
+      color: var(--ai-text-muted);
+    }
+    .suggest-why {
+      color: var(--ai-text);
+      margin-bottom: 2px;
+    }
+    .suggest-line {
+      display: flex;
+      align-items: baseline;
+      gap: 6px;
+      color: var(--ai-text-muted);
+      line-height: 1.4;
+    }
+    .suggest-line .fas,
+    .suggest-line .far {
+      flex: none;
+      font-size: 10px;
+    }
+    .suggest-line.muted {
+      font-size: 11px;
+    }
+    .suggest-prompt {
+      margin-top: 2px;
+    }
+    .suggest-prompt summary {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      cursor: pointer;
+      list-style: none;
+      color: var(--ai-text-muted);
+      font-size: 11px;
+    }
+    .suggest-prompt summary::-webkit-details-marker {
+      display: none;
+    }
+    .suggest-prompt .chevron {
+      font-size: 8px;
+      transition: transform 0.12s;
+    }
+    .suggest-prompt[open] .chevron {
+      transform: rotate(90deg);
+    }
+    .suggest-prompt .body {
+      margin-top: 4px;
+      padding: 6px 8px;
+      border-radius: 6px;
+      background: var(--ai-code-bg);
+      white-space: pre-wrap;
+      font-size: 11px;
+      max-height: 160px;
+      overflow: auto;
+    }
+    .suggest-error {
+      color: var(--ai-error-text);
+      font-size: 11px;
+    }
+    .suggest-actions {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px;
+      margin-top: 6px;
+    }
+    .suggest-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      height: 26px;
+      padding: 0 10px;
+      border: 1px solid var(--ai-border);
+      border-radius: 6px;
+      background: transparent;
+      color: var(--ai-text);
+      font-size: 12px;
+      cursor: pointer;
+    }
+    .suggest-btn:hover:not(:disabled) {
+      background: var(--ai-hover);
+    }
+    .suggest-btn.primary {
+      border-color: var(--ai-accent);
+      background: var(--ai-accent);
+      color: #fff;
+    }
+    .suggest-btn.primary:hover:not(:disabled) {
+      background: var(--ai-accent--hover);
+    }
+    .suggest-btn:disabled {
+      opacity: 0.55;
+      cursor: default;
+    }
+    .suggest-done {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      font-weight: 600;
+      color: var(--ai-success);
+    }
+    .suggest-done.muted {
+      font-weight: normal;
+      color: var(--ai-text-muted);
+    }
     div.genui-pin.error {
       display: flex;
       align-items: center;
@@ -1452,6 +1624,16 @@ class ShellWindowAiSidebar extends LitElement {
     // this sidebar draws that run as it goes.
     this._sessionJob = null;
     this._followingJob = false;
+    // Secret cards: which of their secrets are saved (names only), checked again when the window
+    // comes back, after the user added one in My Library.
+    this._secretKnown = new Map();
+    this._pendingPosts = [];
+    const recheck = () => {
+      const waiting = [...this._secretKnown].filter(([, saved]) => !saved).map(([n]) => n);
+      if (waiting.length) this._checkSecrets(waiting);
+    };
+    window.addEventListener('focus', recheck);
+    this.addEventListener('mouseenter', recheck);
     this._loadedTabUrl = undefined;
     // { url, writable } for the Drive the active tab is really about — resolved async via
     // _loadDriveInfo() since for nomad://editor/explorer it isn't derivable from activeTab.url
@@ -1531,6 +1713,12 @@ class ShellWindowAiSidebar extends LitElement {
   // so the next save doesn't bring it back.
   async onChatsChanged(change = {}) {
     await this._sessionReady;
+    // A Job posted a run in a chat (bg/ai/job-posts.ts). The one open here shows it, and its next
+    // save keeps it; one mid-answer adds it when the answer ends.
+    if (change.posted && change.posted === this.sessionId && change.message) {
+      if (this.streaming) this._pendingPosts = [...(this._pendingPosts || []), change.message];
+      else await this._addPosts([change.message]);
+    }
     if (change.deleted && change.deleted === this.sessionId && !this.streaming) {
       await this._newSession();
     }
@@ -2334,6 +2522,7 @@ class ShellWindowAiSidebar extends LitElement {
       ${m.role === 'user' && m.fromJob
         ? html`<div class="from-job"><span class="fas fa-fw fa-robot"></span> Sent by the Job</div>`
         : ''}
+      ${m.role === 'assistant' ? this._renderJobPost(m) : ''}
       ${m.role === 'assistant' && m.reasoning && m.reasoning.trim()
         ? this._renderReasoning(m, streamingLast)
         : ''}
@@ -2359,9 +2548,194 @@ class ShellWindowAiSidebar extends LitElement {
             @click=${this._onAnswerClick}
             @auxclick=${this._onAnswerClick}
           >${body}</div>`}
+      ${m.suggestions?.length ? this._renderSuggestions(m, i, streamingLast) : ''}
       ${!streamingLast && content ? this._renderActions(m, i) : ''}
       ${m.files && m.files.length ? this._renderCheckpoint(m, i) : ''}
     `;
+  }
+
+  // A Job's run, posted in this chat (shared/jobs.mjs postTo): which Job, and when.
+  _renderJobPost(m) {
+    const post = jobPostOf(m);
+    if (!post) return '';
+    const at = post.at ? new Date(post.at) : null;
+    const when = at && !isNaN(at.getTime())
+      ? at.toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' })
+      : '';
+    return html`<div class="job-post${post.status === 'error' ? ' failed' : ''}">
+      <span class="fas fa-fw fa-robot" aria-hidden="true"></span>
+      <a
+        href="#"
+        title="Open this Job in My Library"
+        @click=${(e) => {
+          e.preventDefault();
+          bg.views.createTab(`nomad://library/jobs?id=${post.jobId}`, { setActive: true });
+        }}
+        >${post.title || 'A Job'}</a
+      >
+      <span>${post.status === 'error' ? 'failed' : 'posted'}${when ? ` · ${when}` : ''}</span>
+    </div>`;
+  }
+
+  // The Jobs and secrets the assistant suggested in an answer (app/lib/ai-suggestions.ts), as
+  // cards: the user makes one with a click. A card's `state` is kept with the answer.
+  _renderSuggestions(m, i, live) {
+    return html`<div class="suggest-cards">
+      ${m.suggestions.map((raw, j) => {
+        const s = cleanSuggestion(raw);
+        if (!s) return '';
+        const state = raw.state || {};
+        return s.kind === 'job'
+          ? this._renderJobCard(s, state, i, j, live)
+          : this._renderSecretCard(s, state, m, i, j, live);
+      })}
+    </div>`;
+  }
+
+  _renderJobCard(s, state, i, j, live) {
+    const extra = [
+      ...s.grants.map((g) => ({ icon: 'fa-pen', text: `May change ${g}` })),
+      ...s.secrets.map((n) => ({ icon: 'fa-key', text: html`May use your secret <code>${n}</code>` })),
+      ...(s.postHere ? [{ icon: 'fa-comment', text: 'Posts each run in this chat' }] : []),
+      ...(s.channel
+        ? [{ icon: 'fa-hashtag', text: `Posts each run in #${s.channel.name}${s.channel.spaceName ? ` in ${s.channel.spaceName}` : ''}, as you` }]
+        : []),
+    ];
+    if (!s.grants.length) extra.unshift({ icon: 'fa-eye', text: 'Only reads: changes nothing' });
+    return html`<div class="suggest-card${state.dismissed ? ' dismissed' : ''}">
+      <div class="suggest-kind"><span class="fas fa-fw fa-robot" aria-hidden="true"></span> Suggested Job</div>
+      <div class="suggest-title">${s.title}</div>
+      ${s.why ? html`<div class="suggest-why">${s.why}</div>` : ''}
+      <div class="suggest-line"><span class="far fa-fw fa-clock" aria-hidden="true"></span> ${jobCardLine(s)}</div>
+      ${extra.map((x) => html`<div class="suggest-line"><span class="fas fa-fw ${x.icon}" aria-hidden="true"></span> ${x.text}</div>`)}
+      <details class="suggest-prompt">
+        <summary><span class="fas fa-chevron-right chevron" aria-hidden="true"></span> What it does each run</summary>
+        <div class="body">${s.prompt}</div>
+      </details>
+      ${state.error ? html`<div class="suggest-error"><span class="fas fa-fw fa-exclamation-circle"></span> ${state.error}</div>` : ''}
+      <div class="suggest-actions">
+        ${state.jobId
+          ? html`<span class="suggest-done"><span class="fas fa-fw fa-check"></span> Created</span>
+              <button
+                class="suggest-btn"
+                title="Open the Job in My Library → Jobs, to change or run it"
+                @click=${() => bg.views.createTab(`nomad://library/jobs?id=${state.jobId}`, { setActive: true })}
+              >
+                Open in My Library
+              </button>`
+          : state.dismissed
+            ? html`<span class="suggest-done muted">Not made</span>
+                <button class="suggest-btn" title="Show the Create Job button again" @click=${() => this._setSuggestionState(i, j, {})}>Undo</button>`
+            : html`<button
+                  class="suggest-btn primary"
+                  title="Make this Job as the card shows it"
+                  ?disabled=${live || this.streaming || state.busy}
+                  @click=${() => this._createSuggestedJob(i, j)}
+                >
+                  <span class="fas fa-fw fa-plus"></span> Create Job
+                </button>
+                <button class="suggest-btn" title="Don’t make this Job" ?disabled=${state.busy} @click=${() => this._setSuggestionState(i, j, { dismissed: true })}>
+                  Not now
+                </button>`}
+      </div>
+      ${state.jobId && state.missing?.length
+        ? html`<div class="suggest-line muted">
+            Add ${state.missing.map((n, k) => html`${k ? ', ' : ''}<code>${n}</code>`)} in My Library → Secrets so it can use
+            ${state.missing.length === 1 ? 'it' : 'them'}.
+          </div>`
+        : ''}
+    </div>`;
+  }
+
+  _renderSecretCard(s, state, m, i, j, live) {
+    const added = !!this._secretKnown.get(s.name);
+    if (!added && !this._secretKnown.has(s.name)) {
+      // Not known yet: asked once, after this render.
+      this._secretKnown.set(s.name, false);
+      queueMicrotask(() => this._checkSecrets([s.name]));
+    }
+    // A Job made from a card in this answer that names this secret gets to use it.
+    const job = (m.suggestions || []).find((x) => x?.kind === 'job' && x.state?.jobId && x.secrets?.includes(s.name));
+    return html`<div class="suggest-card${state.dismissed && !added ? ' dismissed' : ''}">
+      <div class="suggest-kind"><span class="fas fa-fw fa-key" aria-hidden="true"></span> Suggested secret</div>
+      <div class="suggest-title"><code>${s.name}</code>${s.note ? html` <span class="suggest-note">· ${s.note}</span>` : ''}</div>
+      ${s.why ? html`<div class="suggest-why">${s.why}</div>` : ''}
+      <div class="suggest-line">
+        <span class="fas fa-fw fa-globe" aria-hidden="true"></span>
+        Sent only to ${s.hosts.length ? s.hosts.join(', ') : 'its own URL’s site'}, as ${s.where}
+      </div>
+      <div class="suggest-line muted">
+        <span class="fas fa-fw fa-lock" aria-hidden="true"></span> You paste the key in My Library. The assistant never sees it.
+      </div>
+      <div class="suggest-actions">
+        ${added
+          ? html`<span class="suggest-done"><span class="fas fa-fw fa-check"></span> Saved in Secrets</span>`
+          : state.dismissed
+            ? html`<span class="suggest-done muted">Not added</span>
+                <button class="suggest-btn" title="Show the Add secret button again" @click=${() => this._setSuggestionState(i, j, {})}>Undo</button>`
+            : html`<button
+                  class="suggest-btn primary"
+                  title="Open My Library → Secrets with this secret filled in, to paste its value"
+                  ?disabled=${live}
+                  @click=${() => this._openSecretForm(s, i, j, job?.state?.jobId || null)}
+                >
+                  <span class="fas fa-fw fa-key"></span> ${state.opened ? 'Open Secrets again' : 'Add secret…'}
+                </button>
+                ${s.docs
+                  ? html`<button
+                      class="suggest-btn"
+                      title=${`Open ${s.docs} in a new tab, to make the key`}
+                      @click=${() => bg.views.createTab(s.docs, { setActive: true })}
+                    >
+                      Get a key <span class="fas fa-fw fa-external-link-alt"></span>
+                    </button>`
+                  : ''}
+                <button class="suggest-btn" title="Don’t add this secret" @click=${() => this._setSuggestionState(i, j, { dismissed: true })}>
+                  Not now
+                </button>`}
+      </div>
+    </div>`;
+  }
+
+  // A card's state, kept on the answer and saved with the chat.
+  async _setSuggestionState(i, j, state) {
+    const msg = this.messages[i];
+    if (!msg?.suggestions?.[j]) return;
+    const suggestions = [...msg.suggestions];
+    suggestions[j] = { ...suggestions[j], state };
+    this.messages = [...this.messages];
+    this.messages[i] = { ...msg, suggestions };
+    if (!state.busy) await this._saveSession(this.sessionId, this.messages, this._sessionJob);
+  }
+
+  async _createSuggestedJob(i, j) {
+    const raw = this.messages[i]?.suggestions?.[j];
+    if (!raw || raw.state?.jobId) return;
+    await this._setSuggestionState(i, j, { busy: true });
+    try {
+      const { state, ...suggestion } = raw;
+      const res = await bg.aiShell.acceptSuggestion(suggestion, { chatId: this.sessionId });
+      await this._setSuggestionState(i, j, { jobId: res.id, missing: res.missing || [] });
+    } catch (e) {
+      await this._setSuggestionState(i, j, { error: String(e?.message || e).replace(/^Error: /, '') });
+    }
+  }
+
+  async _openSecretForm(s, i, j, job) {
+    bg.views.createTab(secretFormUrl(s, { job }), { setActive: true });
+    await this._setSuggestionState(i, j, { opened: true });
+  }
+
+  // Whether these secrets are saved (names only), for the secret cards' Saved line.
+  async _checkSecrets(names) {
+    try {
+      const got = await bg.aiShell.secretStatus(names);
+      const next = new Map(this._secretKnown);
+      for (const [n, v] of Object.entries(got || {})) next.set(n, !!v);
+      this._secretKnown = next;
+    } catch {
+      /* stays unknown */
+    }
   }
 
   // Under a message: Copy, and on the last answer Regenerate (Retry after a failure), as Nuxt UI's
@@ -2898,7 +3272,8 @@ class ShellWindowAiSidebar extends LitElement {
           .map((m) =>
             m.role === 'user' && m.images?.length
               ? { role: m.role, content: m.content, images: m.images }
-              : { role: m.role, content: m.content }
+              : // A Job's post says whose it is (shared/ai-chats.mjs).
+                { role: m.role, content: historyContent(m) }
           )
       )
     );
@@ -3006,6 +3381,15 @@ class ShellWindowAiSidebar extends LitElement {
             ...msg,
             files: [...msg.files, { drive, path: e.path, priorContent: e.priorContent ?? null }],
           };
+        }
+      } else if (e.phase === 'suggest' && e.suggestion && !job) {
+        // A Job or a secret the assistant suggests (app/lib/ai-suggestions.ts): a card under the
+        // answer, kept with it.
+        const msg = turnMessages[assistantIdx];
+        const s = cleanSuggestion(e.suggestion);
+        if (msg && s && (msg.suggestions || []).length < MAX_SUGGESTIONS) {
+          turnMessages = [...turnMessages];
+          turnMessages[assistantIdx] = { ...msg, suggestions: [...(msg.suggestions || []), s] };
         }
       } else if (e.phase === 'screenshot' && e.imageDataUrl) {
         // The model only gets a text description back from the tool call — show the actual
@@ -3135,6 +3519,12 @@ class ShellWindowAiSidebar extends LitElement {
       }
       sync();
       if (!job) await this._saveSession(turnSessionId, turnMessages, turnJob);
+      // A Job posted in this chat while the answer was being written.
+      if (this._pendingPosts?.length) {
+        const posts = this._pendingPosts;
+        this._pendingPosts = [];
+        if (isCurrent()) await this._addPosts(posts);
+      }
       // A Send now for pictures stopped this turn to send them, but not into another chat.
       const plan = afterTurn(isCurrent() ? left : left.map(({ now, ...q }) => q), {
         answered: !stopped && !failed && isCurrent(),
@@ -3155,6 +3545,15 @@ class ShellWindowAiSidebar extends LitElement {
 
   _stop() {
     if (this._stopChat) this._stopChat();
+  }
+
+  async _addPosts(posts) {
+    let next = this.messages;
+    for (const p of posts) next = addJobPost(next, p);
+    if (next === this.messages) return;
+    this.messages = next;
+    this._followBottom();
+    await this._saveSession(this.sessionId, this.messages, this._sessionJob);
   }
 
   async _revertTurn(msgIndex) {

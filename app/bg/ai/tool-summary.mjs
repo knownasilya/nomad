@@ -39,6 +39,8 @@ const PURPOSES = {
   saveJob: 'save a Job',
   runJob: 'run a Job',
   deleteJob: 'delete a Job',
+  suggestJob: 'suggest a Job',
+  suggestSecret: 'suggest a secret',
   notify: 'notify your phone',
   setJobCard: 'draw its card on your home page',
   listAssets: 'look through your Assets',
@@ -165,6 +167,10 @@ export function toolSummary(name, args) {
     case 'saveJob':
       if (a.title) return a.id ? `Saving the Job ${quote(a.title)}` : `Making the Job ${quote(a.title)}`;
       return a.id ? 'Saving a Job' : 'Making a Job';
+    case 'suggestJob':
+      return a.title ? `Suggesting the Job ${quote(a.title)}` : 'Suggesting a Job';
+    case 'suggestSecret':
+      return a.name ? `Suggesting the secret ${a.name}` : 'Suggesting a secret';
     case 'runJob':
       return 'Running a Job';
     case 'deleteJob':

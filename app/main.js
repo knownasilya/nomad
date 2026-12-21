@@ -31,6 +31,7 @@ import * as noteTopics from './bg/web-apis/bg/note-topics';
 import { remindersBetween } from './bg/web-apis/bg/calendar';
 import { completeText, runJobTurn } from './bg/web-apis/bg/ai';
 import * as aiJobs from './bg/ai/jobs';
+import * as aiJobPosts from './bg/ai/job-posts';
 import * as crawlerHost from './bg/hyper/crawler-host';
 import * as webapis from './bg/web-apis/bg';
 
@@ -267,7 +268,7 @@ app.on('ready', async function () {
   // The AI sorts Notes into topics (the AI page turns it off).
   noteTopics.setup({ complete: completeText });
   // The user's AI Jobs: this Device runs the ones it owns when they're due (Vault records).
-  aiJobs.setup({ runTurn: runJobTurn });
+  aiJobs.setup({ runTurn: runJobTurn, postRun: aiJobPosts.post });
   // OS notifications for Job results, shared-Space notices, and permission prompts nobody sees
   // (Settings → Notifications). A click opens the Job, or brings Nomad forward.
   desktopNotifications.setup({

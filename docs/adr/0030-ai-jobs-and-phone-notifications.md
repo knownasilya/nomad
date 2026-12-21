@@ -150,3 +150,41 @@ runs the user was watching live.
   and `jobs.js` holds the limit off. When the last such window closes, the limit starts again from
   then. The Jobs page's live view says which applies.
 - A run that hits it fails with an error naming the limit and the two ways around it.
+
+## Amendment: suggested Jobs and secrets, and Jobs that post in a chat (2026-12)
+
+The user wants the assistant to offer a Job or a secret when one would help, and a Job to report
+in a particular chat rather than only in its history and a notification.
+
+- **The assistant suggests; the user makes it.** In the AI Sidebar the model has `suggestJob` and
+  `suggestSecret` (`gates: { personal, suggest }`, `suggest` only on a turn that draws GenUI, never a
+  Job, a page, the phone or another program over the loopback MCP). Neither saves anything or asks
+  a permission: `app/bg/ai/suggest-tools.ts` checks the suggestion as it would be saved (rules
+  `app/lib/ai-suggestions.ts`), resolves drive names and a channel, and sends a `suggest` tool
+  event; the sidebar draws a card under the answer and keeps it on the message (`suggestions`, each
+  with its card `state`), so a saved chat shows it again.
+  - A Job card shows the schedule, notifications, everything `writes` lets it change, the secrets it
+    may use and where it posts. **Create Job** (`aiShell.acceptSuggestion`) checks it again and saves
+    it with no prompt: the click is the user's yes to what the card shows. Secrets it names that the
+    user has are let to the Job (`setJobGrant`).
+  - A secret card's **Add secret** opens My Library → Secrets with the name, hosts and where it goes
+    filled in (`secretFormUrl`, `?new=1&name=…&hosts=…&in=…&field=…&format=…&job=…`). The user pastes
+    the value there; it never passes through the chat, the sidebar or the model. The card turns to
+    "Saved in Secrets" once the name exists (`aiShell.secretStatus`, names only).
+  - `saveJob` stays for a Job the user asks for, and still asks.
+- **A Job can post each run** (`postTo` on the record, `normalizePostTo`; which runs post is
+  `postsRun`: every good run, or only notifying ones for `notify: 'auto'`, a failure once a streak,
+  nothing the user stopped). `app/bg/ai/job-posts.ts` posts after the run is saved.
+  - In an **AI chat** (`postTo.chat: { id, space, title }`): the answer is appended to the chat's
+    file in its Space's Root Drive as `{ role: 'assistant', content, jobPost }`
+    (`shared/ai-chats.mjs`), and every sidebar is told (`ai-chats-changed` with `posted`), so one
+    showing the chat adds it and saves it, after the answer it is writing if any. The model reads it
+    with a line saying it's the Job's (`historyContent`). The AI ties a Job to the chat it is in with
+    `saveJob({ chat: 'this' })`, or a card's "Posts each run in this chat".
+  - In a **Space Chat channel** (`postTo.channel: { space, id, name, spaceName }`): the run is the
+    user's message there with `ai: 'job'` and `job: { id, title }` (`shared/space-chat.mjs`,
+    `space-chat.ts postFromJob`), mentioning nobody. This changes ADR-0051's "the AI never posts in
+    the chat" for one case: only **the user** picks the channel, in My Library's Jobs editor
+    (`nomad.vault.jobChannels`) or with a click on a card that names it. The AI's `saveJob` can't set
+    or change a channel.
+  - A post that fails is logged; the run's answer is in its history either way.

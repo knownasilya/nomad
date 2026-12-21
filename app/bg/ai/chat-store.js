@@ -33,6 +33,8 @@ import {
   cleanName,
   namesOf,
   newSessionId as newId,
+  addJobPost,
+  isSessionId,
 } from '../../../shared/ai-chats.mjs';
 import { jobOf } from './job-chat-messages.mjs';
 
@@ -146,6 +148,22 @@ export async function findSession(sender, sessionId, space = null) {
   const names = await readJson(ctx, `${root}/names.json`);
   const named = names && typeof names[sessionId] === 'string' ? names[sessionId] : '';
   return { id: sessionId, title: named || data.title || '' };
+}
+
+// Adds a Job's post (shared/ai-chats.mjs jobPostMessage) to the end of chat `sessionId`, kept in
+// the Root Drive of Space `space` (a key). No page is involved: the Job's runner is the caller.
+// Resolves false when the chat is gone (the user deleted it), true once it is saved (or the run
+// had already posted).
+export async function addPost(space, sessionId, msg) {
+  if (!isSessionId(sessionId) || !/^[0-9a-f]{64}$/.test(String(space || ''))) return false;
+  const ctx = { sender: undefined };
+  const url = `hyper://${space}/.ai-chat/sessions/${sessionId}.json`;
+  const data = await readJson(ctx, url);
+  if (!data || !Array.isArray(data.messages)) return false;
+  const messages = addJobPost(data.messages, msg);
+  if (messages === data.messages) return true;
+  await writeJson(ctx, url, { ...data, messages, id: sessionId, updatedAt: Date.now() });
+  return true;
 }
 
 export async function getLastSessionId(sender) {

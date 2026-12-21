@@ -154,7 +154,8 @@ export default {
   listJobs: 'promise', // -> { jobs: [{ ...job, lastRun, nextRunAt, running, here, deviceName }] }
   listJobRuns: 'promise', // (id) -> runs, newest first, with deviceName and took
   clearJobRuns: 'promise', // (id) -> how many runs were deleted, on every Device
-  saveJob: 'promise', // ({ id?, title?, prompt?, source?, writes?, schedule?, notify?, enabled?, runHere? }) -> record
+  saveJob: 'promise', // ({ id?, title?, prompt?, source?, writes?, postTo?, schedule?, notify?, enabled?, runHere? }) -> record
+  jobChannels: 'promise', // () -> [{ space, spaceName, channels: [{ id, name }] }]: where a Job may post its runs
   previewSchedule: 'promise', // (schedule) -> { schedule, when, next: [ISO, …] }: checked, with its next times
   checkJobSource: 'promise', // (id) -> { url, live, module, prompt, title, hash }: the source's drive now
   deleteJob: 'promise',

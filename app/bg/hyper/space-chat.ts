@@ -481,6 +481,58 @@ export async function deleteAssistant(space: string, channel: string, id: string
 // Unlock: post the thread's questions and answers to the chat as this person's messages (`ai`
 // 'ask' and 'answer'), as a new public thread or under the thread it was asked in. Asked again
 // after that, the new turns are posted only when unlocked again. → { thread }
+// A run of one of the user's Jobs, posted in `channel` because the user told the Job to post there
+// (shared/jobs.mjs postTo, ADR-0030 amendment): the user's message, marked as the Job's. It
+// mentions nobody, as the assistant's shared answers don't, and never asks the Assistant.
+export async function postFromJob(space: string, { channel, text, job }) {
+  const { chat, me, members, dir } = await _writeCtx(space);
+  await _keepPerson(chat).catch(() => {});
+  const name = dir.find((p) => p.memberId === me.memberId)?.name || '';
+  const msg = await chat.store.post({
+    me,
+    members,
+    channel,
+    text: String(text || '').slice(0, sc.MAX_TEXT),
+    name,
+    mentions: [],
+    people: dir,
+    ai: 'job',
+    job: { id: job?.id, title: job?.title || '' },
+  });
+  events.emit('changed', { space });
+  return msg;
+}
+
+// The channel named `name` in the chat of Space `space` (a key), for a Job to post in, or null: {
+// id, name }. The Device must be able to write the chat.
+export async function channelNamed(space: string, name: string) {
+  const chat = await chatFor(space).catch(() => null);
+  if (!chat) return null;
+  const want = String(name || '').trim().replace(/^#/, '').toLowerCase();
+  if (!want) return null;
+  const list = await chat.store.channels();
+  const ch = list.find((c) => c.id === want || String(c.name || '').toLowerCase() === want);
+  return ch ? { id: ch.id, name: ch.name, writable: !!chat.sess.writable } : null;
+}
+
+// The channels a Job may post in, per shared Space this Device can write the chat of (the Jobs
+// editor in My Library): [{ space, spaceName, channels: [{ id, name }] }].
+export async function jobChannels() {
+  const out = [];
+  for (const s of await vault.listSpaces()) {
+    if (!sl.isShared(s) || s.movedTo || s.removed) continue;
+    const chat = await chatFor(s.rootDriveKey).catch(() => null);
+    if (!chat || !chat.sess.writable) continue;
+    const list = await chat.store.channels().catch(() => []);
+    out.push({
+      space: s.rootDriveKey,
+      spaceName: s.name || 'Space',
+      channels: list.map((c) => ({ id: c.id, name: c.name })),
+    });
+  }
+  return out.sort((a, b) => a.spaceName.localeCompare(b.spaceName));
+}
+
 export async function shareAssistant(space: string, channel: string, id: string) {
   const rec = await assistantThread(space, channel, id);
   if (!rec) throw new Error('That assistant thread is gone');

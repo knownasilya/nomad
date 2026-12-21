@@ -61,9 +61,12 @@ export class SecretsView extends LitElement {
     this.status = { ok: true };
     this.filter = undefined;
     const q = new URLSearchParams(location.search);
-    // ?new=1&name=X (a package's missing secret, on the AI page) starts X.
+    // ?new=1&name=X (a package's missing secret, on the AI page) starts X. A secret the assistant
+    // suggested comes filled in (app/lib/ai-suggestions.ts secretFormUrl).
     this.openName = q.get('new') ? null : q.get('name') || null;
-    this.editing = q.get('new') ? { ...blank(), name: (q.get('name') || '').toUpperCase() } : null;
+    this.editing = q.get('new') ? { ...blank(), ...formFields(q) } : null;
+    // A Job made from the assistant's card that uses this secret: ticked once it is saved.
+    this.grantJob = q.get('new') && /^[a-z0-9-]{6,40}$/.test(q.get('job') || '') ? q.get('job') : null;
     this.load();
     // A Job or the AI uses one (lastUsedAt), or a Job refreshes one.
     try {
@@ -354,6 +357,7 @@ export class SecretsView extends LitElement {
     const e = this.editing;
     const hosts = e.hosts.trim();
     try {
+      const grantJob = e.isNew ? this.grantJob : null;
       const rec = await nomad.secrets.save({
         name: e.name,
         create: e.isNew,
@@ -363,6 +367,10 @@ export class SecretsView extends LitElement {
         chat: e.chat,
         value: e.value,
       });
+      if (grantJob) {
+        await nomad.secrets.setJobGrant(rec.name, grantJob, true).catch(() => {});
+        this.grantJob = null;
+      }
       this.editing = null;
       await this.load();
       toast.create(`Saved ${rec.name}`, 'success');
@@ -405,6 +413,32 @@ export class SecretsView extends LitElement {
       toast.create(cleanError(err), 'error');
     }
   }
+}
+
+// A new secret's fields from the page's address: ?name=, &hosts=a,b, &note=, &in= (header, query,
+// body, url), &field= (the header, parameter or body field) and &format= (a header's, with {value}).
+// What isn't there, or doesn't fit, keeps the form's own default; bg checks it all on save.
+function formFields(q) {
+  const out = { name: (q.get('name') || '').trim().toUpperCase().slice(0, 64) };
+  const hosts = q.get('hosts');
+  if (hosts) out.hosts = hosts.split(',').map((h) => h.trim()).filter(Boolean).slice(0, 20).join(', ');
+  const note = q.get('note');
+  if (note) out.note = note.slice(0, 200);
+  const where = q.get('in');
+  const field = (q.get('field') || '').trim();
+  const format = q.get('format') || '';
+  if (where === 'header') {
+    if (field.toLowerCase() === 'authorization' && (!format || format === 'Bearer {value}')) out.sendAs = 'bearer';
+    else {
+      out.sendAs = 'header';
+      if (field) out.header = field;
+      if (format) out.format = format;
+    }
+  } else if (where === 'query' || where === 'body') {
+    out.sendAs = where;
+    if (field) out.param = field;
+  } else if (where === 'url') out.sendAs = 'url';
+  return out;
 }
 
 function sendAsHint(e) {
