@@ -139,7 +139,6 @@ app/bg/lib/mime.js
 app/bg/lib/tail-file.js
 app/bg/lib/zip.js
 app/bg/notes/live-note.mjs
-app/bg/open-url.js
 app/bg/passkeys/ceremony.mjs
 app/bg/passkeys/store.js
 app/bg/quit-teardown.mjs

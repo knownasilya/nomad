@@ -131,8 +131,8 @@ protocol.registerSchemesAsPrivileged([
 app.on('open-url', (e, url) => {
   e.preventDefault(); // we are handling it
   // wait for ready (not waiting can trigger errors)
-  if (app.isReady()) openURL.open(url);
-  else app.on('ready', () => openURL.open(url));
+  if (app.isReady()) openURL.openFromApp(url);
+  else app.on('ready', () => openURL.openFromApp(url));
 });
 
 // handle OS event to open files
@@ -141,8 +141,8 @@ app.on('open-file', (e, filepath) => {
   // wait for ready (not waiting can trigger errors)
   // pathToFileURL: a path with spaces or # in it is a different URL when glued on as is
   const url = pathToFileURL(filepath).href;
-  if (app.isReady()) openURL.open(url);
-  else app.on('ready', () => openURL.open(url));
+  if (app.isReady()) openURL.openFromApp(url);
+  else app.on('ready', () => openURL.openFromApp(url));
 });
 
 app.on('ready', async function () {
@@ -343,7 +343,7 @@ function handleArgv(argv) {
     // look for URLs, windows & linux use argv instead of open-url
     let url = argv.find((v) => v.indexOf('://') !== -1 || v.startsWith('nomad-invite:'));
     if (url) {
-      openURL.open(url);
+      openURL.openFromApp(url);
     }
   }
 }
