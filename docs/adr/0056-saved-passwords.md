@@ -45,4 +45,33 @@ random one that follows the rules the password field states.
 - Logins in frames from another site (a sign-in iframe): top frame only for now.
 - The phone: Android WebView has no hook for a form's submit, and the phone has no keychain-backed
   store yet.
-- Import from another browser or a CSV.
+- Import from another browser or a CSV: done in the amendment below.
+
+## Amendment: importing passwords from Arc or a CSV (2026-12-21)
+
+My Library → Import (the page that brings Arc's Spaces in) has a **Passwords** section.
+
+- **From Arc, on a Mac.** Arc is Chromium: every profile folder under
+  `~/Library/Application Support/Arc/User Data/` (`Default`, `Profile N`) has a `Login Data` SQLite
+  database, and `Login Data For Account` beside it. `app/bg/passwords/arc.ts` reads a copy of each
+  (Arc keeps them open), so the preview counts logins, sites and Never sites without opening a
+  password. **Import passwords** then asks the macOS keychain for the "Arc Safe Storage" item with
+  `/usr/bin/security find-generic-password -w` (macOS shows its own prompt; Deny is a plain error) and
+  opens each value: "v10", AES-128-CBC, IV of 16 spaces, key PBKDF2-SHA1(secret, "saltysalt", 1003, 16).
+  Android app logins, sign-ins with another site (`federation_url`) and empty passwords stay behind;
+  Arc's Never rows become Never sites. The same site and username in two profiles comes once, the
+  newest. Arc for Windows isn't read (its key is behind DPAPI and app-bound encryption): it can export
+  a CSV.
+- **From a CSV.** The user picks a file; Chrome's export (`name,url,username,password,note`, which
+  Arc, Edge and Brave write too), Safari's, Firefox's (with its dates) and Bitwarden's columns are
+  read. After an import the page offers to move the file to the Trash, since it holds every password
+  in plain text.
+- **Into the store.** `store.ts importLogins` keeps them in one write. A login Nomad has (same origin
+  and username) with the same password is left alone; with a different one Nomad's is kept unless the
+  user ticks **Replace passwords Nomad already has**. A new login keeps the source's dates.
+- **What the page sees.** Counts only (`nomad.browserImport.previewArcPasswords`,
+  `importArcPasswords`, `pickPasswordsCsv`, `previewPasswordsCsv`, `importPasswordsCsv`,
+  `trashPasswordsCsv`). Importing and trashing work only from nomad://library, and a CSV is read only
+  at a path the user picked. Rules: `app/lib/password-import.ts` (tests
+  `tests/unit/password-import.test.js`).
+

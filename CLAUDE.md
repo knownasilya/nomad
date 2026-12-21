@@ -780,6 +780,11 @@ Space goes into the Nomad Space with its name (made if there's none, color the n
 `spacePins.addBookmarks`). `pinTabs` (a box on the page) also pins the top-level pinned tabs; it is off
 because an Arc Space often has dozens. Arc's Favorites (one icon row per Arc profile, shared by its
 Spaces) and Today tabs stay in Arc.
+The same page imports **saved passwords** (ADR-0056 amendment): from Arc's own Chromium `Login Data`
+in every profile on a Mac (`app/bg/passwords/arc.ts`, which asks the keychain for "Arc Safe Storage"),
+or from a passwords CSV the user picks; rules `app/lib/password-import.ts` (tests
+`tests/unit/password-import.test.js`), kept by `bg/passwords/store.ts` `importLogins`. The page gets
+counts only, never a password, site or username.
 
 **Bookmark folders.** A bookmark record's `folder` is a path (`Dev/Docs`); a folder exists while a
 bookmark is in it (no folder records). Rules are `shared/bookmark-folders.mjs` (`cleanFolder`,

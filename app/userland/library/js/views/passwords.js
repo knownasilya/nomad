@@ -79,7 +79,8 @@ export class PasswordsView extends LitElement {
         When you sign in to a site, Nomad offers to save the password. To fill one in, or to make a
         strong new one, right-click the password field. Passwords stay on this computer, encrypted
         with its keychain: they don’t sync to your other devices or go into shared spaces, and the
-        AI can’t read them.
+        AI can’t read them. To bring passwords in from Arc or a CSV file, go to
+        <a href="nomad://library/import">Import</a>.
       </div>
       ${this.status.ok ? '' : html`<div class="notice">${this.status.reason}</div>`}
       <div class="toolbar">

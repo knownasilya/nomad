@@ -10,7 +10,9 @@ import importCSS from '../../css/views/import.css.js';
 // My Library → Import: bring Arc's Spaces in (nomad.browserImport, bg/web-apis/bg/browser-import.ts;
 // the mapping is shared/arc-import.mjs). Each Arc Space goes into a Nomad Space with its name, made
 // if there's none, and its pinned tabs are bookmarked there in their folders
-// (shared/bookmark-folders.mjs). Arc's Favorites stay in Arc.
+// (shared/bookmark-folders.mjs). Arc's Favorites stay in Arc. Below that, saved passwords come in
+// from Arc itself (macOS asks to let Nomad use Arc's keychain key) or from a passwords CSV
+// (bg/passwords/arc.ts, ADR-0056 amendment); the page only ever sees counts.
 
 const plural = (n, one, many = one + 's') => `${n} ${n === 1 ? one : many}`;
 
@@ -24,6 +26,9 @@ export class ImportView extends LitElement {
       state: { type: String }, // 'looking' | 'missing' | 'ready' | 'importing' | 'done'
       error: { type: String },
       results: { type: Array },
+      pw: { type: Object }, // Arc's passwords: { state: 'looking'|'ready'|'importing', preview, error, result }
+      csv: { type: Object }, // a passwords CSV: { file, preview, state, error, result, trashed }
+      replace: { type: Boolean },
     };
   }
 
@@ -40,7 +45,20 @@ export class ImportView extends LitElement {
     this.state = 'looking';
     this.error = '';
     this.results = [];
+    this.pw = { state: 'looking' };
+    this.csv = {};
+    this.replace = false;
     this.find();
+    this.findPasswords();
+  }
+
+  async findPasswords() {
+    try {
+      const preview = await nomad.browserImport.previewArcPasswords();
+      this.pw = { ...this.pw, state: 'ready', preview };
+    } catch (err) {
+      this.pw = { state: 'ready', preview: { supported: true, found: true }, error: err?.message || String(err) };
+    }
   }
 
   async find() {
@@ -75,12 +93,122 @@ export class ImportView extends LitElement {
       <div class="intro">
         Bring your Arc browser’s Spaces into Nomad. Each Arc Space becomes a Nomad Space with the same
         name, or goes into the one you already have. Its pinned tabs become bookmarks in that Space, in
-        the same folders. Arc’s Favorites and Today’s tabs stay in Arc. Importing again adds only
-        what’s new.
+        the same folders, and its saved passwords can come too. Arc’s Favorites and Today’s tabs stay
+        in Arc. Importing again adds only what’s new.
       </div>
       ${this.state === 'looking' ? html`<div class="empty">Looking for Arc…</div>` : ''}
       ${this.state === 'missing' ? this.renderMissing() : ''}
       ${this.preview && this.state !== 'missing' ? this.renderPreview() : ''}
+      ${this.renderPasswords()}
+    `;
+  }
+
+  renderPasswords() {
+    const p = this.pw.preview;
+    if (this.pw.state === 'looking' || !p) return '';
+    const status = p.status || this.csv.preview?.status || { ok: true };
+    const busy = this.pw.state === 'importing' || this.csv.state === 'importing';
+    const arcCard = p.supported && p.found;
+    return html`
+      <div class="group-head passwords-head"><span class="site">Passwords</span></div>
+      ${!status.ok ? html`<div class="card"><div class="error">${status.reason}</div></div>` : ''}
+      ${arcCard ? this.renderArcPasswords(p, busy || !status.ok) : ''}
+      ${this.renderCsv(busy || !status.ok, arcCard)}
+      <div class="options">
+        <label class="check">
+          <input type="checkbox" .checked=${this.replace} ?disabled=${busy}
+            @change=${(e) => (this.replace = e.target.checked)} />
+          Replace passwords Nomad already has for the same site and username
+        </label>
+      </div>
+      <div class="hint">
+        Passwords stay on this computer, encrypted with its keychain, like the ones Nomad saves itself.
+        You’ll find them in <a href="nomad://library/passwords">My Library → Passwords</a>.
+      </div>
+    `;
+  }
+
+  renderArcPasswords(p, disabled) {
+    const importing = this.pw.state === 'importing';
+    return html`
+      <div class="card source">
+        <div class="row-head">
+          <span class="badge"><span class="fas fa-fw fa-key" aria-hidden="true"></span></span>
+          <div class="meta">
+            <div class="title">Saved in Arc</div>
+            <div class="summary">${p.logins ? passwordSummary(p) : 'Arc has no saved passwords'}</div>
+          </div>
+          <div class="actions">
+            <button class="primary" ?disabled=${disabled || (!p.logins && !p.never)} @click=${this.onImportArcPasswords}>
+              ${importing ? 'Importing…' : 'Import passwords'}
+            </button>
+          </div>
+        </div>
+        ${p.logins && !this.pw.result
+          ? html`<div class="note">
+              macOS asks to let Nomad use “Arc Safe Storage” from your keychain. Type your Mac’s password
+              and choose Allow.
+            </div>`
+          : ''}
+        ${this.pw.error ? html`<div class="error">${this.pw.error}</div>` : ''}
+        ${this.pw.result ? this.renderPasswordResult(this.pw.result) : ''}
+      </div>
+    `;
+  }
+
+  renderCsv(disabled, arcCard) {
+    const c = this.csv;
+    const importing = c.state === 'importing';
+    const name = c.file ? c.file.split(/[\\/]/).pop() : '';
+    return html`
+      <div class="card source">
+        <div class="row-head">
+          <span class="badge"><span class="fas fa-fw fa-file-csv" aria-hidden="true"></span></span>
+          <div class="meta">
+            <div class="title">${c.preview ? name : arcCard ? 'Or a passwords file' : 'A passwords file'}</div>
+            <div class="summary ${c.preview ? '' : 'wrap'}" title=${c.file || ''}>
+              ${c.preview
+                ? c.preview.logins
+                  ? passwordSummary(c.preview)
+                  : 'No passwords Nomad can use in this file'
+                : html`A <code>.csv</code> in Chrome’s format, which Arc, Chrome, Safari, Firefox and most
+                    password managers export.`}
+            </div>
+          </div>
+          <div class="actions">
+            ${c.preview && !c.trashed
+              ? html`<button class="primary" ?disabled=${disabled || !c.preview.logins} @click=${this.onImportCsv}>
+                  ${importing ? 'Importing…' : 'Import passwords'}
+                </button>`
+              : ''}
+            <button ?disabled=${disabled} @click=${this.onPickCsv}>
+              ${c.preview ? 'Choose another file…' : 'Choose file…'}
+            </button>
+          </div>
+        </div>
+        ${c.error ? html`<div class="error">${c.error}</div>` : ''}
+        ${c.result ? this.renderPasswordResult(c.result) : ''}
+        ${c.result && !c.trashed
+          ? html`<div class="note warn">
+              <span class="fas fa-fw fa-exclamation-triangle" aria-hidden="true"></span>
+              This file has your passwords in plain text. Once they’re in, move it to the Trash.
+              <button class="small" @click=${this.onTrashCsv}>Move to Trash</button>
+            </div>`
+          : ''}
+        ${c.trashed ? html`<div class="note">The file is in the Trash. Empty it to delete it for good.</div>` : ''}
+      </div>
+    `;
+  }
+
+  renderPasswordResult(r) {
+    const failed = r.failed > 0;
+    return html`
+      <div class="result">
+        <span class="badge ${failed ? 'bad' : 'good'}">
+          <span class="fas fa-fw ${failed ? 'fa-exclamation' : 'fa-check'}" aria-hidden="true"></span>
+        </span>
+        <span>${resultLine(r)}</span>
+      </div>
     `;
   }
 
@@ -251,6 +379,53 @@ export class ImportView extends LitElement {
     this.state = 'ready';
   }
 
+  async onImportArcPasswords() {
+    this.pw = { ...this.pw, state: 'importing', error: '', result: null };
+    try {
+      const result = await nomad.browserImport.importArcPasswords({ replace: this.replace });
+      const preview = await nomad.browserImport.previewArcPasswords().catch(() => this.pw.preview);
+      this.pw = { state: 'ready', preview, result };
+      toast.create(result.failed ? `${plural(result.failed, 'password')} couldn’t be kept` : 'Imported Arc’s passwords', result.failed ? 'error' : '');
+    } catch (err) {
+      this.pw = { ...this.pw, state: 'ready', error: err?.message || String(err) };
+    }
+  }
+
+  async onPickCsv() {
+    try {
+      const file = await nomad.browserImport.pickPasswordsCsv();
+      if (!file) return;
+      this.csv = { file, state: 'looking' };
+      this.csv = { file, preview: await nomad.browserImport.previewPasswordsCsv(file) };
+    } catch (err) {
+      this.csv = { error: err?.message || String(err) };
+    }
+  }
+
+  async onImportCsv() {
+    const { file } = this.csv;
+    this.csv = { ...this.csv, state: 'importing', error: '', result: null };
+    try {
+      const result = await nomad.browserImport.importPasswordsCsv(file, { replace: this.replace });
+      const preview = await nomad.browserImport.previewPasswordsCsv(file).catch(() => this.csv.preview);
+      this.csv = { file, preview, result };
+      toast.create(result.failed ? `${plural(result.failed, 'password')} couldn’t be kept` : 'Imported the passwords', result.failed ? 'error' : '');
+      // Arc's counts of what's already in Nomad change too.
+      if (this.pw.preview?.found) this.findPasswords();
+    } catch (err) {
+      this.csv = { ...this.csv, state: '', error: err?.message || String(err) };
+    }
+  }
+
+  async onTrashCsv() {
+    try {
+      await nomad.browserImport.trashPasswordsCsv(this.csv.file);
+      this.csv = { ...this.csv, trashed: true };
+    } catch (err) {
+      this.csv = { ...this.csv, error: err?.message || String(err) };
+    }
+  }
+
   async onOpen(spaceId) {
     try {
       await nomad.vault.openSpace(spaceId);
@@ -265,6 +440,27 @@ function resultSummary(r) {
   if (r.pins) parts.push(plural(r.pins, 'page') + ' pinned');
   if (r.bookmarks) parts.push(plural(r.bookmarks, 'bookmark') + ' added');
   if (!r.pins && !r.bookmarks && !r.error) parts.push('nothing new');
+  return parts.join(' · ');
+}
+
+// "235 passwords for 210 sites · 22 sites set to Never · 4 already in Nomad"
+function passwordSummary(p) {
+  const parts = [`${plural(p.logins, 'password')} for ${plural(p.sites, 'site')}`];
+  if (p.never) parts.push(`${plural(p.never, 'site')} set to Never`);
+  if (p.already) parts.push(`${p.already} already in Nomad`);
+  if (p.skipped) parts.push(p.apps === p.skipped ? `${plural(p.apps, 'app login')} left out` : `${p.skipped} left out`);
+  return parts.join(' · ');
+}
+
+function resultLine(r) {
+  const parts = [];
+  if (r.added) parts.push(`${plural(r.added, 'password')} added`);
+  if (r.updated) parts.push(`${r.updated} replaced`);
+  if (r.same) parts.push(`${r.same} already in Nomad`);
+  if (r.kept) parts.push(`${r.kept} kept as Nomad had ${r.kept === 1 ? 'it' : 'them'}`);
+  if (r.never) parts.push(`${plural(r.never, 'Never site')} added`);
+  if (r.failed) parts.push(`${r.failed} couldn’t be kept`);
+  if (!parts.length) parts.push('Nothing new');
   return parts.join(' · ');
 }
 
