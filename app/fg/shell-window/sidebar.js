@@ -4,7 +4,9 @@ import { repeat } from 'lit/directives/repeat.js';
 import { styleMap } from 'lit/directives/style-map.js';
 import spinnerCSS from './spinner.css';
 import * as bg from './bg-process-rpc';
+import { fromEventStream } from '../../bg/web-apis/fg/event-target';
 import { pinTiles, pinTooltipUrl } from '../../../shared/pins.mjs';
+import { folderView, folderName, parentFolder } from '../../../shared/bookmark-folders.mjs';
 import { personaAvatar, personaAvatarCSS } from './spaces-dropdown';
 import {
   startTabDrag,
@@ -19,6 +21,73 @@ const MIN_WIDTH = 160;
 const MAX_WIDTH = 480;
 // How long the pointer rests on a pin tile before its tooltip shows (ms)
 const PIN_TIP_DELAY = 400;
+// How many of the Space's visits the History view shows
+const HISTORY_LIMIT = 100;
+
+// The sidebar's view modes, top to bottom in the switcher. One entry each: an id (persisted as
+// the `sidebar_view` setting), its icon and label, and — for every mode but Tabs — the class
+// methods that load its data and draw it. A new mode is one entry here plus those two methods.
+const SIDEBAR_VIEWS = [
+  { id: 'tabs', icon: 'fa-window-restore', label: 'Tabs' },
+  {
+    id: 'bookmarks',
+    icon: 'fa-bookmark',
+    label: 'Bookmarks',
+    load: '_loadBookmarks',
+    render: '_renderBookmarks',
+  },
+  {
+    id: 'devices',
+    icon: 'fa-laptop',
+    label: 'Open tabs on other Devices',
+    load: '_loadDeviceTabs',
+    render: '_renderDeviceTabs',
+    // the other Devices' tabs arrive over time: refresh while the view is showing
+    poll: 10_000,
+  },
+  {
+    id: 'history',
+    icon: 'fa-history',
+    label: 'History',
+    load: '_loadHistory',
+    render: '_renderHistory',
+  },
+  {
+    id: 'downloads',
+    icon: 'fa-download',
+    label: 'Downloads',
+    load: '_loadDownloads',
+    render: '_renderDownloads',
+  },
+  {
+    id: 'drives',
+    icon: 'fa-hdd',
+    label: 'Drives',
+    load: '_loadDrives',
+    render: '_renderDrives',
+  },
+];
+
+// A URL's host, for a row that has no title.
+function hostOf(url) {
+  try {
+    return new URL(url).host;
+  } catch (e) {
+    return url;
+  }
+}
+
+// "5 minutes ago", "yesterday", or a date (the passkey modal's rule, copied for the fg side).
+function ago(iso) {
+  const ms = Date.now() - new Date(iso).getTime();
+  const min = Math.round(ms / 60_000);
+  if (min < 1) return 'just now';
+  if (min < 60) return `${min} minute${min === 1 ? '' : 's'} ago`;
+  const h = Math.round(min / 60);
+  if (h < 24) return `${h} hour${h === 1 ? '' : 's'} ago`;
+  const d = Math.round(h / 24);
+  return d === 1 ? 'yesterday' : d < 7 ? `${d} days ago` : new Date(iso).toLocaleDateString();
+}
 
 class ShellWindowSidebar extends LitElement {
   static get properties() {
@@ -31,6 +100,16 @@ class ShellWindowSidebar extends LitElement {
       activeSpace: { type: Object },
       activePersona: { type: Object }, // the Space's Persona (ADR-0031), on the Spaces button
       groups: { type: Array },
+      // The sidebar's view mode: a SIDEBAR_VIEWS id, persisted as the `sidebar_view` setting.
+      view: { type: String },
+      // A non-Tabs view's data, loaded when the view starts (_startView) and cleared when it
+      // stops. null means "not loaded yet" — the view renders a loading note until then.
+      _bookmarks: { state: true }, // this Space's bookmarks, flat (bookmarks view)
+      _bookmarkFolder: { state: true }, // the folder being browsed ('' = the Space's root)
+      _deviceTabs: { state: true }, // listDeviceTabs record (devices view)
+      _historyVisits: { state: true }, // this Space's recent visits (history view)
+      _downloadsList: { state: true }, // downloads, in flight and done (downloads view)
+      _drivesList: { state: true }, // this Space's drives (drives view)
       sidebarSide: { type: String, attribute: 'sidebar-side' },
       sidebarWidth: { type: Number, attribute: 'sidebar-width' },
       collapsedGroups: { type: Object },
@@ -58,6 +137,16 @@ class ShellWindowSidebar extends LitElement {
     this.spaces = [];
     this.activeSpace = null;
     this.groups = [];
+    this.view = 'tabs';
+    this._bookmarks = null;
+    this._bookmarkFolder = '';
+    this._deviceTabs = null;
+    this._historyVisits = null;
+    this._downloadsList = null;
+    this._drivesList = null;
+    this._viewTimer = null;
+    this._downloadsEvents = null;
+    this._onDownloadUpdate = this._onDownloadUpdate.bind(this);
     this.sidebarSide = 'left';
     this.sidebarWidth = 220;
     this.collapsedGroups = new Set();
@@ -68,6 +157,7 @@ class ShellWindowSidebar extends LitElement {
     this._resizing = false;
     this.spacesMenuOpen = false;
     this._loadCollapsedGroups();
+    this._loadViewSetting();
   }
 
   async _loadCollapsedGroups() {
@@ -140,30 +230,41 @@ class ShellWindowSidebar extends LitElement {
           </button>
         </div>
         <div class="sidebar-top">
-          ${this._renderPins(tiles)}
-          <button
-            class="new-tab-inline"
-            title="New tab"
-            @click=${this._onClickNew}
-            @dragover=${(e) => this._onDragoverUngroup(e)}
-            @dragleave=${this._onDragleave}
-            @drop=${(e) => this._onDropUngroup(e)}
-          >
-            <span class="new-tab-icon fas fa-plus"></span>
-            <span class="new-tab-label">New tab</span>
-          </button>
+          ${this._renderViewSwitcher()}
+          ${this.view === 'tabs'
+            ? html`
+                ${this._renderPins(tiles)}
+                <button
+                  class="new-tab-inline"
+                  title="New tab"
+                  @click=${this._onClickNew}
+                  @dragover=${(e) => this._onDragoverUngroup(e)}
+                  @dragleave=${this._onDragleave}
+                  @drop=${(e) => this._onDropUngroup(e)}
+                >
+                  <span class="new-tab-icon fas fa-plus"></span>
+                  <span class="new-tab-label">New tab</span>
+                </button>
+              `
+            : ''}
         </div>
-        <div
-          class="sidebar-tabs ${this._tabsScrolled ? 'scrolled' : ''}"
-          @scroll=${this._onScrollTabs}
-        >
-          ${repeat(
-            this._buildItems(),
-            (item) => (item.group ? `grp:${item.group.id}` : `tab:${item.index}`),
-            (item) =>
-              item.group ? this._renderGroup(item.group) : this._renderTab(item.tab, item.index)
-          )}
-        </div>
+        ${this.view === 'tabs'
+          ? html`
+              <div
+                class="sidebar-tabs ${this._tabsScrolled ? 'scrolled' : ''}"
+                @scroll=${this._onScrollTabs}
+              >
+                ${repeat(
+                  this._buildItems(),
+                  (item) => (item.group ? `grp:${item.group.id}` : `tab:${item.index}`),
+                  (item) =>
+                    item.group
+                      ? this._renderGroup(item.group)
+                      : this._renderTab(item.tab, item.index)
+                )}
+              </div>
+            `
+          : html`<div class="sidebar-view">${this._renderViewBody()}</div>`}
         ${this._renderSpacesDropdown()
           ? html` <div class="sidebar-footer">${this._renderSpacesDropdown()}</div> `
           : ''}
@@ -427,6 +528,14 @@ class ShellWindowSidebar extends LitElement {
   willUpdate(changedProperties) {
     // a new tab list: the closed tabs are gone and the indexes moved
     if (changedProperties.has('tabs') && this._closing.size) this._closing = new Set();
+    // A different Space: a view's data belongs to the Space it was loaded for (bookmarks, the
+    // Devices list, history and drives are all per-Space), so load it again for the new one.
+    if (changedProperties.has('activeSpace')) {
+      const before = changedProperties.get('activeSpace');
+      if ((before?.id ?? null) !== (this.activeSpace?.id ?? null) && this.view !== 'tabs') {
+        this._startView(this.view);
+      }
+    }
   }
 
   updated(changedProperties) {
@@ -437,6 +546,373 @@ class ShellWindowSidebar extends LitElement {
         input.select();
       }
     }
+  }
+
+  // sidebar views
+  // =
+
+  // The persisted view mode, read once at start; an unknown id (or none) keeps Tabs.
+  async _loadViewSetting() {
+    try {
+      const saved = await bg.beakerBrowser.getSetting('sidebar_view');
+      const known = SIDEBAR_VIEWS.find((v) => v.id === saved);
+      if (known && known.id !== 'tabs') {
+        this.view = saved;
+        this._startView(saved);
+      }
+    } catch (e) {
+      // ignore — defaults to Tabs
+    }
+  }
+
+  _setView(id) {
+    if (id === this.view) return;
+    this.view = id;
+    bg.beakerBrowser.setSetting('sidebar_view', id);
+    this._startView(id);
+  }
+
+  // Starts a view: stops whatever the previous one had running (a poll, the downloads' events),
+  // then loads its data. Called when switching views, when the Space changes, and when the
+  // sidebar comes back after being collapsed.
+  async _startView(id) {
+    this._stopView();
+    const view = SIDEBAR_VIEWS.find((v) => v.id === id);
+    if (!view?.load || !this.isConnected) return;
+    await this[view.load]();
+    if (view.poll) this._viewTimer = setInterval(() => this[view.load](), view.poll);
+  }
+
+  _stopView() {
+    clearInterval(this._viewTimer);
+    this._viewTimer = null;
+    if (this._downloadsEvents) {
+      this._downloadsEvents.removeEventListener('updated', this._onDownloadUpdate);
+      this._downloadsEvents.removeEventListener('done', this._onDownloadUpdate);
+      this._downloadsEvents = null;
+    }
+  }
+
+  connectedCallback() {
+    super.connectedCallback();
+    // the element goes away while the sidebar is collapsed: pick the view back up on expand
+    if (this.view !== 'tabs') this._startView(this.view);
+  }
+
+  disconnectedCallback() {
+    super.disconnectedCallback();
+    this._stopView();
+  }
+
+  // Opens a link from a view: an open tab that already shows it comes to the front, and
+  // otherwise a new tab opens in this window's active Space.
+  _openUrl(href) {
+    const index = this.tabs.findIndex((t) => t.url === href);
+    if (index !== -1) bg.views.setActiveTab(index);
+    else bg.views.createTab(href, { setActive: true });
+  }
+
+  // A link inside a note (Settings → Devices and the like): opened in a tab, never navigating
+  // the shell window itself.
+  _openLink(e, href) {
+    e.preventDefault();
+    this._openUrl(href);
+  }
+
+  // The switcher: one icon button per SIDEBAR_VIEWS entry, the current mode lifted.
+  _renderViewSwitcher() {
+    return html`
+      <div class="view-switcher" role="group" aria-label="Sidebar view">
+        ${SIDEBAR_VIEWS.map(
+          (v) => html`
+            <button
+              class="view-btn ${this.view === v.id ? 'active' : ''}"
+              title=${v.label}
+              aria-label=${v.label}
+              @click=${() => this._setView(v.id)}
+            >
+              <span class="fas ${v.icon}" aria-hidden="true"></span>
+            </button>
+          `
+        )}
+      </div>
+    `;
+  }
+
+  _renderViewBody() {
+    const view = SIDEBAR_VIEWS.find((v) => v.id === this.view);
+    return view?.render ? this[view.render]() : '';
+  }
+
+  // bookmarks: the Space's bookmarks in folders (shared/bookmark-folders.mjs), browsed one
+  // folder at a time.
+  async _loadBookmarks() {
+    try {
+      this._bookmarks = await bg.bookmarks.list();
+    } catch (e) {
+      console.warn('bookmarks.list failed', e);
+      this._bookmarks = [];
+    }
+    this.requestUpdate();
+  }
+
+  _renderBookmarks() {
+    const all = this._bookmarks;
+    if (!all) return html`<div class="view-note">Loading…</div>`;
+    const view = folderView(all, this._bookmarkFolder);
+    return html`
+      ${this._bookmarkFolder
+        ? html`
+            <div class="view-row" title="Up one folder" @click=${() => (this._bookmarkFolder = view.parent)}>
+              <span class="row-icon fas fa-level-up-alt" aria-hidden="true"></span>
+              <span class="row-title"
+                >Up to ${folderName(view.parent) || 'All bookmarks'}</span
+              >
+            </div>
+          `
+        : ''}
+      ${repeat(view.folders, (f) => `folder:${f.path}`, (f) => this._renderBookmarkFolder(f))}
+      ${repeat(view.bookmarks, (b) => b.bookmarkUrl, (b) => this._renderBookmarkRow(b))}
+      ${!view.folders.length && !view.bookmarks.length
+        ? html`<div class="view-note">No bookmarks here yet.</div>`
+        : ''}
+    `;
+  }
+
+  _renderBookmarkFolder(folder) {
+    return html`
+      <div class="view-row" title=${folder.name} @click=${() => (this._bookmarkFolder = folder.path)}>
+        <span class="row-icon fas fa-folder" aria-hidden="true"></span>
+        <span class="row-title">${folder.name}</span>
+        <span class="row-when">${folder.count === 1 ? '1' : folder.count}</span>
+      </div>
+    `;
+  }
+
+  _renderBookmarkRow(bookmark) {
+    return html`
+      <div class="view-row" title=${bookmark.title || bookmark.href} @click=${() => this._openUrl(bookmark.href)}>
+        <img src="asset:favicon:${bookmark.href}" alt="" />
+        <span class="row-title">${bookmark.title || hostOf(bookmark.href)}</span>
+        ${bookmark.pinned
+          ? html`<span class="row-icon fas fa-thumbtack" aria-hidden="true" title="Pinned"></span>`
+          : ''}
+      </div>
+    `;
+  }
+
+  // devices: the open tabs on the user's other Devices, the same record and wording as
+  // nomad://history's Devices view, grouped Device → Space → tab.
+  async _loadDeviceTabs() {
+    try {
+      this._deviceTabs = await bg.vault.listDeviceTabs();
+    } catch (e) {
+      console.warn('listDeviceTabs failed', e);
+      this._deviceTabs = { devices: [], linked: false, sharing: false };
+    }
+    this.requestUpdate();
+  }
+
+  _renderDeviceTabs() {
+    const dt = this._deviceTabs;
+    if (!dt) return html`<div class="view-note">Loading…</div>`;
+    const settingsUrl = 'nomad://settings/?view=devices';
+    const settingsLink = html`
+      <a
+        class="view-link"
+        href=${settingsUrl}
+        @click=${(e) => this._openLink(e, settingsUrl)}
+        >Settings → Devices</a
+      >
+    `;
+    if (!dt.linked) {
+      return html`
+        <div class="view-note">
+          Link another Device in ${settingsLink} to see the tabs it has open here.
+        </div>
+      `;
+    }
+    const notSharing = dt.sharing
+      ? ''
+      : html`<div class="view-note">This Device isn't sharing its tabs. Turn it on in ${settingsLink}.</div>`;
+    if (!dt.devices.length) {
+      return html`${notSharing}
+        <div class="view-note">
+          Your other Devices don't have any tabs open. Tabs show up here a few seconds after a
+          Device opens them, once it has synced.
+        </div>
+      `;
+    }
+    return html`${notSharing}${dt.devices.map((d) => this._renderDevice(d, dt))}`;
+  }
+
+  _renderDevice(device, dt) {
+    return html`
+      <div class="device-head">
+        <span
+          class="row-icon fas ${device.platform === 'mobile' ? 'fa-mobile-alt' : 'fa-laptop'}"
+          aria-hidden="true"
+        ></span>
+        <span class="device-name">${device.name}</span>
+        <span class="device-when">
+          ${device.connected
+            ? 'Connected'
+            : device.updatedAt
+              ? `Updated ${ago(device.updatedAt)}`
+              : ''}
+        </span>
+      </div>
+      ${device.spaces.map(
+        (sp) => html`
+          <div class="space-head">
+            <span class="space-head-name">${sp.name}</span>
+            ${sp.rootDriveKey === dt.currentSpace
+              ? html`<span class="badge">This Space</span>`
+              : ''}
+          </div>
+          ${sp.tabs.map((tab) => this._renderDeviceTab(tab))}
+        `
+      )}
+    `;
+  }
+
+  _renderDeviceTab(tab) {
+    return html`
+      <div class="view-row" title=${tab.title || tab.url} @click=${() => this._openUrl(tab.url)}>
+        <img src="asset:favicon:${tab.url}" alt="" />
+        <span class="row-title">${tab.title || hostOf(tab.url)}</span>
+        ${tab.pinned
+          ? html`<span class="row-icon fas fa-thumbtack" aria-hidden="true" title="Pinned on that Device"></span>`
+          : ''}
+      </div>
+    `;
+  }
+
+  // history: this Space's recent visits, newest first.
+  async _loadHistory() {
+    try {
+      this._historyVisits = await bg.history.getVisitHistory({ limit: HISTORY_LIMIT });
+    } catch (e) {
+      console.warn('getVisitHistory failed', e);
+      this._historyVisits = [];
+    }
+    this.requestUpdate();
+  }
+
+  _renderHistory() {
+    const visits = this._historyVisits;
+    if (!visits) return html`<div class="view-note">Loading…</div>`;
+    if (!visits.length) return html`<div class="view-note">No history… yet!</div>`;
+    return html`${repeat(visits, (v) => `${v.url}:${v.ts}`, (v) => this._renderHistoryRow(v))}`;
+  }
+
+  _renderHistoryRow(visit) {
+    return html`
+      <div class="view-row" title=${visit.title || visit.url} @click=${() => this._openUrl(visit.url)}>
+        <img src="asset:favicon:${visit.url}" alt="" />
+        <span class="row-title">${visit.title || hostOf(visit.url)}</span>
+        ${visit.ts ? html`<span class="row-when">${ago(visit.ts)}</span>` : ''}
+      </div>
+    `;
+  }
+
+  // downloads: what's downloading now and what finished, updated as it goes.
+  async _loadDownloads() {
+    try {
+      this._downloadsList = await bg.downloads.getDownloads();
+    } catch (e) {
+      console.warn('getDownloads failed', e);
+      this._downloadsList = [];
+    }
+    if (!this._downloadsEvents) {
+      this._downloadsEvents = fromEventStream(bg.downloads.createEventsStream());
+      this._downloadsEvents.addEventListener('updated', this._onDownloadUpdate);
+      this._downloadsEvents.addEventListener('done', this._onDownloadUpdate);
+    }
+    this.requestUpdate();
+  }
+
+  // A download moved on (bytes arrived, or it finished): replace its entry in place.
+  _onDownloadUpdate(download) {
+    if (!this._downloadsList || !download?.id) return;
+    const i = this._downloadsList.findIndex((d) => d.id === download.id);
+    if (i === -1) this._downloadsList = [download, ...this._downloadsList];
+    else {
+      const list = this._downloadsList.slice();
+      list[i] = { ...list[i], ...download };
+      this._downloadsList = list;
+    }
+    this.requestUpdate();
+  }
+
+  _renderDownloads() {
+    const downloads = this._downloadsList;
+    if (!downloads) return html`<div class="view-note">Loading…</div>`;
+    if (!downloads.length) return html`<div class="view-note">No recent downloads.</div>`;
+    return html`${repeat(downloads, (d) => d.id, (d) => this._renderDownloadRow(d))}`;
+  }
+
+  _renderDownloadRow(download) {
+    let when = '';
+    if (download.state === 'completed') when = 'Done';
+    else if (download.isPaused) when = 'Paused';
+    else if (download.state === 'progressing') {
+      when = download.totalBytes
+        ? `${Math.floor((download.receivedBytes / download.totalBytes) * 100)}%`
+        : '';
+    } else if (download.state === 'interrupted') when = 'Interrupted';
+    else if (download.state === 'cancelled') when = 'Cancelled';
+    return html`
+      <div class="view-row" title=${download.name} @click=${() => this._onClickDownload(download)}>
+        <img src="asset:favicon:${download.url}" alt="" />
+        <span class="row-title">${download.name}</span>
+        ${when ? html`<span class="row-when">${when}</span>` : ''}
+      </div>
+    `;
+  }
+
+  // A finished download opens its file; one still going opens the page it came from.
+  async _onClickDownload(download) {
+    if (download.state === 'completed') {
+      try {
+        await bg.downloads.open(download.id);
+      } catch (e) {
+        // the file is gone: nothing to open
+      }
+    } else {
+      this._openUrl(download.url);
+    }
+  }
+
+  // drives: this Space's drives, opening each in the file explorer.
+  async _loadDrives() {
+    try {
+      this._drivesList = await bg.drives.list({ includeSystem: false });
+    } catch (e) {
+      console.warn('drives.list failed', e);
+      this._drivesList = [];
+    }
+    this.requestUpdate();
+  }
+
+  _renderDrives() {
+    const drives = this._drivesList;
+    if (!drives) return html`<div class="view-note">Loading…</div>`;
+    if (!drives.length) {
+      return html`<div class="view-note">You have not created any Hyperdrives.</div>`;
+    }
+    return html`${repeat(drives, (d) => d.key, (d) => this._renderDriveRow(d))}`;
+  }
+
+  _renderDriveRow(drive) {
+    const url = `nomad://explorer/${drive.url.slice('hyper://'.length)}`;
+    return html`
+      <div class="view-row" title=${drive.info?.title || drive.url} @click=${() => this._openUrl(url)}>
+        <img src="asset:favicon:${drive.url}" alt="" />
+        <span class="row-title">${drive.info?.title || 'Untitled'}</span>
+        <span class="row-when">${drive.key.slice(0, 8)}</span>
+      </div>
+    `;
   }
 
   // events
@@ -1391,6 +1867,187 @@ ShellWindowSidebar.styles = css`
 
   .new-tab-label {
     text-align: left;
+  }
+
+  /* sidebar view modes (SIDEBAR_VIEWS): the switcher sits in .sidebar-top under the header and
+     the chosen view's rows take the place of the tab list. Colors are the tab list's tokens, so
+     light and dark follow like they do everywhere else. */
+
+  .view-switcher {
+    display: flex;
+    gap: 2px;
+    padding: 2px 0 4px;
+  }
+
+  .view-btn {
+    appearance: none;
+    border: 0;
+    background: transparent;
+    font: inherit;
+    cursor: default;
+    flex: 1;
+    max-width: 36px;
+    height: 26px;
+    border-radius: 6px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 12px;
+    color: var(--text-color--tab--title);
+    opacity: 0.55;
+    transition:
+      background 0.1s,
+      opacity 0.1s;
+    -webkit-user-select: none;
+    user-select: none;
+  }
+
+  .view-btn:hover {
+    background: var(--bg-color--tab--hover);
+    opacity: 1;
+  }
+
+  /* the current view's button, lifted like the current tab */
+  .view-btn.active {
+    background: var(--bg-color--tab--current);
+    opacity: 1;
+    color: var(--text-color--default, var(--text-color--tab--title));
+  }
+
+  /* the view's own scrolling list, in place of .sidebar-tabs */
+  .sidebar-view {
+    flex: 1;
+    overflow-y: auto;
+    overflow-x: hidden;
+    min-height: 0;
+    padding: 0 6px 4px;
+    scrollbar-width: thin;
+    scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+  }
+
+  /* a row: an icon or favicon, a title, and a little note at the right */
+  .view-row {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    height: 32px;
+    padding: 0 8px;
+    border-radius: 6px;
+    cursor: default;
+    transition: background 0.1s;
+    -webkit-user-select: none;
+    user-select: none;
+  }
+
+  .view-row:hover {
+    background: var(--bg-color--tab--hover);
+  }
+
+  .view-row img {
+    flex-shrink: 0;
+    width: 14px;
+    height: 14px;
+  }
+
+  .view-row .row-icon {
+    flex-shrink: 0;
+    width: 14px;
+    text-align: center;
+    font-size: 11px;
+    color: var(--text-color--tab--title);
+    opacity: 0.7;
+  }
+
+  .view-row .row-title {
+    flex: 1;
+    font-size: 13px;
+    color: var(--text-color--default, var(--text-color--tab--title));
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .view-row .row-when {
+    flex-shrink: 0;
+    font-size: 11px;
+    color: var(--text-color--tab--title);
+    opacity: 0.6;
+    max-width: 80px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  /* the empty and loading notes (the .notice rule of the nomad:// apps, in sidebar colors) */
+  .view-note {
+    font-size: 12px;
+    color: var(--text-color--tab--title);
+    opacity: 0.7;
+    padding: 10px 8px;
+    line-height: 1.5;
+  }
+
+  .view-link {
+    color: var(--text-color--default, var(--text-color--tab--title));
+    text-decoration: underline;
+    cursor: default;
+  }
+
+  /* devices view: a Device's heading, then its Spaces, then their tabs */
+  .device-head {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    height: 30px;
+    padding: 0 8px;
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--text-color--default, var(--text-color--tab--title));
+  }
+
+  .device-head .row-icon {
+    color: var(--text-color--tab--title);
+  }
+
+  .device-name {
+    flex: 1;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .device-when {
+    font-size: 11px;
+    font-weight: 400;
+    color: var(--text-color--tab--title);
+    opacity: 0.6;
+    white-space: nowrap;
+  }
+
+  .space-head {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 2px 8px;
+    font-size: 11px;
+    color: var(--text-color--tab--title);
+  }
+
+  .space-head-name {
+    flex: 1;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .badge {
+    flex-shrink: 0;
+    font-size: 10px;
+    padding: 1px 6px;
+    border-radius: 8px;
+    border: 1px solid var(--border-color--tab);
+    background: color-mix(in srgb, var(--text-color--tab--title) 6%, transparent);
+    color: var(--text-color--tab--title);
   }
 
   /* footer (spaces only) */

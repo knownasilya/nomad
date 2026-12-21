@@ -1,10 +1,15 @@
 import * as historyDb from '../../dbs/history';
 const hdb: any = historyDb; // pass-through spreads into fixed-arity db fns
-import { findTab } from '../../ui/tabs/manager';
+import { findTab, getWindowActiveSpaceId } from '../../ui/tabs/manager';
+import { findWebContentsParentWindow } from '../../lib/electron';
 
+// The Space a history call is about: the caller's tab's Space, or — for the shell window, which isn't
+// a tab (its sidebar's History view) — the Space its window shows.
 function getCallerSpaceId(sender) {
   const tab = findTab(sender);
-  return tab?.spaceId ?? undefined;
+  if (tab?.spaceId) return tab.spaceId;
+  const win = sender ? findWebContentsParentWindow(sender) : null;
+  return win ? getWindowActiveSpaceId(win) ?? undefined : undefined;
 }
 
 // exported api

@@ -33,8 +33,15 @@ function senderProfileUrl(sender) {
   return personas.personaForSpaceId(Number(id) || 1)?.profileUrl || null;
 }
 
+// The Space a drive call is about: the caller's tab's Space, or — for the shell window, which isn't
+// a tab (its sidebar's Drives view) — the Space its window shows.
 function getSenderSpaceId(sender) {
-  return findTab(sender)?.spaceId ?? filesystem.getSpaceIdForWebContents(sender?.id);
+  let id = findTab(sender)?.spaceId ?? filesystem.getSpaceIdForWebContents(sender?.id);
+  if (!id && sender) {
+    const win = findWebContentsParentWindow(sender);
+    if (win) id = tabManager.getWindowActiveSpaceId(win);
+  }
+  return id;
 }
 
 // exported api

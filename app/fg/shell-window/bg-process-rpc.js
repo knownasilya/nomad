@@ -1,6 +1,8 @@
 import * as rpc from 'pauls-electron-rpc';
 import bookmarksManifest from '../../bg/web-apis/manifests/internal/bookmarks';
 import browserManifest from '../../bg/web-apis/manifests/internal/browser';
+import downloadsManifest from '../../bg/web-apis/manifests/internal/downloads';
+import drivesManifest from '../../bg/web-apis/manifests/internal/drives';
 import folderSyncManifest from '../../bg/web-apis/manifests/internal/folder-sync';
 import historyManifest from '../../bg/web-apis/manifests/internal/history';
 import fsManifest from '../../bg/web-apis/manifests/external/fs';
@@ -13,6 +15,8 @@ import vaultManifest from '../../bg/web-apis/manifests/internal/vault';
 
 export const bookmarks = rpc.importAPI('bookmarks', bookmarksManifest);
 export const beakerBrowser = rpc.importAPI('nomad-browser', browserManifest);
+export const downloads = rpc.importAPI('downloads', downloadsManifest);
+export const drives = rpc.importAPI('drives', drivesManifest);
 export const folderSync = rpc.importAPI('folder-sync', folderSyncManifest);
 export const history = rpc.importAPI('history', historyManifest);
 export const fs = rpc.importAPI('fs', fsManifest);
