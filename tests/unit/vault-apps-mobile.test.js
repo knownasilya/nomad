@@ -634,7 +634,10 @@ describe('phone calendar', () => {
     const calendar = await import('../../mobile/backend/lib/calendar.mjs')
     const cal = await import('../../shared/calendar.mjs')
     await withDevices(async ({ computer, phone: base }) => {
-      const bins = cal.makeEvent({ id: 'bins', title: 'Bins', start: '2026-11-10T18:00', repeat: { freq: 'weekly' } })
+      // The repeat stops after 3 times: a weekly one that goes on forever sooner or
+      // later lands on one of the three days the agenda window below covers, and
+      // breaks the feed's assertion.
+      const bins = cal.makeEvent({ id: 'bins', title: 'Bins', start: '2026-11-10T18:00', repeat: { freq: 'weekly', count: 3 } })
       await computer.append(putJson(cal.calendarPrefix('events') + 'bins.json', bins))
       await computer.update()
       await until(async () => (await calendar.listCalendar(base, null, { from: '2026-11-01', to: '2026-12-01' })).events.length === 1)
