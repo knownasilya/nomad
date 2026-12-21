@@ -16,6 +16,19 @@ import {
   isSplit,
   tabTooltip,
 } from './split-drop';
+import {
+  queryWords,
+  tabItems,
+  pinMatches,
+  bookmarkMatches,
+  deviceMatches,
+  visitMatches,
+  historySearchText,
+  downloadMatches,
+  driveMatches,
+  SEARCH_PLACEHOLDERS,
+  noMatchNote,
+} from '../../lib/sidebar-search';
 
 const MIN_WIDTH = 160;
 const MAX_WIDTH = 480;
@@ -23,6 +36,8 @@ const MAX_WIDTH = 480;
 const PIN_TIP_DELAY = 400;
 // How many of the Space's visits the History view shows
 const HISTORY_LIMIT = 100;
+// How long typing rests before the History view asks the history database (ms)
+const HISTORY_SEARCH_DELAY = 200;
 
 // The sidebar's view modes, top to bottom in the switcher. One entry each: an id (persisted as
 // the `sidebar_view` setting), its icon and label, and — for every mode but Tabs — the class
@@ -110,6 +125,11 @@ class ShellWindowSidebar extends LitElement {
       _historyVisits: { state: true }, // this Space's recent visits (history view)
       _downloadsList: { state: true }, // downloads, in flight and done (downloads view)
       _drivesList: { state: true }, // this Space's drives (drives view)
+      // The search field under the switcher: it narrows whatever the current view shows
+      // (app/lib/sidebar-search.ts). Kept across views, so a search can move from tabs to history.
+      _query: { state: true },
+      // What the history database found for the query (history view), beyond the recent visits
+      _historyFound: { state: true },
       sidebarSide: { type: String, attribute: 'sidebar-side' },
       sidebarWidth: { type: Number, attribute: 'sidebar-width' },
       collapsedGroups: { type: Object },
@@ -144,6 +164,10 @@ class ShellWindowSidebar extends LitElement {
     this._historyVisits = null;
     this._downloadsList = null;
     this._drivesList = null;
+    this._query = '';
+    this._historyFound = null;
+    this._historySearchTimer = null;
+    this._historySearchFor = null;
     this._viewTimer = null;
     this._downloadsEvents = null;
     this._onDownloadUpdate = this._onDownloadUpdate.bind(this);
@@ -220,6 +244,8 @@ class ShellWindowSidebar extends LitElement {
       win32: document.body.classList.contains('win32'),
     });
     const tiles = pinTiles(this.pins, this.tabs);
+    const words = queryWords(this._query);
+    const items = this.view === 'tabs' ? tabItems(this.tabs, this.groups, words) : [];
     return html`
       <link rel="stylesheet" href="nomad://assets/font-awesome.css" />
       <div class="${cls}" style=${sidebarStyle}>
@@ -230,10 +256,10 @@ class ShellWindowSidebar extends LitElement {
           </button>
         </div>
         <div class="sidebar-top">
-          ${this._renderViewSwitcher()}
+          ${this._renderViewSwitcher()} ${this._renderSearch()}
           ${this.view === 'tabs'
             ? html`
-                ${this._renderPins(tiles)}
+                ${this._renderPins(tiles, words)}
                 <button
                   class="new-tab-inline"
                   title="New tab"
@@ -255,13 +281,16 @@ class ShellWindowSidebar extends LitElement {
                 @scroll=${this._onScrollTabs}
               >
                 ${repeat(
-                  this._buildItems(),
+                  items,
                   (item) => (item.group ? `grp:${item.group.id}` : `tab:${item.index}`),
                   (item) =>
                     item.group
-                      ? this._renderGroup(item.group)
+                      ? this._renderGroup(item.group, item.tabs, words.length > 0)
                       : this._renderTab(item.tab, item.index)
                 )}
+                ${words.length && !items.length
+                  ? html`<div class="view-note">${noMatchNote('tabs', this._query)}</div>`
+                  : ''}
               </div>
             `
           : html`<div class="sidebar-view">${this._renderViewBody()}</div>`}
@@ -276,11 +305,17 @@ class ShellWindowSidebar extends LitElement {
   // The Space's pinned pages as icon tiles, like the phone's home shortcuts and Arc's favorites.
   // A tile opens its pinned tab (opening it again if it was closed); drag tiles to reorder them, or
   // drag a tab onto them to pin it.
-  _renderPins(tiles) {
+  // While searching, only the tiles that match show, each keeping its place among all of them.
+  _renderPins(allTiles, words = []) {
     const draggingTab =
       this.draggedTabIndex !== null &&
       !this.tabs[this.draggedTabIndex]?.isPinned &&
       this.pinsWritable;
+    const shown = pinMatches(allTiles, words, (t) =>
+      t.index >= 0 ? this.tabs[t.index]?.url : undefined
+    );
+    if (words.length && !shown.length) return '';
+    const tiles = shown.map((s) => s.tile);
     if (!tiles.length && !draggingTab) return '';
     return html`
       <div
@@ -288,13 +323,13 @@ class ShellWindowSidebar extends LitElement {
         @scroll=${this._hidePinTip}
         @dragover=${(e) => this._onDragoverPins(e)}
         @dragleave=${this._onDragleave}
-        @drop=${(e) => this._onDropPins(e, tiles.length)}
+        @drop=${(e) => this._onDropPins(e, allTiles.length)}
       >
         ${tiles.length
           ? repeat(
-              tiles,
-              (t) => `pin:${t.href}`,
-              (t, i) => this._renderPin(t, i)
+              shown,
+              (s) => `pin:${s.tile.href}`,
+              (s) => this._renderPin(s.tile, s.position)
             )
           : html`<div class="pins-hint">Drop a tab here to pin it</div>`}
       </div>
@@ -363,33 +398,10 @@ class ShellWindowSidebar extends LitElement {
     `;
   }
 
-  // Ungrouped tabs and groups in tab order, so a new tab (added at the top, under "New tab") shows
-  // above the groups below it. A group sits where its first tab is; a group with no tabs goes at the end.
-  _buildItems() {
-    const groups = this.groups || [];
-    const items = [];
-    const placed = new Set();
-    this.tabs.forEach((tab, index) => {
-      if (tab.isPinned) return;
-      const group = tab.groupId && groups.find((g) => g.id === tab.groupId);
-      if (!group) {
-        items.push({ tab, index });
-      } else if (!placed.has(group.id)) {
-        placed.add(group.id);
-        items.push({ group });
-      }
-    });
-    for (const group of groups) {
-      if (!placed.has(group.id)) items.push({ group });
-    }
-    return items;
-  }
-
-  _renderGroup(group) {
-    const isCollapsed = this.collapsedGroups.has(group.id);
-    const groupTabs = this.tabs
-      .map((tab, index) => ({ tab, index }))
-      .filter(({ tab }) => tab.groupId === group.id);
+  // A group and the tabs of it that show (all of them, or the ones a search found). A search
+  // opens a collapsed group, so what it found is never hidden.
+  _renderGroup(group, groupTabs, searching = false) {
+    const isCollapsed = !searching && this.collapsedGroups.has(group.id);
     const isEditing = this.editingGroupId === group.id;
     return html`
       <div class="group">
@@ -570,6 +582,7 @@ class ShellWindowSidebar extends LitElement {
     this.view = id;
     bg.beakerBrowser.setSetting('sidebar_view', id);
     this._startView(id);
+    if (id === 'history') this._searchHistorySoon(0);
   }
 
   // Starts a view: stops whatever the previous one had running (a poll, the downloads' events),
@@ -586,6 +599,8 @@ class ShellWindowSidebar extends LitElement {
   _stopView() {
     clearInterval(this._viewTimer);
     this._viewTimer = null;
+    clearTimeout(this._historySearchTimer);
+    this._historySearchTimer = null;
     if (this._downloadsEvents) {
       this._downloadsEvents.removeEventListener('updated', this._onDownloadUpdate);
       this._downloadsEvents.removeEventListener('done', this._onDownloadUpdate);
@@ -644,6 +659,93 @@ class ShellWindowSidebar extends LitElement {
     return view?.render ? this[view.render]() : '';
   }
 
+  // The search field: under the switcher, for whichever view is showing. Escape empties it (and
+  // leaves it when it's empty already); Enter opens the first row it found.
+  _renderSearch() {
+    const label = SEARCH_PLACEHOLDERS[this.view] || 'Search';
+    return html`
+      <div class="sidebar-search ${this._query ? 'has-query' : ''}" role="search">
+        <span class="search-icon fas fa-search" aria-hidden="true"></span>
+        <input
+          class="search-input"
+          type="text"
+          spellcheck="false"
+          autocomplete="off"
+          placeholder=${label}
+          aria-label=${label}
+          .value=${this._query}
+          @input=${this._onSearchInput}
+          @keydown=${this._onSearchKeydown}
+        />
+        ${this._query
+          ? html`
+              <button
+                class="search-clear"
+                title="Clear search"
+                aria-label="Clear search"
+                @mousedown=${(e) => e.preventDefault()}
+                @click=${this._onClickClearSearch}
+              >
+                <span class="fas fa-times" aria-hidden="true"></span>
+              </button>
+            `
+          : ''}
+      </div>
+    `;
+  }
+
+  _onSearchInput(e) {
+    this._setQuery(e.target.value);
+  }
+
+  _setQuery(q) {
+    this._query = q;
+    if (this.view === 'history') this._searchHistorySoon();
+  }
+
+  _onSearchKeydown(e) {
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      if (this._query) this._setQuery('');
+      else e.target.blur();
+    } else if (e.key === 'Enter') {
+      e.preventDefault();
+      if (!this._query.trim()) return;
+      const first = this.shadowRoot.querySelector(
+        '.sidebar-tabs .sidebar-tab, .pins .pin, .sidebar-view .view-row'
+      );
+      first?.click();
+    }
+  }
+
+  _onClickClearSearch() {
+    this._setQuery('');
+    this.shadowRoot.querySelector('.search-input')?.focus();
+  }
+
+  // The History view loads only the newest visits; a search also asks the history database,
+  // whose full-text index reaches every visit in the Space. Debounced, and an answer for a query
+  // that's no longer the field's is dropped.
+  _searchHistorySoon(delay = HISTORY_SEARCH_DELAY) {
+    clearTimeout(this._historySearchTimer);
+    const text = historySearchText(this._query);
+    if (!text) {
+      this._historyFound = null;
+      this._historySearchFor = null;
+      return;
+    }
+    this._historySearchTimer = setTimeout(async () => {
+      this._historySearchFor = text;
+      let found = [];
+      try {
+        found = await bg.history.getVisitHistory({ search: text, limit: HISTORY_LIMIT });
+      } catch (e) {
+        // the index can refuse some text: the recent visits still get searched
+      }
+      if (this._historySearchFor === text) this._historyFound = found;
+    }, delay);
+  }
+
   // bookmarks: the Space's bookmarks in folders (shared/bookmark-folders.mjs), browsed one
   // folder at a time.
   async _loadBookmarks() {
@@ -659,6 +761,13 @@ class ShellWindowSidebar extends LitElement {
   _renderBookmarks() {
     const all = this._bookmarks;
     if (!all) return html`<div class="view-note">Loading…</div>`;
+    // a search looks in every folder, and names each bookmark's folder
+    const words = queryWords(this._query);
+    if (words.length) {
+      const found = bookmarkMatches(all, words);
+      if (!found.length) return html`<div class="view-note">${noMatchNote('bookmarks', this._query)}</div>`;
+      return html`${repeat(found, (b) => b.bookmarkUrl, (b) => this._renderBookmarkRow(b, true))}`;
+    }
     const view = folderView(all, this._bookmarkFolder);
     return html`
       ${this._bookmarkFolder
@@ -689,11 +798,14 @@ class ShellWindowSidebar extends LitElement {
     `;
   }
 
-  _renderBookmarkRow(bookmark) {
+  _renderBookmarkRow(bookmark, showFolder = false) {
     return html`
       <div class="view-row" title=${bookmark.title || bookmark.href} @click=${() => this._openUrl(bookmark.href)}>
         <img src="asset:favicon:${bookmark.href}" alt="" />
         <span class="row-title">${bookmark.title || hostOf(bookmark.href)}</span>
+        ${showFolder && bookmark.folder
+          ? html`<span class="row-when" title=${bookmark.folder}>${folderName(bookmark.folder)}</span>`
+          : ''}
         ${bookmark.pinned
           ? html`<span class="row-icon fas fa-thumbtack" aria-hidden="true" title="Pinned"></span>`
           : ''}
@@ -743,7 +855,11 @@ class ShellWindowSidebar extends LitElement {
         </div>
       `;
     }
-    return html`${notSharing}${dt.devices.map((d) => this._renderDevice(d, dt))}`;
+    const devices = deviceMatches(dt.devices, queryWords(this._query));
+    if (!devices.length) {
+      return html`${notSharing}<div class="view-note">${noMatchNote('devices', this._query)}</div>`;
+    }
+    return html`${notSharing}${devices.map((d) => this._renderDevice(d, dt))}`;
   }
 
   _renderDevice(device, dt) {
@@ -803,7 +919,10 @@ class ShellWindowSidebar extends LitElement {
     const visits = this._historyVisits;
     if (!visits) return html`<div class="view-note">Loading…</div>`;
     if (!visits.length) return html`<div class="view-note">No history… yet!</div>`;
-    return html`${repeat(visits, (v) => `${v.url}:${v.ts}`, (v) => this._renderHistoryRow(v))}`;
+    const words = queryWords(this._query);
+    const shown = visitMatches(visits, words.length ? this._historyFound : null, words);
+    if (!shown.length) return html`<div class="view-note">${noMatchNote('history', this._query)}</div>`;
+    return html`${repeat(shown, (v) => `${v.url}:${v.ts}`, (v) => this._renderHistoryRow(v))}`;
   }
 
   _renderHistoryRow(visit) {
@@ -849,7 +968,9 @@ class ShellWindowSidebar extends LitElement {
     const downloads = this._downloadsList;
     if (!downloads) return html`<div class="view-note">Loading…</div>`;
     if (!downloads.length) return html`<div class="view-note">No recent downloads.</div>`;
-    return html`${repeat(downloads, (d) => d.id, (d) => this._renderDownloadRow(d))}`;
+    const shown = downloadMatches(downloads, queryWords(this._query));
+    if (!shown.length) return html`<div class="view-note">${noMatchNote('downloads', this._query)}</div>`;
+    return html`${repeat(shown, (d) => d.id, (d) => this._renderDownloadRow(d))}`;
   }
 
   _renderDownloadRow(download) {
@@ -901,7 +1022,9 @@ class ShellWindowSidebar extends LitElement {
     if (!drives.length) {
       return html`<div class="view-note">You have not created any Hyperdrives.</div>`;
     }
-    return html`${repeat(drives, (d) => d.key, (d) => this._renderDriveRow(d))}`;
+    const shown = driveMatches(drives, queryWords(this._query));
+    if (!shown.length) return html`<div class="view-note">${noMatchNote('drives', this._query)}</div>`;
+    return html`${repeat(shown, (d) => d.key, (d) => this._renderDriveRow(d))}`;
   }
 
   _renderDriveRow(drive) {
@@ -1912,6 +2035,78 @@ ShellWindowSidebar.styles = css`
     background: var(--bg-color--tab--current);
     opacity: 1;
     color: var(--text-color--default, var(--text-color--tab--title));
+  }
+
+  /* the search field under the switcher (app/lib/sidebar-search.ts), in the tab list's colors */
+  .sidebar-search {
+    position: relative;
+    display: flex;
+    align-items: center;
+    margin: 0 0 6px;
+  }
+
+  .search-icon {
+    position: absolute;
+    left: 9px;
+    font-size: 10px;
+    color: var(--text-color--tab--title);
+    opacity: 0.5;
+    pointer-events: none;
+  }
+
+  .search-input {
+    flex: 1;
+    min-width: 0;
+    height: 28px;
+    box-sizing: border-box;
+    padding: 0 26px 0 26px;
+    border-radius: 6px;
+    border: 1px solid var(--border-color--tab);
+    background: color-mix(in srgb, var(--text-color--tab--title) 5%, transparent);
+    color: var(--text-color--default, var(--text-color--tab--title));
+    font: inherit;
+    font-size: 12px;
+    outline: none;
+    cursor: text;
+    transition:
+      border-color 0.1s,
+      background 0.1s;
+  }
+
+  .search-input::placeholder {
+    color: var(--text-color--tab--title);
+    opacity: 0.6;
+  }
+
+  .search-input:hover {
+    background: var(--bg-color--tab--hover);
+  }
+
+  .search-input:focus {
+    background: var(--bg-color--tab--current);
+    border-color: var(--highlight-color--tab--current, #5b5ef4);
+  }
+
+  .search-clear {
+    position: absolute;
+    right: 3px;
+    width: 22px;
+    height: 22px;
+    border: 0;
+    border-radius: 4px;
+    background: transparent;
+    color: var(--text-color--tab--title);
+    font-size: 10px;
+    opacity: 0.6;
+    cursor: default;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .search-clear:hover {
+    opacity: 1;
+    background: var(--bg-color--tab--hover);
   }
 
   /* the view's own scrolling list, in place of .sidebar-tabs */
