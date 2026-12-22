@@ -114,6 +114,8 @@ export interface TabOpts {
   partition?: string;
   pinUrl?: string | null;
   groupId?: string | null;
+  /** A page's own new webContents, from another page's window.open() (Pane.onWindowOpen). */
+  opened?: WebContents;
 }
 
 /** A tab: one or more Panes (a split view) laid out by a PaneLayout, in a window. */
@@ -215,7 +217,7 @@ export class Tab extends EventEmitter {
     }
     if (this.panes.length === 0) {
       // always have one pane
-      this.createPane();
+      this.createPane({ opened: opts.opened });
     }
   }
 
@@ -515,14 +517,21 @@ export class Tab extends EventEmitter {
       setActive,
       after,
       splitDir,
-    }: { url?: string; setActive?: boolean; after?: Pane; splitDir?: string } = {
+      opened,
+    }: {
+      url?: string;
+      setActive?: boolean;
+      after?: Pane;
+      splitDir?: string;
+      opened?: WebContents;
+    } = {
       url: undefined,
       setActive: false,
       after: undefined,
       splitDir: 'vert',
     }
   ) {
-    var pane = new Pane(this);
+    var pane = new Pane(this, { opened });
     this.attachPane(pane, { after, splitDir });
     if (url) pane.loadURL(url);
     if (setActive) {
@@ -907,7 +916,7 @@ export class Tab extends EventEmitter {
     emitUpdatePanesState(this);
   }
 
-  createTab(url, opts) {
+  createTab(url: string, opts: CreateTabOpts) {
     create(this.browserWindow, url, opts);
   }
 }
@@ -1134,6 +1143,8 @@ export interface CreateTabOpts {
   addedPaneUrls?: any;
   spaceId?: number;
   groupId?: string | null;
+  /** Show this webContents a page opened (Pane.onWindowOpen) instead of loading `url`. */
+  opened?: WebContents;
 }
 
 export function create(
@@ -1169,7 +1180,8 @@ export function create(
   // new tab (there's no URL yet to route on).
   const explicitSpaceId = opts.spaceId || opts.fromSnapshot?.spaceId;
   let routedSpaceId;
-  if (!explicitSpaceId && url !== defaultUrl) {
+  // (A page's own window.open() stays in the opener's Space: its webContents is in that session.)
+  if (!explicitSpaceId && !opts.opened && url !== defaultUrl) {
     const candidate = resolveRoutedSpaceId(url, settingsDb.getCached('url_routing_rules'));
     if (candidate !== undefined && spacesDb.getCachedAll().some((s) => s.id === candidate)) {
       routedSpaceId = candidate;
@@ -1227,6 +1239,7 @@ export function create(
   if (
     !opts.initialPanes &&
     !opts.fromSnapshot &&
+    !opts.opened &&
     url === defaultUrl &&
     !opts.isPinned &&
     preloadedNewTab &&
@@ -1247,8 +1260,9 @@ export function create(
       deferLoad: opts.deferLoad,
       spaceId,
       partition,
+      opened: opts.opened,
     });
-    loadWhenReady = true;
+    loadWhenReady = !opts.opened; // Chromium is already loading the page in it
   }
 
   // add to active tabs
