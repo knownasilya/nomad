@@ -35,8 +35,13 @@ interface Size {
   width?: number;
   height?: number;
 }
-// A modal's view, with the modal it shows and the size it was last given.
-type ModalView = BrowserView & { modalName?: string; currentBounds?: Size };
+// A modal's view, with the modal it shows and the size it was last given. `keepOnNavigate` is a
+// modal that stays open when its tab's page goes to a new address (the save password prompt, which
+// a sign-in form's own navigation would otherwise close before the user can answer it).
+type ModalView = BrowserView & { modalName?: string; currentBounds?: Size; keepOnNavigate?: boolean };
+export interface ModalOptions {
+  keepOnNavigate?: boolean;
+}
 
 var views: Record<string, ModalView> = {}; // map of {[tab.id] => BrowserView}
 
@@ -74,7 +79,8 @@ export function reposition(parentWindow: BrowserWindow) {
 export async function create(
   webContents: WebContents,
   modalName: string,
-  params: Record<string, any> = {}
+  params: Record<string, any> = {},
+  opts: ModalOptions = {}
 ): Promise<any> {
   // find parent window
   var parentWindow = BrowserWindow.fromWebContents(webContents);
@@ -113,6 +119,7 @@ export async function create(
     },
   }));
   view.modalName = modalName;
+  view.keepOnNavigate = !!opts.keepOnNavigate;
   parentWindow.addBrowserView(view);
   setBounds(view, parentWindow);
   view.webContents.on('console-message', (e) => {
@@ -173,6 +180,11 @@ export function close(tab: Tab) {
     view.webContents.destroy();
     delete views[tab.id];
   }
+}
+
+/** The tab's page went to a new address: close its modal unless it asked to stay. */
+export function closeOnNavigate(tab: Tab) {
+  if (tab.id in views && !views[tab.id].keepOnNavigate) close(tab);
 }
 
 export function handleContextMenu(

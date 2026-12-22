@@ -58,13 +58,20 @@ async function onSubmitted(e: Electron.IpcMainEvent, login: any) {
   const host = P.hostOf(origin);
   let answer: any;
   try {
-    answer = await modals.create(wc, 'save-password', {
-      kind,
-      username,
-      site: { host, origin, secure: origin.startsWith('https:') || origin.startsWith('hyper:'), icon: `asset:favicon:${origin}/` },
-      canSave: status.ok,
-      reason: status.reason,
-    });
+    // A sign-in form's page usually goes to a new address right after it is sent: the prompt stays
+    // open through that, and is for the site the password was typed on, not the new page.
+    answer = await modals.create(
+      wc,
+      'save-password',
+      {
+        kind,
+        username,
+        site: { host, origin, secure: origin.startsWith('https:') || origin.startsWith('hyper:'), icon: `asset:favicon:${origin}/` },
+        canSave: status.ok,
+        reason: status.reason,
+      },
+      { keepOnNavigate: true }
+    );
   } catch (err: any) {
     if (err?.name !== 'ModalActiveError') logger.warn('Save password prompt failed', { error: err?.message });
     return;
