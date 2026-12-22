@@ -10,7 +10,6 @@ import {
 } from './keybindings';
 import path from 'path';
 import * as openURL from '../open-url';
-import * as downloads from './downloads';
 import * as permissions from './permissions';
 import * as shellMenusSubwindow from './subwindows/shell-menus';
 import * as locationBarSubwindow from './subwindows/location-bar';
@@ -305,7 +304,6 @@ export function createShellWindow(
   // on the focused webContents — without this, the Ctrl keyup that dismisses the switcher
   // is never seen and the overlay gets stuck on top of the window
   tabSwitcherSubwindow.get(win).webContents.on('before-input-event', globalTabSwitcherKeyHandler);
-  downloads.registerListener(win);
   win.loadURL('nomad://shell-window');
   sessionWatcher.watchWindow(win, state);
 

@@ -27,6 +27,7 @@ import * as historyDb from '../../dbs/history';
 import * as folderSyncDb from '../../dbs/folder-sync';
 import * as filesystem from '../../filesystem/index';
 import { registerForPartition } from '../../protocols/index';
+import { watchSession as watchDownloads } from '../downloads';
 import * as bookmarks from '../../filesystem/bookmarks';
 import hyper from '../../hyper/index';
 import * as drafts from '../../hyper/drafts';
@@ -231,6 +232,8 @@ export class Pane extends EventEmitter {
       webPrefs.partition = tab.partition;
     }
     this.browserView = new BrowserView({ webPreferences: webPrefs });
+    // Each Space is its own session; its downloads go through Nomad's too (Downloads page, Save As).
+    watchDownloads(this.browserView.webContents.session);
     this.browserView.setBackgroundColor('#fff');
 
     // webview state
