@@ -4,6 +4,7 @@ import {
   BrowserWindow,
   Menu,
   clipboard,
+  nativeImage,
   ipcMain,
   screen,
   type BrowserView,
@@ -61,6 +62,7 @@ import * as terminal from '../terminal';
 import { touchRecent, recentOrder } from './recent-order.mjs';
 import { assignGroupSpaces as assignSpacesToGroups, groupsInSpace } from './group-spaces.mjs';
 import { draftRefresher } from './draft-watch';
+import { moveTargets, movedSnapshot, colorDot } from './space-move';
 
 type SplitEdge = 'left' | 'right' | 'top' | 'bottom';
 
@@ -1448,7 +1450,9 @@ export async function restoreBgTabByIndex(win, index) {
   emitReplaceState(win);
 }
 
-export async function remove(win, tab) {
+// `moved`: the tab went to another Space (moveTabToSpace), which already asked the pages'
+// beforeunload, so it isn't asked again or kept as a closed tab.
+export async function remove(win, tab, { moved = false } = {}) {
   win = getTopWindow(win);
   var wasActive = tab.isActive;
 
@@ -1462,14 +1466,16 @@ export async function remove(win, tab) {
   var visibleBeforeRemoval = getVisibleTabs(win);
   var visibleIndex = visibleBeforeRemoval.indexOf(tab);
 
-  for (let pane of tab.panes) {
-    if (!(await runBeforeUnload(pane.webContents))) {
-      return;
+  if (!moved) {
+    for (let pane of tab.panes) {
+      if (!(await runBeforeUnload(pane.webContents))) {
+        return;
+      }
     }
   }
 
   // save, in case the user wants to restore it
-  if (tab.panes.length) {
+  if (tab.panes.length && !moved) {
     addTabToClosedItems(tab);
   }
 
@@ -1640,6 +1646,76 @@ export function takeSnapshot(win) {
 
 export function triggerSessionSnapshot(win) {
   win.emit('custom-pages-updated', takeSnapshot(win));
+}
+
+// Move `tab` to the Space `spaceId` in its window (the tab menu's Move to Space). A page can't
+// change session, so its pages open again in the new Space's session, waiting to load until the
+// tab is shown, with their split view and titles; the window stays on the Space it shows. A
+// pinned tab takes its pin along where both Spaces' pins can be changed, else it arrives as an
+// ordinary tab. Resolves false when nothing moved (no such Space, or a page said stay).
+export async function moveTabToSpace(win, tab, spaceId) {
+  win = getTopWindow(win);
+  var space = spacesDb.getCachedAll().find((s) => s.id === spaceId);
+  if (!tab || !space || space.id === tab.spaceId || !getAll(win).includes(tab)) return false;
+
+  // the pages are about to unload: let one with unsaved work ask first
+  for (let pane of tab.panes) {
+    if (!(await runBeforeUnload(pane.webContents))) return false;
+  }
+  if (!getAll(win).includes(tab)) return false; // closed while it asked
+
+  var fromSpaceId = tab.spaceId;
+  var pinHref =
+    tab.isPinned && tab.pinUrl && spacePins.canWrite(fromSpaceId) && spacePins.canWrite(space.id)
+      ? tab.pinUrl
+      : null;
+  var snapshot = movedSnapshot(tab.getSessionSnapshot(), space, pinHref);
+  var title = tab.title;
+
+  var moved = create(win, null, {
+    fromSnapshot: snapshot,
+    spaceId: space.id,
+    isPinned: Boolean(pinHref),
+    pinUrl: pinHref,
+    deferLoad: true,
+    setActive: false,
+  });
+  await remove(win, tab, { moved: true });
+  // a pinned tab carries its pin: out of this Space's pins, into the other's
+  if (pinHref) {
+    spacePins.unpin(fromSpaceId, pinHref).catch((err) => showPinError(win, err));
+    spacePins.pin(space.id, pinHref, title).catch((err) => {
+      showPinError(win, err);
+      if (moved.isPinned && moved.pinUrl === pinHref) setTabPinned(win, moved, false);
+    });
+  }
+  triggerSessionSnapshot(win);
+  return true;
+}
+
+// The tab menu's Move to Space submenu: every other Space, with a dot in its color.
+function moveToSpaceMenuItems(win, tab) {
+  var targets = moveTargets(spacesDb.getCachedAll(), tab.spaceId);
+  if (!targets.length) return [];
+  return [
+    {
+      label: 'Move to Space',
+      submenu: targets.map((s) => ({
+        label: menuLabel(s.name || 'Space'),
+        icon: spaceDotIcon(s.color),
+        click: () => moveTabToSpace(win, tab, s.id).catch((err) => console.warn('[spaces]', err)),
+      })),
+    },
+  ];
+}
+
+function spaceDotIcon(color) {
+  var small = colorDot(color, 16);
+  var large = colorDot(color, 32);
+  if (!small || !large) return undefined;
+  var img = nativeImage.createFromBitmap(small, { width: 16, height: 16, scaleFactor: 1 });
+  img.addRepresentation({ buffer: large, width: 32, height: 32, scaleFactor: 2 });
+  return img;
 }
 
 export async function popOutTab(tab) {
@@ -2344,6 +2420,7 @@ rpc.exportAPI('background-process-views', viewsRPCManifest, {
         click: () => tab.toggleMuted(),
       },
       { label: 'Minimize to Background', click: () => minimizeToBg(win, tab) },
+      ...moveToSpaceMenuItems(win, tab),
       { type: 'separator' },
       ...groupMenuItems,
       ...(modMenuItems.length ? [{ type: 'separator' }, ...modMenuItems] : []),
