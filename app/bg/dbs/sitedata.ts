@@ -167,6 +167,41 @@ export async function clearPermissionAllOrigins(key: string): Promise<void> {
   });
 }
 
+/**
+ * Every stored permission row (`perm:*`: the user's answers and the AI's site grants), for a move to
+ * a new computer (ADR-0061, bg/hyper/device-move.ts). Favicons and other cached site data stay.
+ */
+export async function listPermissionRows(): Promise<{ origin: string; key: string; value: PermValue }[]> {
+  await setupPromise;
+  return cbPromise((cb) => {
+    db.all(`SELECT origin, key, value FROM sitedata WHERE key LIKE 'perm:%'`, (err, rows: any[]) => cb(err, rows || []));
+  });
+}
+
+/**
+ * Bring in rows from the computer this one takes over from. A row this computer already has keeps
+ * its value: what the user answered here wins. Returns how many came in.
+ */
+export async function importRows(rows: { origin: string; key: string; value: PermValue }[]): Promise<number> {
+  await setupPromise;
+  let added = 0;
+  for (const r of rows || []) {
+    if (!r || typeof r.origin !== 'string' || typeof r.key !== 'string' || !r.key.startsWith('perm:')) continue;
+    if (typeof r.value !== 'number' && typeof r.value !== 'string') continue;
+    const changes: number = await cbPromise((cb) => {
+      db.run(
+        `INSERT OR IGNORE INTO sitedata (origin, key, value) VALUES (?, ?, ?)`,
+        [r.origin, r.key, r.value],
+        function (this: { changes: number }, err) {
+          cb(err, this?.changes || 0);
+        }
+      );
+    });
+    added += changes;
+  }
+  return added;
+}
+
 export const WEBAPI = {
   get,
   set,

@@ -799,6 +799,24 @@ are per Space (`bg/filesystem/bookmarks.ts` finds the caller's Space; `listIn`/`
 for bg), in the Space's Root Drive like the phone's. My Library → Bookmarks browses, renames, moves (drag
 and drop) and removes folders; the phone's My Library browses them.
 
+### Moving to a new computer (ADR-0061)
+
+Settings → Devices on a computer paired into the Vault can **take over** from another of the user's
+computers (never a phone or Peer). Records are under `/.vault/device-moves/<from>/` (`move.json` is the
+new computer's, `drives.json`, `handover.json` and the sealed `items` the old one's); rules
+`app/lib/device-move.ts` (tests `tests/unit/device-move.test.js`), engine `app/bg/hyper/device-move.ts`
+(`watch()` from `main.js`), internal `nomad.vault.moveStatus`/`startMove`/`handOverMove`/
+`retireOldComputer`/… (only nomad://settings). The new computer asks to edit every Autobase drive the
+old one edits through `drive-writers`, copies each fully, and gets secrets, passwords, passkeys, `perm:*`
+site permissions, send grants and the user's settings sealed to a box key it holds in memory
+(`app/lib/device-move-seal.ts`); each store has `exportForMove`/`importFromMove`. Never hand over a
+writer key: an old Hyperdrive stays read-only on the new computer. Retire moves Jobs, removes the old
+key from every drive and then the Vault (an indexer leaves only with its own ack, so the old computer
+must be online; `tests/unit/device-move-autobase.test.js`), and makes the old Personal Space this one's
+(`filesystem.adoptPersonalRoot`, then a restart). A new setting that belongs to one computer goes in
+`STAYS_SETTINGS`/`STAYS_PREFIXES` there, or it moves. Erase (`app/bg/lib/erase-on-start.ts`) marks the
+user data folder and the next start deletes it before anything opens it.
+
 ### Updating a computer from the phone (ADR-0031)
 
 The phone can ask one of the user's computers to install the newest release and restart. The phone

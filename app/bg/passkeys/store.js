@@ -162,3 +162,47 @@ export function remove(id) {
     events.emit('changed');
   });
 }
+
+// A move to a new computer (ADR-0061, bg/hyper/device-move.ts): every passkey with its private key
+// (PKCS#8, base64), to be sealed to the new computer. Nothing else reads a key out.
+export async function exportForMove() {
+  await load();
+  const out = [];
+  for (const { rec, key } of passkeys.values()) {
+    try {
+      const pkcs8 = (await safeStorage.decryptStringAsync(Buffer.from(key, 'base64'))).result;
+      out.push({ rec, pkcs8 });
+    } catch {} // a key this keychain can't open any more stays behind
+  }
+  return out;
+}
+
+// Bring in the passkeys of the computer this one takes over from, encrypted with this computer's
+// keychain. One this computer already has for the same account on the same site keeps its own.
+export function importFromMove(list) {
+  return serial(async () => {
+    const status = await encryptionStatus();
+    if (!status.ok) throw new Error(status.reason);
+    let added = 0;
+    const have = [...passkeys.values()].map((p) => p.rec);
+    for (const p of Array.isArray(list) ? list : []) {
+      if (!rules.isPasskey(p?.rec) || typeof p.pkcs8 !== 'string' || passkeys.has(p.rec.id)) continue;
+      if (rules.replacedBy(have, p.rec.rpId, p.rec.userId).length) continue;
+      try {
+        crypto.createPrivateKey({ key: Buffer.from(p.pkcs8, 'base64'), format: 'der', type: 'pkcs8' });
+      } catch {
+        continue;
+      }
+      const key = (await safeStorage.encryptStringAsync(p.pkcs8)).toString('base64');
+      const rec = rules.makePasskey(p.rec);
+      passkeys.set(rec.id, { rec, key });
+      have.push(rec);
+      added++;
+    }
+    if (added) {
+      await persist();
+      events.emit('changed');
+    }
+    return added;
+  });
+}

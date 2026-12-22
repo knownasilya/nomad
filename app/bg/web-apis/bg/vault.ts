@@ -10,6 +10,7 @@ import { EventEmitter } from 'events';
 import * as vault from '../../hyper/vault';
 import * as pairing from '../../hyper/device-pairing';
 import * as devicePresence from '../../hyper/device-presence';
+import * as deviceMove from '../../hyper/device-move';
 import * as vaultApps from './vault-apps';
 import * as noteTopics from './note-topics';
 import * as calendar from './calendar';
@@ -43,6 +44,12 @@ import * as spaceChat from '../../hyper/space-chat';
 import * as autobases from '../../hyper/autobases';
 import * as permissions from '../../ui/permissions';
 import * as personas from '../../ui/personas';
+
+// Moving to a new computer is Settings → Devices' alone (ADR-0061).
+function assertSettings(ctx) {
+  const url = ctx?.sender?.getURL?.() || '';
+  if (!/^nomad:\/\/settings\//.test(url)) throw new Error('Only Settings can do that');
+}
 
 // The Vault's Spaces a Peer can keep: not moved, not removed.
 function liveSpaces(spaces) {
@@ -311,6 +318,57 @@ export default {
     await vault.removeDevice(deviceKey);
     // Take its writer keys off the Drives this Device writes (bg/hyper/drive-writers.ts).
     driveWriters.sync().catch(() => {});
+  },
+
+  // Moving to a new computer (ADR-0061). Only Settings → Devices: a handover seals the user's
+  // passwords and keys, and retiring or erasing a computer can't be undone.
+  async moveStatus() {
+    assertSettings(this);
+    return deviceMove.status();
+  },
+
+  watchMove() {
+    assertSettings(this);
+    const emitter: any = new EventEmitter();
+    const onChange = () => emitter.emit('changed', {});
+    deviceMove.events.on('changed', onChange);
+    emitter.close = () => deviceMove.events.removeListener('changed', onChange);
+    return emitter;
+  },
+
+  async startMove(fromKey) {
+    assertSettings(this);
+    return deviceMove.start(String(fromKey || ''));
+  },
+
+  async cancelMove() {
+    assertSettings(this);
+    return deviceMove.cancel();
+  },
+
+  async handOverMove() {
+    assertSettings(this);
+    return deviceMove.handOver();
+  },
+
+  async skipMoveItems(skip) {
+    assertSettings(this);
+    return deviceMove.skipItems(skip !== false);
+  },
+
+  async retireOldComputer(opts) {
+    assertSettings(this);
+    return deviceMove.retire({ force: !!opts?.force });
+  },
+
+  async restartForMove() {
+    assertSettings(this);
+    deviceMove.restart();
+  },
+
+  async eraseRetiredComputer() {
+    assertSettings(this);
+    return deviceMove.eraseThisComputer();
   },
 
   // Always-on Peers (ADR-0038): each with whether it is connected now, the status it last sent, a

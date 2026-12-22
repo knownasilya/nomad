@@ -27,6 +27,9 @@ class DevicesView extends LitElement {
       peers: { type: Array },
       peerInvite: { type: String },
       confirmingPeer: { type: String },
+      move: { type: Object },
+      moveBusy: { type: Boolean },
+      confirmingMove: { type: String },
     };
   }
 
@@ -55,6 +58,10 @@ class DevicesView extends LitElement {
     this.peers = []; // nomad.vault.listPeers(): always-on Peers (ADR-0038)
     this.peerInvite = ''; // an invite code shown as a `nomad-peer join` command
     this.confirmingPeer = '';
+    this.move = null; // nomad.vault.moveStatus(): a move to or from this computer (ADR-0061)
+    this.moveBusy = false;
+    this.confirmingMove = ''; // 'retire' | 'force' | 'erase' | 'cancel' while asking to confirm
+    this._moveStream = null;
     this._pendingStream = null;
     this._pollTimer = null;
   }
@@ -71,6 +78,7 @@ class DevicesView extends LitElement {
       if (this.hasVault) {
         await this._refresh();
         this._watchPending();
+        this._watchMove();
         this._startPolling();
       }
     } catch (e) {
@@ -88,6 +96,12 @@ class DevicesView extends LitElement {
       } catch {}
       this._pendingStream = null;
     }
+    if (this._moveStream) {
+      try {
+        this._moveStream.close();
+      } catch {}
+      this._moveStream = null;
+    }
     this._stopPolling();
   }
 
@@ -98,7 +112,7 @@ class DevicesView extends LitElement {
     if (this._pollTimer) return;
     this._pollTimer = setInterval(() => {
       // Don't clobber an in-progress rename/remove interaction.
-      if (this.editingKey || this.confirmingKey || this.busy) return;
+      if (this.editingKey || this.confirmingKey || this.busy || this.confirmingMove) return;
       this._refresh().catch(() => {});
     }, 3000);
   }
@@ -115,7 +129,23 @@ class DevicesView extends LitElement {
     this.pending = (await nomad.vault.listPendingRequests()) || [];
     this.sync = await nomad.vault.getSyncStatus().catch(() => null);
     this.peers = (await nomad.vault.listPeers().catch(() => [])) || [];
+    this.move = await nomad.vault.moveStatus().catch(() => null);
     this.requestUpdate();
+  }
+
+  _watchMove() {
+    if (this._moveStream) return;
+    try {
+      this._moveStream = nomad.vault.watchMove();
+      let timer = null;
+      this._moveStream.addEventListener('changed', () => {
+        clearTimeout(timer);
+        timer = setTimeout(async () => {
+          this.move = await nomad.vault.moveStatus().catch(() => this.move);
+          this.requestUpdate();
+        }, 300);
+      });
+    } catch {}
   }
 
   _watchPending() {
@@ -172,6 +202,8 @@ class DevicesView extends LitElement {
         <h2>Join from another device</h2>
         <p class="hint">
           Already set up on another device? Paste an invite code from it to link this device.
+          Replacing a computer? Link this one first, then move everything here from Settings →
+          Devices.
         </p>
         ${this.renderJoinForm()}
       </div>
@@ -179,11 +211,22 @@ class DevicesView extends LitElement {
   }
 
   renderLinked() {
+    const m = this.move;
+    // A retired computer can't change the Vault any more: only its card, which offers to erase it.
+    if (m?.retired && m.role !== 'to') return html`<div class="section">${this.renderRetired()}</div>`;
+    const moving = m && (m.role === 'to' || m.role === 'from');
     return html`
+      ${moving ? html`<div class="section">${this.renderMove()}</div>` : ''}
+
       <div class="section">
         <h2>Your devices</h2>
         ${this.renderDeviceList()}
       </div>
+
+      ${moving ? '' : html`<div class="section">
+        <h2>Move to this computer</h2>
+        ${this.renderMoveStart()}
+      </div>`}
 
       <div class="section">
         <h2>Always-on Peers</h2>
@@ -249,6 +292,411 @@ class DevicesView extends LitElement {
     this.shareTabs = on;
     nomad.browser.setSetting('sync_open_tabs', on ? 1 : 0);
     toast.create(on ? 'Sharing this device’s open tabs' : 'This device’s open tabs are no longer shared');
+  }
+
+  // Moving to a new computer (ADR-0061)
+  // =
+
+  // No move yet: this computer can take over from one of the user's other computers.
+  renderMoveStart() {
+    const m = this.move;
+    const list = m?.candidates || [];
+    return html`
+      <p class="hint">
+        Replacing a computer? This one can take over from it: it copies every Space and drive,
+        gets that computer's saved passwords, passkeys, secrets, site permissions and settings,
+        and then retires it, so only this computer can make changes.
+      </p>
+      ${m?.done
+        ? html`<div class="message success">
+            <span class="fas fa-fw fa-check-circle"></span>
+            <span>This computer took over from ${m.done.from} on ${this._formatDate(m.done.at)}.</span>
+          </div>`
+        : ''}
+      ${m?.needsRestart
+        ? html`<div class="message info">
+              <span class="fas fa-fw fa-redo"></span>
+              <span>Restart Nomad to finish: your Personal Space here becomes the one from ${m.done?.from || 'your old computer'}.</span>
+            </div>
+            <div class="actions restart">
+              <button class="btn primary" @click=${this.onRestartForMove}>
+                <span class="fas fa-fw fa-redo"></span> Restart Nomad
+              </button>
+            </div>`
+        : ''}
+      ${list.length
+        ? html`<div class="list move-candidates">
+            ${list.map(
+              (d) => html`<div class="row">
+                <span class="icon fas fa-fw fa-laptop"></span>
+                <div class="body">
+                  <div class="name">${d.name}</div>
+                  <div class="meta">${this.renderConnected(d)}</div>
+                </div>
+                <div class="actions">
+                  <button class="btn" ?disabled=${this.moveBusy} @click=${() => this.onStartMove(d)}>
+                    <span class="fas fa-fw fa-truck-moving"></span> Take over from ${d.name}
+                  </button>
+                </div>
+              </div>`
+            )}
+          </div>`
+        : m?.done
+        ? ''
+        : html`<div class="empty-state">
+            Link your old computer to this one first: create an invite code on it and join below.
+          </div>`}
+    `;
+  }
+
+  renderMove() {
+    const m = this.move;
+    if (m.retired) return this.renderRetired();
+    if (m.role === 'from') return this.renderMoveFrom();
+    return this.renderMoveTo();
+  }
+
+  // A step of the move: done, waiting or working, with its words and anything it offers.
+  renderStep(state, title, detail = '', extra = '') {
+    const icon =
+      state === 'done'
+        ? 'fa-check-circle'
+        : state === 'working'
+        ? 'fa-circle-notch fa-spin'
+        : state === 'todo'
+        ? 'fa-arrow-circle-right'
+        : 'fa-circle';
+    return html`<li class="step ${state}">
+      <span class="fas fa-fw ${icon}" aria-hidden="true"></span>
+      <div class="body">
+        <div class="name">${title}</div>
+        ${detail ? html`<div class="meta">${detail}</div>` : ''}
+        ${extra}
+      </div>
+    </li>`;
+  }
+
+  // The new computer: what it has copied and been given, and the button that retires the old one.
+  renderMoveTo() {
+    const m = this.move;
+    const mv = m.move;
+    const old = mv.fromName;
+    const s = m.summary || { drives: 0, done: 0, asking: 0, percent: 0 };
+    const drives = m.drives || [];
+    const editing = drives.filter((d) => d.needsWrite && d.type === 'autobase' && !d.legacy);
+    const editable = editing.filter((d) => d.writable).length;
+    const received = mv.received;
+    const retiring = mv.state === 'retiring';
+    const check = m.check || { ok: false, waiting: [], warnings: [] };
+    return html`
+      <div class="move-card">
+        <div class="move-head">
+          <span class="fas fa-fw fa-truck-moving" aria-hidden="true"></span>
+          <h2>${retiring ? `Retiring ${old}` : `Taking over from ${old}`}</h2>
+          ${retiring
+            ? ''
+            : html`<button class="btn small" ?disabled=${this.moveBusy} @click=${() => this._confirmMove('cancel')}>
+                Cancel
+              </button>`}
+        </div>
+        ${this.confirmingMove === 'cancel'
+          ? html`<div class="confirm">
+              <span>Stop the move? What was copied stays here, and ${old} keeps working.</span>
+              <button class="btn" @click=${this.onCancelMove}>Stop the move</button>
+              <button class="btn" @click=${() => this._confirmMove('')}>Keep going</button>
+            </div>`
+          : ''}
+        <p class="hint">
+          Keep ${old} on, with Nomad open on it, until this finishes.
+          ${m.oldConnected
+            ? html`<span class="tag ok">${old} is connected</span>`
+            : html`<span class="tag warn">${old} isn't connected</span>`}
+        </p>
+
+        ${retiring ? this.renderRetiring() : html`
+          <div class="progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow=${s.percent} title="${s.percent}% copied">
+            <div class="bar" style="width: ${s.percent}%"></div>
+          </div>
+          <ol class="steps">
+            ${this.renderStep(m.listed ? 'done' : 'working', m.listed ? `${old} listed ${drives.length} drive${drives.length === 1 ? '' : 's'}` : `Waiting for ${old} to list its drives`)}
+            ${this.renderStep(
+              !m.listed ? 'waiting' : editable === editing.length ? 'done' : 'working',
+              `Edit rights for the drives ${old} edits`,
+              editing.length ? `${editable} of ${editing.length}. ${old} allows each one on its own.` : ''
+            )}
+            ${this.renderStep(
+              s.drives && s.done === s.drives ? 'done' : 'working',
+              'Copy every Space and drive',
+              `${s.done} of ${s.drives} drive${s.drives === 1 ? '' : 's'} copied${s.percent < 100 ? ` · ${s.percent}%` : ''}`
+            )}
+            ${this.renderStep(
+              received ? 'done' : mv.skipItems ? 'done' : 'waiting',
+              'Passwords, passkeys, secrets and settings',
+              received
+                ? `Brought in ${this._describeCounts(received.counts)}.${received.failed?.length ? ` Some couldn't be kept here: ${received.failed.join(', ')}.` : ''}`
+                : mv.skipItems
+                ? `They stay on ${old}.`
+                : html`On ${old}, open Settings → Devices and click <strong>Hand over</strong>. They're sealed so only this computer can open them.`,
+              received
+                ? ''
+                : html`<button class="btn small link" ?disabled=${this.moveBusy} @click=${() => this.onSkipItems(!mv.skipItems)}>
+                    ${mv.skipItems ? 'Bring them after all' : 'Retire without them'}
+                  </button>`
+            )}
+          </ol>
+          ${drives.length ? this.renderMoveDrives(drives) : ''}
+          ${check.warnings.length
+            ? html`<div class="message warning">
+                <span class="fas fa-fw fa-exclamation-triangle"></span>
+                <span>${check.warnings.map((w) => html`<div>${w}</div>`)}</span>
+              </div>`
+            : ''}
+          ${this.renderRetireAction(check, old)}
+        `}
+      </div>
+    `;
+  }
+
+  renderRetireAction(check, old) {
+    if (this.confirmingMove === 'retire' || this.confirmingMove === 'force') {
+      const force = this.confirmingMove === 'force';
+      return html`<div class="confirm">
+        <span>
+          ${force
+            ? html`Retire ${old} now? What isn't copied yet may be lost: ${check.waiting.join(' ')}`
+            : html`Retire ${old}? It stops being able to change your Spaces and drives, and its Jobs run here.`}
+        </span>
+        <button class="btn primary" ?disabled=${this.moveBusy} @click=${() => this.onRetire(force)}>
+          ${this.moveBusy ? html`<span class="spinner"></span>` : `Retire ${old}`}
+        </button>
+        <button class="btn" ?disabled=${this.moveBusy} @click=${() => this._confirmMove('')}>Not yet</button>
+      </div>`;
+    }
+    return html`
+      ${check.ok
+        ? ''
+        : html`<ul class="waiting">${check.waiting.map((w) => html`<li>${w}</li>`)}</ul>`}
+      <div class="actions">
+        <button class="btn primary" ?disabled=${!check.ok || this.moveBusy} @click=${() => this._confirmMove('retire')}>
+          <span class="fas fa-fw fa-power-off"></span> Retire ${old}
+        </button>
+        ${check.ok
+          ? ''
+          : html`<button class="btn link" ?disabled=${this.moveBusy} @click=${() => this._confirmMove('force')}>
+              Retire anyway
+            </button>`}
+      </div>
+    `;
+  }
+
+  renderMoveDrives(drives) {
+    const label = {
+      waiting: ['Not open yet', ''],
+      asking: ['Waiting to edit', 'warn'],
+      copying: ['Copying', ''],
+      copied: ['Copied', 'ok'],
+      'old-format': ['Read-only here', 'warn'],
+    };
+    const kind = {
+      vault: 'Notes, Reader, Jobs and settings',
+      root: 'Space',
+      library: 'Shared Space',
+      profile: 'Persona',
+      drive: 'Drive',
+    };
+    const icon = { vault: 'fa-key', root: 'fa-layer-group', library: 'fa-users', profile: 'fa-user', drive: 'fa-hdd' };
+    return html`<details class="move-drives">
+      <summary>Drives</summary>
+      <div class="list">
+        ${drives.map((d) => {
+          const [text, cls] = label[d.state] || ['', ''];
+          const pct = d.length ? Math.floor((Math.min(d.have, d.length) / d.length) * 100) : 0;
+          return html`<div class="row">
+            <span class="icon fas fa-fw ${icon[d.kind] || 'fa-hdd'}" aria-hidden="true"></span>
+            <div class="body">
+              <div class="name" title=${d.key}>${d.kind === 'vault' ? 'Your Vault' : d.title || 'Untitled drive'}</div>
+              <div class="meta">
+                ${kind[d.kind] || 'Drive'}
+                <span class="tag ${cls}">${text}${d.state === 'copying' && d.length ? ` · ${pct}%` : ''}</span>
+              </div>
+            </div>
+          </div>`;
+        })}
+      </div>
+    </details>`;
+  }
+
+  renderRetiring() {
+    const m = this.move;
+    const r = m.removals;
+    return html`
+      <ol class="steps">
+        ${this.renderStep('done', 'Jobs that ran there run here')}
+        ${this.renderStep(
+          r && r.done === r.total ? 'done' : 'working',
+          `Taking ${m.move.fromName}'s keys off your drives`,
+          r ? `${r.done} of ${r.total}. ${m.move.fromName} has to confirm each, so keep it on and Nomad open on it.` : ''
+        )}
+      </ol>
+      ${m.needsRestart
+        ? html`<div class="message info">
+            <span class="fas fa-fw fa-redo"></span>
+            <span>Restart Nomad to finish: your Personal Space here becomes the one from ${m.move.fromName}.</span>
+          </div>
+          <div class="actions">
+            <button class="btn primary" @click=${this.onRestartForMove}>
+              <span class="fas fa-fw fa-redo"></span> Restart Nomad
+            </button>
+          </div>`
+        : ''}
+    `;
+  }
+
+  // The old computer: hand over, and wait to be retired.
+  renderMoveFrom() {
+    const m = this.move;
+    const mv = m.move;
+    const to = mv.toName;
+    const handed = m.handover;
+    const retiring = mv.state === 'retiring';
+    return html`
+      <div class="move-card">
+        <div class="move-head">
+          <span class="fas fa-fw fa-truck-moving" aria-hidden="true"></span>
+          <h2>${to} is taking over from this computer</h2>
+        </div>
+        <p class="hint">
+          Keep this computer on, with Nomad open, until ${to} retires it. Then only ${to} can change
+          your Spaces and drives.
+          ${m.newConnected
+            ? html`<span class="tag ok">${to} is connected</span>`
+            : html`<span class="tag warn">${to} isn't connected</span>`}
+        </p>
+        <ol class="steps">
+          ${this.renderStep(m.listed ? 'done' : 'working', m.listed ? `Listed this computer's drives for ${to}` : `Listing this computer's drives for ${to}`)}
+          ${this.renderStep(
+            m.received ? 'done' : handed ? 'working' : mv.skipItems ? 'waiting' : 'todo',
+            'Hand over passwords, passkeys, secrets and settings',
+            m.received
+              ? `${to} brought in ${this._describeCounts(m.received.counts)}.`
+              : handed
+              ? `Sealed ${this._describeCounts(handed.counts)} for ${to}. Waiting for it to open them.`
+              : html`They're sealed with a key only ${to} holds, while its Nomad stays open. Nothing here is deleted.`,
+            m.received || retiring
+              ? ''
+              : html`<div class="actions">
+                  <button class="btn ${handed ? '' : 'primary'}" ?disabled=${this.moveBusy || mv.skipItems} @click=${this.onHandOver}>
+                    ${this.moveBusy
+                      ? html`<span class="spinner"></span>`
+                      : html`<span class="fas fa-fw fa-hand-holding"></span> ${handed ? 'Hand over again' : 'Hand over'}`}
+                  </button>
+                </div>
+                ${mv.skipItems ? html`<div class="meta">${to} chose to go on without them.</div>` : ''}`
+          )}
+          ${this.renderStep(retiring ? 'working' : 'waiting', `${to} retires this computer`, retiring ? 'Confirming the keys coming off your drives. Keep Nomad open.' : '')}
+        </ol>
+      </div>
+    `;
+  }
+
+  renderRetired() {
+    const m = this.move;
+    const to = m.retired?.to || m.move?.toName || 'your new computer';
+    return html`
+      <div class="move-card retired">
+        <div class="move-head">
+          <span class="fas fa-fw fa-check-circle" aria-hidden="true"></span>
+          <h2>This computer was retired</h2>
+        </div>
+        <p class="hint">
+          ${to} took over. Your Spaces, drives, passwords and settings are there, and this computer
+          can no longer change them. What it already had stays on its disk until you erase it.
+        </p>
+        ${this.confirmingMove === 'erase'
+          ? html`<div class="confirm">
+              <span>
+                Erase all of Nomad's data on this computer? Its copies of your drives, passwords,
+                passkeys, secrets, history and settings go, and Nomad restarts as new. This can't be undone.
+              </span>
+              <button class="btn danger" ?disabled=${this.moveBusy} @click=${this.onErase}>Erase and restart</button>
+              <button class="btn" ?disabled=${this.moveBusy} @click=${() => this._confirmMove('')}>Keep it</button>
+            </div>`
+          : html`<div class="actions">
+              <button class="btn" @click=${() => this._confirmMove('erase')}>
+                <span class="fas fa-fw fa-trash"></span> Erase Nomad's data on this computer
+              </button>
+            </div>`}
+      </div>
+    `;
+  }
+
+  _describeCounts(c) {
+    if (!c) return 'nothing';
+    const parts = [];
+    const add = (n, one, many) => n > 0 && parts.push(`${n} ${n === 1 ? one : many}`);
+    add(c.passwords, 'password', 'passwords');
+    add(c.passkeys, 'passkey', 'passkeys');
+    add(c.secrets, 'secret', 'secrets');
+    add(c.sitePermissions, 'site permission', 'site permissions');
+    add(c.settings, 'setting', 'settings');
+    add(c.sendGrants, 'site the AI may send to', 'sites the AI may send to');
+    if (!parts.length) return 'nothing to bring';
+    return parts.length === 1 ? parts[0] : parts.slice(0, -1).join(', ') + ' and ' + parts[parts.length - 1];
+  }
+
+  _confirmMove(what) {
+    this.confirmingMove = what;
+    this.requestUpdate();
+  }
+
+  async _moveCall(fn, done) {
+    this.moveBusy = true;
+    this.requestUpdate();
+    try {
+      const res = await fn();
+      if (done) done(res);
+      this.confirmingMove = '';
+      this.move = await nomad.vault.moveStatus().catch(() => this.move);
+    } catch (e) {
+      toast.create(e.message || String(e), 'error');
+    } finally {
+      this.moveBusy = false;
+      this.requestUpdate();
+    }
+  }
+
+  onStartMove(device) {
+    return this._moveCall(() => nomad.vault.startMove(device.key), () =>
+      toast.create(`Taking over from ${device.name}`, 'success')
+    );
+  }
+
+  onCancelMove() {
+    return this._moveCall(() => nomad.vault.cancelMove(), () => toast.create('Stopped the move'));
+  }
+
+  onSkipItems(skip) {
+    return this._moveCall(() => nomad.vault.skipMoveItems(skip));
+  }
+
+  onHandOver() {
+    return this._moveCall(() => nomad.vault.handOverMove(), (counts) =>
+      toast.create(`Sealed ${this._describeCounts(counts)} for ${this.move?.move?.toName || 'the new computer'}`, 'success')
+    );
+  }
+
+  onRetire(force) {
+    return this._moveCall(() => nomad.vault.retireOldComputer({ force }), (res) => {
+      toast.create(res?.restart ? 'Retired. Restart Nomad to finish.' : 'Retired', 'success');
+    });
+  }
+
+  onRestartForMove() {
+    nomad.vault.restartForMove().catch((e) => toast.create(e.message || String(e), 'error'));
+  }
+
+  onErase() {
+    return this._moveCall(() => nomad.vault.eraseRetiredComputer(), () => toast.create('Erasing and restarting…'));
   }
 
   // Connection and replication state of the Vault and each Space. A Space listed on only one side

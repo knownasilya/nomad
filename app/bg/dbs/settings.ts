@@ -357,6 +357,51 @@ export const getAll = function (): Promise<Record<string, any>> {
 };
 
 /**
+ * Every setting stored on this computer (not the defaults), decoded. For a move to a new computer
+ * (ADR-0061, bg/hyper/device-move.ts), which keeps the ones app/lib/device-move.ts says move.
+ */
+export const listStored = function (): Promise<Record<string, any>> {
+  return setupPromise.then(() =>
+    cbPromise((cb) => {
+      db.all(`SELECT key, value FROM settings`, (err, rows: { key: string; value: any }[]) => {
+        if (err) return cb(err);
+        const obj: Record<string, any> = {};
+        for (const row of rows) {
+          let val = row.value;
+          if (JSON_ENCODED_SETTINGS.includes(row.key)) {
+            try {
+              val = upgradeValue(row.key, JSON.parse(val));
+            } catch {
+              continue;
+            }
+          }
+          obj[row.key] = val;
+        }
+        cb(null, obj);
+      });
+    })
+  );
+};
+
+/** Each Space's own stored settings, by its local id, decoded. For a move (see listStored). */
+export async function listStoredForSpaces(): Promise<Record<number, Record<string, any>>> {
+  const rows = await profileDb.all('SELECT spaceId, key, value FROM space_settings', []);
+  const out: Record<number, Record<string, any>> = {};
+  for (const row of rows) {
+    let val = row.value;
+    if (JSON_ENCODED_SETTINGS.includes(row.key)) {
+      try {
+        val = upgradeValue(row.key, JSON.parse(val));
+      } catch {
+        continue;
+      }
+    }
+    (out[row.spaceId] = out[row.spaceId] || {})[row.key] = val;
+  }
+  return out;
+}
+
+/**
  * Get a setting for a specific space.
  * For global keys, reads from the global settings table.
  * For per-space keys, reads from space_settings and falls back to hardcoded defaults

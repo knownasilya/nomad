@@ -2038,7 +2038,10 @@ export async function listSpacesWithShare() {
 // Take a Space off this Device: move every window that shows it to Personal, close its tabs, forget
 // the Sessions sites held in it (ADR-0031 §4) and remove it. The Vault's side is the caller's
 // (filesystem.deleteSpace or leaveSpace), or was done on another Device (vault.syncSpacesFromVault).
-export async function dropSpace(id) {
+// `keepSessions`: the Space's Root Drive key stays in use (a move to a new computer makes the copy
+// pairing made of the old Personal Space this computer's own Personal, ADR-0061), so its Sessions
+// and Persona stay too.
+export async function dropSpace(id, { keepSessions = false }: { keepSessions?: boolean } = {}) {
   id = Number(id);
   if (id === 1) throw new Error('Your Personal Space can’t be removed');
   const key = personas.spaceKeyOf(id);
@@ -2053,7 +2056,7 @@ export async function dropSpace(id) {
     tabGroups[win.id] = (tabGroups[win.id] || []).filter((g) => g.spaceId !== id);
   }
   await spacesDb.remove(id).catch(() => {}); // already gone when two calls race
-  if (key) await personas.forgetSpace(key).catch(() => {});
+  if (key && !keepSessions) await personas.forgetSpace(key).catch(() => {});
   emitReplaceStateAllWindows();
 }
 
