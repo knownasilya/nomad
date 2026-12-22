@@ -231,6 +231,29 @@ export function importLogins(
   });
 }
 
+/**
+ * A move to a new computer (ADR-0061, bg/hyper/device-move.ts): every login with its password, and
+ * the Never sites, to be sealed to the new computer, which brings them in with importLogins.
+ */
+export async function exportForMove(): Promise<{ logins: IncomingLogin[]; never: string[] }> {
+  await load();
+  const out: IncomingLogin[] = [];
+  for (const { rec, secret } of logins.values()) {
+    try {
+      const password = await decrypt(secret);
+      out.push({
+        origin: rec.origin,
+        username: rec.username,
+        password,
+        createdAt: rec.createdAt,
+        updatedAt: rec.updatedAt,
+        lastUsedAt: rec.lastUsedAt,
+      } as IncomingLogin);
+    } catch {} // a password this keychain can't open any more stays behind
+  }
+  return { logins: out, never: [...never] };
+}
+
 function touch(id: string) {
   writes = writes
     .then(async () => {

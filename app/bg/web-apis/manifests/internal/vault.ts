@@ -20,6 +20,17 @@ export default {
   renameDevice: 'promise',
   removeDevice: 'promise',
 
+  // Moving to a new computer (bg/hyper/device-move.ts, ADR-0061); Settings → Devices only
+  moveStatus: 'promise', // -> { self, role: 'to' | 'from' | null, move, candidates?, drives?, summary?, check?, handover?, retired?, done? }
+  watchMove: 'readable', // 'changed'
+  startMove: 'promise', // (fromDeviceKey): this computer takes over from that one
+  cancelMove: 'promise',
+  handOverMove: 'promise', // the old computer seals its passwords, passkeys, secrets and settings to the new one
+  skipMoveItems: 'promise', // (skip): retire without them
+  retireOldComputer: 'promise', // ({ force }) -> { restart }
+  restartForMove: 'promise',
+  eraseRetiredComputer: 'promise', // the old computer, once retired: erase Nomad's data and restart
+
   // Always-on Peers (ADR-0038): a Peer pairs like a Device but never writes
   listPeers: 'promise', // -> [{ key, name, kind, hold, online, status, summary, spaces: [{ rootDriveKey, name, kept }] }]
   setPeerSpace: 'promise', // (peerKey, rootDriveKey, on)

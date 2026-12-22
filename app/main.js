@@ -15,6 +15,7 @@ import { join } from 'path';
 import { pathToFileURL } from 'url';
 
 import { getEnvVar } from './bg/lib/env';
+import { eraseIfMarked } from './bg/lib/erase-on-start';
 import * as logger from './bg/logger';
 import * as beakerBrowser from './bg/browser';
 import * as adblocker from './bg/adblocker';
@@ -23,6 +24,7 @@ import hyper from './bg/hyper/index';
 import * as filesystem from './bg/filesystem/index';
 import * as bookmarkPins from './bg/filesystem/pins';
 import * as syncedSettings from './bg/hyper/synced-settings';
+import * as deviceMove from './bg/hyper/device-move';
 import * as vault from './bg/hyper/vault';
 import * as names from './bg/hyper/names';
 import * as autoNames from './bg/hyper/auto-names';
@@ -81,6 +83,12 @@ if (getEnvVar('NOMAD_USER_DATA_PATH')) {
   console.log('User data path set by environment variables');
   console.log('userData:', getEnvVar('NOMAD_USER_DATA_PATH'));
   app.setPath('userData', getEnvVar('NOMAD_USER_DATA_PATH'));
+}
+// A computer the user retired after moving to a new one (ADR-0061): its Erase restarted Nomad to
+// delete the user data folder here, before anything opens it.
+{
+  const erased = eraseIfMarked(app.getPath('userData'));
+  if (erased) console.log('Erased Nomad’s data on this computer:', erased, 'entries');
 }
 if (getEnvVar('NOMAD_TEST_DRIVER')) {
   testDriver.setup();
@@ -269,6 +277,8 @@ app.on('ready', async function () {
   noteTopics.setup({ complete: completeText });
   // The user's AI Jobs: this Device runs the ones it owns when they're due (Vault records).
   aiJobs.setup({ runTurn: runJobTurn, postRun: aiJobPosts.post });
+  // Moving to a new computer (ADR-0061): follow a move from or to this one.
+  deviceMove.watch();
   // OS notifications for Job results, shared-Space notices, and permission prompts nobody sees
   // (Settings → Notifications). A click opens the Job, or brings Nomad forward.
   desktopNotifications.setup({

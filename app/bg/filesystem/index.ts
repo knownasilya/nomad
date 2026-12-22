@@ -6,6 +6,7 @@ import hyper from '../hyper/index';
 import * as db from '../dbs/profile-data-db';
 import * as archivesDb from '../dbs/archives';
 import * as spacesDb from '../dbs/spaces';
+import * as settingsDb from '../dbs/settings';
 import * as trash from './trash';
 import * as modals from '../ui/subwindows/modals';
 import lock from '../../lib/lock';
@@ -110,8 +111,22 @@ export async function setup() {
   //    Autobase re-home stored a Hyperdrive URL; opening that key as an Autobase yields a
   //    writable-but-empty base, and writing to it hangs. An owned Autobase root always has local
   //    content, so writable+empty means stale/incompatible — mint a fresh one instead of hanging.
-  const rootUnusable =
+  let rootUnusable =
     !rootDrive.writable || (!isInitialCreation && autobases.viewEmpty(rootDrive));
+  // The Personal Space this computer took over from another (ADR-0061) is never replaced by a new
+  // one: it is the user's, kept by their other Devices, and this computer was added as its writer.
+  // Wait for it to catch up instead.
+  if (rootUnusable && (await _isTakenOverRoot(browsingProfile.url))) {
+    for (let i = 0; i < 40 && (!rootDrive.writable || autobases.viewEmpty(rootDrive)); i++) {
+      await new Promise((r) => setTimeout(r, 250));
+      await rootDrive.base.update().catch(() => {});
+    }
+    logger.info('Kept the Personal Space this computer took over', {
+      writable: rootDrive.writable,
+      empty: autobases.viewEmpty(rootDrive),
+    });
+    rootUnusable = false;
+  }
   if (rootUnusable) {
     logger.info(
       'Root drive not a usable Autobase (missing keypair or empty view) — creating a fresh one',
@@ -914,6 +929,76 @@ async function _readOldDriveList(key) {
     if (buf) return parse(buf);
   }
   return [];
+}
+
+// The setting a move to this computer leaves (ADR-0061): the Root Drive key it took over.
+const TAKEN_OVER_ROOT_SETTING = 'device_move_root';
+
+async function _isTakenOverRoot(url) {
+  try {
+    const key = await hyper.drives.fromURLToKey(url, true);
+    return !!key && (await settingsDb.get(TAKEN_OVER_ROOT_SETTING)) === key;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * A move to this computer (ADR-0061): make the old computer's Personal Space, its hyper://private/,
+ * this computer's own. This computer's own Personal comes along: its drive list merges in, and its
+ * files the other one doesn't have are copied. Takes effect on the next start, which loads it as the
+ * root drive; the caller restarts Nomad. Needs this computer to be a writer of that drive.
+ */
+export async function adoptPersonalRoot(key: string, { name, color, icon }: { name?: string; color?: string; icon?: string } = {}) {
+  const target = await autobases.getOrLoadCollaborativeDrive(key);
+  if (!target?.writable) throw new Error('This computer can’t edit that Personal Space yet');
+  if (rootDrive && rootDrive.keyStr !== key) await _mergePersonal(rootDrive, target, drives);
+  const url = `hyper://${key}/`;
+  await settingsDb.set(TAKEN_OVER_ROOT_SETTING, key);
+  await db.run(`UPDATE profiles SET url = ? WHERE id = 0`, [url]);
+  await spacesDb.backfillDefaultSpaceDrive(url);
+  const fields: Record<string, string> = {};
+  if (name) fields.name = name;
+  if (color) fields.color = color;
+  if (icon) fields.icon = icon;
+  if (Object.keys(fields).length) await spacesDb.update(1, fields);
+}
+
+/**
+ * A move to this computer (ADR-0061) from a computer whose Personal Space was its own (not the
+ * Vault's): bring its drive list and files into this computer's Personal Space.
+ */
+export async function mergeIntoPersonal(key: string) {
+  const from = await autobases.getOrLoadCollaborativeDrive(key);
+  if (!from || !rootDrive || rootDrive.keyStr === key) return;
+  const theirs = (await autobases.readJson(from, '/drives.json'))?.drives || [];
+  await _mergePersonal(from, rootDrive, theirs);
+  const have = new Set(drives.map((d) => d?.key));
+  for (const d of theirs) if (d?.key && !have.has(d.key)) drives.push(d);
+}
+
+// Merge one Personal Space into another: `fromList` is the source's drive list. The target's list
+// gains the drives it lacks, and every file it lacks is copied (not index.json, the list, or /.data/).
+async function _mergePersonal(from, to, fromList) {
+  const release = await lock('filesystem:drives');
+  try {
+    const theirs = (await autobases.readJson(to, '/drives.json'))?.drives || [];
+    const have = new Set(theirs.map((d) => d?.key));
+    const merged = theirs.concat((fromList || []).filter((d) => d?.key && !have.has(d.key)));
+    if (merged.length !== theirs.length)
+      await autobases.putInline(to, '/drives.json', b4a.from(JSON.stringify({ drives: merged }, null, 2)));
+  } finally {
+    release();
+  }
+  const present = new Set((await autobases.listRecords(to, '/')).map((r) => r.path));
+  const copied = await autobases.copyFiles(
+    from,
+    '/',
+    to,
+    '/',
+    (p) => p !== '/index.json' && p !== '/drives.json' && !p.startsWith('/.data/') && !present.has(p)
+  );
+  logger.info('Merged a Personal Space into another', { from: from.keyStr, to: to.keyStr, files: copied.length });
 }
 
 async function _createRootDrive() {

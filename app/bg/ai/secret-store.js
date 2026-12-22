@@ -234,6 +234,34 @@ export function movePackageGrants(from, to, oldHash, newHash) {
   });
 }
 
+// A move to a new computer (ADR-0061, bg/hyper/device-move.ts): every record with its value, to be
+// sealed to the new computer. Nothing else reads values out.
+export async function exportForMove() {
+  await load();
+  return [...secrets.values()].map(({ rec, value }) => ({ rec, value }));
+}
+
+// Bring in the secrets of the computer this one takes over from. A secret this computer already has
+// keeps its own record and value. Returns how many came in.
+export function importFromMove(list) {
+  return serial(async () => {
+    const status = await encryptionStatus();
+    if (!status.ok) throw new Error(status.reason);
+    let added = 0;
+    for (const s of Array.isArray(list) ? list : []) {
+      const name = s?.rec?.name;
+      if (!rules.isSecretName(name) || secrets.has(name)) continue;
+      secrets.set(name, { rec: { ...s.rec }, value: typeof s.value === 'string' && s.value ? s.value : null });
+      added++;
+    }
+    if (added) {
+      await persist();
+      events.emit('changed');
+    }
+    return added;
+  });
+}
+
 // The names a Job may use here.
 export async function jobGrants(jobId) {
   await load();

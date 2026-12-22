@@ -79,3 +79,24 @@ export async function remove(host) {
   await load();
   await save(withoutSendGrant(grants, host));
 }
+
+/** Every running grant, for a move to a new computer (ADR-0061). */
+export async function exportForMove() {
+  return list();
+}
+
+/** Bring in the grants of the computer this one takes over from; the later end wins per host. */
+export async function importFromMove(list) {
+  await load();
+  const byHost = new Map(grants.map((g) => [g.host, g]));
+  let added = 0;
+  for (const g of Array.isArray(list) ? list : []) {
+    if (!g || typeof g.host !== 'string' || !Number.isFinite(g.until) || !Number.isFinite(g.grantedAt)) continue;
+    const have = byHost.get(g.host);
+    if (have && have.until >= g.until) continue;
+    byHost.set(g.host, { host: g.host, grantedAt: g.grantedAt, until: g.until });
+    added++;
+  }
+  if (added) await save(liveSendGrants([...byHost.values()]));
+  return added;
+}
