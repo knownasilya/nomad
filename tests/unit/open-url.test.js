@@ -3,7 +3,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 // A link another app hands Nomad (it's the default browser) opens in a tab that is shown, in a
 // window brought forward; a link that arrives while Nomad starts goes in after the session's tabs.
 
-const state = { active: null, ensured: 0, created: [], focused: 0 }
+const state = { active: null, ensured: 0, created: [], focused: 0, pinned: [], pinTabs: {} }
 
 vi.mock('electron', () => ({
   app: { focus: () => { state.focused++ } },
@@ -14,6 +14,11 @@ vi.mock('../../app/bg/ui/windows', () => ({
   ensureOneWindowExists: () => { state.ensured++ }
 }))
 vi.mock('../../app/bg/ui/tabs/manager', () => ({
+  openPinnedLink: (win, url) => {
+    if (!state.pinTabs[url]) return undefined
+    state.pinned.push({ win, url })
+    return { browserWindow: win }
+  },
   create: (win, url, opts) => {
     state.created.push({ win, url, opts })
     return { browserWindow: win }
@@ -37,7 +42,7 @@ function fakeWindow () {
 let openUrl
 beforeEach(async () => {
   vi.resetModules()
-  Object.assign(state, { active: null, ensured: 0, created: [], focused: 0 })
+  Object.assign(state, { active: null, ensured: 0, created: [], focused: 0, pinned: [], pinTabs: {} })
   openUrl = await import('../../app/bg/open-url.ts')
 })
 
@@ -83,5 +88,36 @@ describe('open-url', () => {
     openUrl.windowReady(win)
     expect(state.created.map((c) => c.url)).toEqual(['https://example.com/c'])
     expect(state.created[0].opts.setActive).toBe(true)
+  })
+
+  it('shows the pinned tab for a link to a pinned page, not a second tab', () => {
+    const win = fakeWindow()
+    openUrl.windowReady(win)
+    state.active = win
+    state.pinTabs['https://mail.example.com/'] = true
+    openUrl.openFromApp('https://mail.example.com/')
+    expect(state.pinned.map((p) => p.url)).toEqual(['https://mail.example.com/'])
+    expect(state.created).toEqual([])
+    expect(win.calls).toEqual(['restore', 'show', 'focus'])
+  })
+
+  it('shows the pinned tab for a pinned page that started Nomad', () => {
+    state.pinTabs['https://mail.example.com/'] = true
+    openUrl.openFromApp('https://mail.example.com/')
+    openUrl.openFromApp('https://example.com/d')
+    const win = fakeWindow()
+    openUrl.windowReady(win)
+    expect(state.pinned.map((p) => p.url)).toEqual(['https://mail.example.com/'])
+    expect(state.created.map((c) => c.url)).toEqual(['https://example.com/d'])
+  })
+
+  it('opens a page as before when a page asks, even a pinned one', () => {
+    const win = fakeWindow()
+    openUrl.windowReady(win)
+    state.active = win
+    state.pinTabs['https://mail.example.com/'] = true
+    openUrl.open('https://mail.example.com/', { setActive: true })
+    expect(state.pinned).toEqual([])
+    expect(state.created).toHaveLength(1)
   })
 })

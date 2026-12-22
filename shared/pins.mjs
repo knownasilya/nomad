@@ -183,3 +183,19 @@ export function pinTiles(pins, tabs) {
   });
   return tiles;
 }
+
+// Where a link to `url` goes when it is one of the Space's pinned pages, as Arc does: to the pinned
+// tab for that pin instead of a second tab with the same page. `pins`: the Space's pin hrefs;
+// `tabs`: that Space's tabs in the window, [{ isPinned, pinUrl?, url }]. Returns
+//   { index, href }  the pinned tab to show (the index into `tabs`)
+//   { href }         a pin with no open tab: open its pinned tab
+//   null             not a pinned page here: open it as any other link
+export function pinnedLinkTarget(url, pins, tabs) {
+  const href = normalizePinUrl(url);
+  if (!href || !isPinnable(href)) return null;
+  const index = (tabs || []).findIndex(
+    (t) => t && t.isPinned && normalizePinUrl(t.pinUrl || t.url) === href
+  );
+  if (index !== -1) return { index, href };
+  return parsePins(pins).includes(href) ? { href } : null;
+}

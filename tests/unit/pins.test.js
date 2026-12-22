@@ -12,6 +12,7 @@ import {
   reconcileTabs,
   pinTiles,
   pinTooltipUrl,
+  pinnedLinkTarget,
 } from '../../shared/pins.mjs';
 
 const KEY = 'a'.repeat(64);
@@ -173,5 +174,37 @@ describe('pinTooltipUrl', () => {
   it('passes through what is not a URL', () => {
     expect(pinTooltipUrl('about:blank')).toBe('about:blank');
     expect(pinTooltipUrl(undefined)).toBe('');
+  });
+});
+
+describe('pinnedLinkTarget', () => {
+  const pins = ['https://mail.example.com/', 'https://cal.example.com/week'];
+  const tabs = [
+    { isPinned: true, pinUrl: 'https://mail.example.com/', url: 'https://mail.example.com/thread/9' },
+    { isPinned: false, url: 'https://cal.example.com/week' },
+    { isPinned: true, url: 'https://notes.example.com/' }, // pinned before the pins were read
+  ];
+  it('finds the pinned tab for a pinned page, wherever that tab went since', () => {
+    expect(pinnedLinkTarget('https://MAIL.example.com:443', pins, tabs)).toEqual({
+      index: 0,
+      href: 'https://mail.example.com/',
+    });
+  });
+  it('matches a pinned tab that has no pin yet by its page', () => {
+    expect(pinnedLinkTarget('https://notes.example.com/', pins, tabs)).toEqual({
+      index: 2,
+      href: 'https://notes.example.com/',
+    });
+  });
+  it('opens the pin when its pinned tab is closed, not an unpinned tab on the same page', () => {
+    expect(pinnedLinkTarget('https://cal.example.com/week', pins, tabs)).toEqual({
+      href: 'https://cal.example.com/week',
+    });
+  });
+  it('leaves other pages, other pages of a pinned site and the new tab page alone', () => {
+    expect(pinnedLinkTarget('https://mail.example.com/thread/9', pins, tabs)).toBe(null);
+    expect(pinnedLinkTarget('https://example.org/', pins, tabs)).toBe(null);
+    expect(pinnedLinkTarget('nomad://desktop/', ['nomad://desktop/'], [])).toBe(null);
+    expect(pinnedLinkTarget('not a url', pins, tabs)).toBe(null);
   });
 });

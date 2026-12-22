@@ -53,7 +53,12 @@ import * as names from '../../hyper/names';
 import * as mods from '../mods';
 import * as personas from '../personas';
 import * as spacePins from '../space-pins';
-import { isPinnable, normalizePinUrl, reconcileTabs } from '../../../../shared/pins.mjs';
+import {
+  isPinnable,
+  normalizePinUrl,
+  pinnedLinkTarget,
+  reconcileTabs,
+} from '../../../../shared/pins.mjs';
 import { shortOrigin } from '../../../../shared/personas.mjs';
 import * as vault from '../../hyper/vault';
 import { editSpaceRecord, removeKind, spaceEditError } from '../../../../shared/space-records.mjs';
@@ -1856,6 +1861,28 @@ export function openPin(win, href, { setActive: activate = true } = {}) {
     return existing;
   }
   return create(win, href, { isPinned: true, pinUrl: href, spaceId, setActive: activate });
+}
+
+// A link from another app to one of the Space's pinned pages shows its pinned tab, the way Arc
+// does, instead of a second tab with the same page (which looks like nothing happened when the
+// pinned tab is the one in front): the tab is shown, and goes back to the pinned page if it has
+// moved on; a pin with no open tab opens its pinned tab. Returns undefined when the link isn't a
+// pinned page in the Space the window shows, or a URL-routing rule sends it to another Space.
+export function openPinnedLink(win, url: string): Tab | undefined {
+  win = getTopWindow(win);
+  const spaceId = getWindowActiveSpaceId(win);
+  const routed = resolveRoutedSpaceId(url, settingsDb.getCached('url_routing_rules'));
+  if (routed !== undefined && routed !== spaceId) return undefined;
+  const tabs = getVisibleTabs(win);
+  const pins = spacePins.forSpace(spaceId).map((p) => p.href);
+  const target = pinnedLinkTarget(url, pins, tabs);
+  if (!target) return undefined;
+  if (target.index === undefined) return openPin(win, target.href);
+  const tab = tabs[target.index];
+  // A restored pinned tab that hasn't loaded yet loads the link as it is shown.
+  if (tab.primaryPane && normalizePinUrl(tab.url) !== target.href) tab.primaryPane.loadURL(url);
+  setActive(win, tab);
+  return tab;
 }
 
 export async function loadPins(win) {
