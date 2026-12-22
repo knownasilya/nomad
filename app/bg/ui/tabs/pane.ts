@@ -1092,8 +1092,8 @@ export class Pane extends EventEmitter {
   }
 
   async onDidNavigate(e, url, httpResponseCode) {
-    // remove any active subwindows
-    modals.close(this.tab);
+    // remove any active subwindows (a modal that asked to stay, such as the save password prompt, stays)
+    modals.closeOnNavigate(this.tab);
 
     // read zoom
     zoom.setZoomFromSitedata(this);
