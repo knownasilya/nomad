@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+## [1.80.0](https://github.com/knownasilya/nomad/compare/v1.79.0...v1.80.0) (2026-12-22)
+
+
+### Features
+
+* **devices:** move to a new computer by taking over from the old one (ADR-0061) ([915a9b6](https://github.com/knownasilya/nomad/commit/915a9b69e4f7e1ef0655e70bc7ce79cd4090cf9f))
+
 ## [1.79.0](https://github.com/knownasilya/nomad/compare/v1.78.0...v1.79.0) (2026-12-21)
 
 
