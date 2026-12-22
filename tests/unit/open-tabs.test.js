@@ -8,6 +8,7 @@ import {
   buildRecord,
   sameTabs,
   otherDevicesTabs,
+  devicesInSpace,
 } from '../../shared/open-tabs.mjs';
 
 const A = 'a'.repeat(64);
@@ -147,5 +148,35 @@ describe('otherDevicesTabs', () => {
   it('skips a device whose record has no tabs left', () => {
     const empty = [buildRecord(B, [])];
     expect(otherDevicesTabs(empty, { ownKey: A, devices })).toEqual([]);
+  });
+});
+
+describe('devicesInSpace', () => {
+  const list = [
+    { deviceKey: A, name: 'Laptop', spaces: [{ rootDriveKey: SPACE1, name: 'Work', tabs: [{ url: 'https://a.com' }] }] },
+    {
+      deviceKey: B,
+      name: 'Phone',
+      spaces: [
+        { rootDriveKey: SPACE1, name: 'Work', tabs: [{ url: 'https://b.com' }] },
+        { rootDriveKey: SPACE2, name: 'Home', tabs: [{ url: 'https://c.com' }] },
+      ],
+    },
+  ];
+
+  it('keeps only that Space on each device', () => {
+    const out = devicesInSpace(list, SPACE2);
+    expect(out.map((d) => d.deviceKey)).toEqual([B]);
+    expect(out[0].spaces.map((s) => s.rootDriveKey)).toEqual([SPACE2]);
+    expect(out[0].name).toBe('Phone');
+  });
+
+  it('leaves out devices with no tabs in the Space, in the same order', () => {
+    expect(devicesInSpace(list, SPACE1).map((d) => d.deviceKey)).toEqual([A, B]);
+    expect(devicesInSpace(list, 'f'.repeat(64))).toEqual([]);
+  });
+
+  it('shows nothing without a Space', () => {
+    expect(devicesInSpace(list, null)).toEqual([]);
   });
 });

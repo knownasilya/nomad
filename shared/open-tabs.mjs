@@ -136,3 +136,16 @@ export function otherDevicesTabs(records, { ownKey = null, devices = [], connect
   out.sort((a, b) => String(b.updatedAt || '').localeCompare(String(a.updatedAt || '')));
   return out;
 }
+
+// The other Devices' tabs in one Space only (a Root Drive key): each Device keeps just that
+// Space's group, and a Device with no tabs in it is left out. The tab sidebar shows this, so the
+// list matches the Space the window is in; nomad://history still shows every Space.
+export function devicesInSpace(devices, space) {
+  if (!space) return [];
+  const out = [];
+  for (const device of devices || []) {
+    const spaces = (device?.spaces || []).filter((s) => s && s.rootDriveKey === space && s.tabs?.length);
+    if (spaces.length) out.push({ ...device, spaces });
+  }
+  return out;
+}

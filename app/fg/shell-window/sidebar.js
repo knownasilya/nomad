@@ -7,6 +7,7 @@ import * as bg from './bg-process-rpc';
 import { fromEventStream } from '../../bg/web-apis/fg/event-target';
 import { pinTiles, pinTooltipUrl } from '../../../shared/pins.mjs';
 import { folderView, folderName, parentFolder } from '../../../shared/bookmark-folders.mjs';
+import { devicesInSpace } from '../../../shared/open-tabs.mjs';
 import { personaAvatar, personaAvatarCSS } from './spaces-dropdown';
 import {
   startTabDrag,
@@ -813,8 +814,8 @@ class ShellWindowSidebar extends LitElement {
     `;
   }
 
-  // devices: the open tabs on the user's other Devices, the same record and wording as
-  // nomad://history's Devices view, grouped Device → Space → tab.
+  // devices: the open tabs on the user's other Devices in the Space this window shows, the same
+  // record and wording as nomad://history's Devices view (which lists every Space), Device → tab.
   async _loadDeviceTabs() {
     try {
       this._deviceTabs = await bg.vault.listDeviceTabs();
@@ -855,14 +856,28 @@ class ShellWindowSidebar extends LitElement {
         </div>
       `;
     }
-    const devices = deviceMatches(dt.devices, queryWords(this._query));
+    // Only this Space's tabs. Without a Space (it couldn't be told), every Space's, under their names.
+    const inSpace = !!dt.currentSpace;
+    const scoped = inSpace ? devicesInSpace(dt.devices, dt.currentSpace) : dt.devices;
+    if (!scoped.length) {
+      const historyUrl = 'nomad://history/#devices';
+      return html`${notSharing}
+        <div class="view-note">
+          Your other Devices don't have any tabs open in this Space. See every Space's in
+          <a class="view-link" href=${historyUrl} @click=${(e) => this._openLink(e, historyUrl)}
+            >History</a
+          >.
+        </div>
+      `;
+    }
+    const devices = deviceMatches(scoped, queryWords(this._query));
     if (!devices.length) {
       return html`${notSharing}<div class="view-note">${noMatchNote('devices', this._query)}</div>`;
     }
-    return html`${notSharing}${devices.map((d) => this._renderDevice(d, dt))}`;
+    return html`${notSharing}${devices.map((d) => this._renderDevice(d, inSpace))}`;
   }
 
-  _renderDevice(device, dt) {
+  _renderDevice(device, inSpace) {
     return html`
       <div class="device-head">
         <span
@@ -880,12 +895,9 @@ class ShellWindowSidebar extends LitElement {
       </div>
       ${device.spaces.map(
         (sp) => html`
-          <div class="space-head">
-            <span class="space-head-name">${sp.name}</span>
-            ${sp.rootDriveKey === dt.currentSpace
-              ? html`<span class="badge">This Space</span>`
-              : ''}
-          </div>
+          ${inSpace
+            ? ''
+            : html`<div class="space-head"><span class="space-head-name">${sp.name}</span></div>`}
           ${sp.tabs.map((tab) => this._renderDeviceTab(tab))}
         `
       )}
