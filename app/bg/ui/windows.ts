@@ -11,6 +11,7 @@ import {
 import path from 'path';
 import * as openURL from '../open-url';
 import * as permissions from './permissions';
+import * as windowRecovery from './window-recovery';
 import * as shellMenusSubwindow from './subwindows/shell-menus';
 import * as locationBarSubwindow from './subwindows/location-bar';
 import * as promptsSubwindow from './subwindows/prompts';
@@ -63,6 +64,8 @@ export const PRELOAD_PATH = path.join(__dirname, 'fg', 'shell-window', 'index.bu
 export async function setup() {
   // config
   userDataDir = jetpack.cwd(app.getPath('userData'));
+  // before any window: a window whose page process dies reloads it rather than staying white
+  windowRecovery.setup();
   sessionWatcher = new SessionWatcher(userDataDir);
   var previousSessionState = getPreviousBrowsingSession();
   var isTestDriverActive = !!getEnvVar('NOMAD_TEST_DRIVER');
