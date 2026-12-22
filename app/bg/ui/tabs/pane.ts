@@ -680,12 +680,24 @@ export class Pane extends EventEmitter {
     console.warn(`[tabs] page crashed (${details.reason}): ${this.url}`);
     this.crashed = true;
     this.isLoading = false;
-    this.emitUpdateState();
-    if (this.isShown()) this.reviveCrashed();
+    // A moment later: a reload asked for inside this event, while other processes are going down
+    // with it (the GPU process, the window's own), can be lost.
+    setTimeout(() => {
+      if (this.isShown()) this.reviveCrashed();
+    }, 250);
+    try {
+      this.emitUpdateState();
+    } catch {
+      // the window's own page may have died too; it gets the whole state when it reloads
+    }
   }
 
   reviveCrashed() {
     if (!this.crashed || this.webContents.isDestroyed()) return;
+    if (!this.webContents.isCrashed()) {
+      this.crashed = false; // it came back some other way (the user reloaded it)
+      return;
+    }
     const { allow, recent } = mayReload(this.crashReloads, Date.now());
     this.crashReloads = recent;
     if (!allow) return;

@@ -1,6 +1,7 @@
 import { app, BrowserWindow, dialog, Menu } from 'electron';
 import {
   createShellWindow,
+  restoreLastShellWindow,
   toggleShellInterface,
   toggleSidebarCollapsed,
   getActiveWindow,
@@ -275,6 +276,14 @@ export function buildWindowMenu(opts: BuildMenuOpts = {}): TopMenu[] {
           });
         },
         reserved: true,
+      },
+      {
+        // the tabs of a window that was closed (also after a restart, from the saved session)
+        id: 'reopenClosedWindow',
+        label: 'Reopen Closed Window',
+        click: function () {
+          restoreLastShellWindow();
+        },
       },
       {
         id: 'closeTab',

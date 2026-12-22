@@ -70,7 +70,11 @@ function onBrowserUiGone(wc: WebContents, details: Electron.RenderProcessGoneDet
     return;
   }
   logger.warn(`${url} crashed (${details.reason}, exit code ${details.exitCode}): reloading it`);
-  wc.reload();
+  // a moment later, as Pane does: a reload asked for while other processes are still going down
+  // can be lost
+  setTimeout(() => {
+    if (!wc.isDestroyed() && wc.isCrashed()) wc.reload();
+  }, 250);
 }
 
 // Make every window, and every view in it (the shown tab, the bars over it), draw again. Asking
