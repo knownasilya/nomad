@@ -2,6 +2,20 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+## [1.81.0](https://github.com/knownasilya/nomad/compare/v1.80.0...v1.81.0) (2026-12-22)
+
+
+### Features
+
+* **sidebar:** show only this Space's tabs from other Devices ([a413e8c](https://github.com/knownasilya/nomad/commit/a413e8c938b0f1fd2d55cc225caae61912d5b9f1))
+* **tabs:** Move to Space in a tab's right-click menu ([62f4f40](https://github.com/knownasilya/nomad/commit/62f4f4032bcf751132398a4190818c2bfb38f559))
+
+
+### Bug Fixes
+
+* **desktop:** a link from another app to a pinned page shows its pinned tab ([91b36c6](https://github.com/knownasilya/nomad/commit/91b36c6838990360e31d3ced94b08a962577255c))
+* **devices:** no Remove on either computer while a move runs ([a75133c](https://github.com/knownasilya/nomad/commit/a75133cec849c241e6a9fb80ab100574b5c559ba))
+
 ## [1.80.0](https://github.com/knownasilya/nomad/compare/v1.79.0...v1.80.0) (2026-12-22)
 
 
