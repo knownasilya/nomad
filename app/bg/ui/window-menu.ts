@@ -297,6 +297,16 @@ export function buildWindowMenu(opts: BuildMenuOpts = {}): TopMenu[] {
         reserved: true,
       },
       {
+        // Closes the whole tab without asking its pages ("Leave this site?").
+        id: 'forceCloseTab',
+        label: 'Force Close Tab',
+        enabled: !noWindows && Boolean(win),
+        click: function () {
+          let active = win && tabManager.getActive(win);
+          if (active) tabManager.forceRemove(win, active);
+        },
+      },
+      {
         id: 'closeWindow',
         label: 'Close Window',
         enabled: !noWindows,
