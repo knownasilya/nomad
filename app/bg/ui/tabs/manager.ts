@@ -15,6 +15,7 @@ import emitStream from 'emit-stream';
 import * as rpc from 'pauls-electron-rpc';
 import { Pane } from './pane';
 import { PaneLayout } from './pane-layout';
+import { runAll, forceDestroyPane } from './force-close';
 import viewsRPCManifest from '../../rpc-manifests/views';
 import * as zoom from './zoom';
 import * as shellMenus from '../subwindows/shell-menus';
@@ -451,6 +452,18 @@ export class Tab extends EventEmitter {
     permPrompt.close(this);
     modals.close(this);
     this.emit('destroyed');
+  }
+
+  // Force Close Tab (force-close.ts): the same steps, each run even if one before it threw, and
+  // each page ended now.
+  forceDestroy() {
+    runAll([
+      ['deactivate', () => this.deactivate()],
+      ...this.panes.map((pane): [string, () => unknown] => ['pane', () => forceDestroyPane(pane)]),
+      ['permPrompt.close', () => permPrompt.close(this)],
+      ['modals.close', () => modals.close(this)],
+      ['destroyed', () => this.emit('destroyed')],
+    ]);
   }
 
   awaitActive() {
@@ -1457,7 +1470,9 @@ export async function restoreBgTabByIndex(win, index) {
 
 // `moved`: the tab went to another Space (moveTabToSpace), which already asked the pages'
 // beforeunload, so it isn't asked again or kept as a closed tab.
-export async function remove(win, tab, { moved = false } = {}) {
+// `force`: Force Close Tab (forceRemove). The pages aren't asked, and the tab leaves the list
+// even if closing one of its pages throws. A plain close that throws falls back to the same.
+export async function remove(win, tab, { moved = false, force = false } = {}) {
   win = getTopWindow(win);
   var wasActive = tab.isActive;
 
@@ -1471,21 +1486,38 @@ export async function remove(win, tab, { moved = false } = {}) {
   var visibleBeforeRemoval = getVisibleTabs(win);
   var visibleIndex = visibleBeforeRemoval.indexOf(tab);
 
-  if (!moved) {
+  if (!moved && !force) {
     for (let pane of tab.panes) {
       if (!(await runBeforeUnload(pane.webContents))) {
         return;
       }
     }
+    // A Force Close (or another close) may have taken it while its pages answered.
+    i = tabs.indexOf(tab);
+    if (i === -1) return;
   }
 
   // save, in case the user wants to restore it
   if (tab.panes.length && !moved) {
-    addTabToClosedItems(tab);
+    try {
+      addTabToClosedItems(tab);
+    } catch (e) {
+      console.warn('tabs/manager remove(): could not keep the closed tab', e);
+    }
   }
 
   tabs.splice(i, 1);
-  tab.destroy();
+  if (force) {
+    tab.forceDestroy();
+  } else {
+    try {
+      tab.destroy();
+    } catch (e) {
+      // Out of the list already: don't leave its pages on screen or the tab in the tab strip.
+      console.warn('tabs/manager remove(): closing the tab failed, forcing it', e);
+      tab.forceDestroy();
+    }
+  }
 
   // close the window if that was the last tab across all spaces
   if (tabs.length === 0) return win.close();
@@ -1505,6 +1537,12 @@ export async function remove(win, tab, { moved = false } = {}) {
   }
 
   emitReplaceState(win);
+}
+
+// Force Close Tab: close it without asking its pages (beforeunload) and without letting an error
+// keep it open.
+export function forceRemove(win, tab) {
+  return remove(win, tab, { force: true });
 }
 
 export async function destroyAll(win) {
@@ -2453,6 +2491,8 @@ rpc.exportAPI('background-process-views', viewsRPCManifest, {
       ...(modMenuItems.length ? [{ type: 'separator' }, ...modMenuItems] : []),
       { type: 'separator' },
       { label: 'Close Tab', click: () => remove(win, tab) },
+      // Closes it without asking the page ("Leave this site?"), for a page that won't let go.
+      { label: 'Force Close Tab', click: () => forceRemove(win, tab) },
       { label: 'Close Other Tabs', click: () => removeAllExcept(win, tab) },
       {
         label: 'Close Tabs to the Right',
