@@ -15,7 +15,8 @@ const queue: Queued[] = [];
 let isLoaded = false;
 
 // A link another app handed Nomad: it opens in a new tab that is shown, in a window brought to
-// the front, as in any other browser.
+// the front, as in any other browser. A link to one of the Space's pinned pages shows its pinned
+// tab instead (tabManager.openPinnedLink).
 export function openFromApp(url: string) {
   return open(url, { setActive: true }, true);
 }
@@ -25,7 +26,7 @@ export function open(url: string, opts: CreateTabOpts = {}, fromApp = false) {
   url = acceptUrlFor(url) || url;
   const win = windows.getActiveWindow();
   if (isLoaded && win) {
-    const tab = tabManager.create(win, url, opts);
+    const tab = (fromApp && tabManager.openPinnedLink(win, url)) || tabManager.create(win, url, opts);
     // a routed tab can land in another window, which create() has brought forward
     const shown = (tab && tab.browserWindow) || win;
     if (fromApp) bringForward(shown);
@@ -46,7 +47,11 @@ export function windowReady(win: BrowserWindow) {
   const items = queue.splice(0);
   let fromApp = false;
   for (const item of items) {
-    tabManager.create(win, item.url, item.fromApp ? { ...item.opts, setActive: true } : item.opts);
+    if (item.fromApp) {
+      if (!tabManager.openPinnedLink(win, item.url)) {
+        tabManager.create(win, item.url, { ...item.opts, setActive: true });
+      }
+    } else tabManager.create(win, item.url, item.opts);
     fromApp = fromApp || item.fromApp;
   }
   if (fromApp) bringForward(win);
