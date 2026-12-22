@@ -39,6 +39,16 @@ describe('moving to a new computer: the move record', () => {
     // The old one still sees it, to show that it was retired.
     expect(rules.moveFor([done], OLD)?.role).toBe('from')
   })
+
+  it('keeps both computers from being removed by hand while the move runs', () => {
+    const m = move()
+    expect(rules.moveBlockingRemoval([m], OLD)).toEqual(m)
+    expect(rules.moveBlockingRemoval([m], NEW)).toEqual(m)
+    expect(rules.moveBlockingRemoval([m], key('e'))).toBe(null)
+    expect(rules.moveBlockingRemoval([rules.makeMove({ state: 'retiring' }, m)], OLD)).not.toBe(null)
+    expect(rules.moveBlockingRemoval([rules.makeMove({ state: 'retired' }, m)], OLD)).toBe(null)
+    expect(rules.moveBlockingRemoval([m], 'nope')).toBe(null)
+  })
 })
 
 describe('the old computer’s list of drives', () => {

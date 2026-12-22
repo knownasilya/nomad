@@ -315,6 +315,8 @@ export default {
   },
 
   async removeDevice(deviceKey) {
+    const blocked = await deviceMove.removalBlocked(deviceKey);
+    if (blocked) throw new Error(blocked);
     await vault.removeDevice(deviceKey);
     // Take its writer keys off the Drives this Device writes (bg/hyper/drive-writers.ts).
     driveWriters.sync().catch(() => {});

@@ -92,6 +92,15 @@ async function current() {
   return { me, found: rules.moveFor(await moveRecords(), me) };
 }
 
+/** Why a Device can't be removed by hand right now, or null (a move it's part of is running). */
+export async function removalBlocked(deviceKey: string): Promise<string | null> {
+  const mv = rules.moveBlockingRemoval(await moveRecords(), deviceKey);
+  if (!mv) return null;
+  return deviceKey === mv.from
+    ? `${mv.fromName} is moving to ${mv.toName}. Retire it from the move, or stop the move first.`
+    : `${mv.toName} is taking over from ${mv.fromName}. Stop the move first.`;
+}
+
 async function readMove(from: string): Promise<rules.Move | null> {
   const rec = await vault.readAppRecord(rules.movePath(from)).catch(() => null);
   return rules.isMove(rec) ? rec : null;
