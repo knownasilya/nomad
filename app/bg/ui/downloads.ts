@@ -1,11 +1,14 @@
 import path from 'path';
 import fs from 'fs';
-import { app, dialog, shell } from 'electron';
+import { app, dialog, session, shell } from 'electron';
+import type { BrowserWindow, Session, WebContents } from 'electron';
 import speedometer from 'speedometer';
 import emitStream from 'emit-stream';
 import EventEmitter from 'events';
 import parseDataURL from 'data-urls';
 import { openOrFocusDownloadsPage, findTab, remove as removeTab } from './tabs/manager';
+import { findWebContentsParentWindow } from '../lib/electron';
+import { progressBarValue, sizeOf } from '../../lib/download-progress';
 
 // globals
 // =
@@ -22,7 +25,17 @@ var downloadsEvents = new EventEmitter();
 // exported api
 // =
 
-export function setup() {}
+// Sessions whose downloads this module handles. Every Space has its own session (its partition),
+// so each one is watched, not only the default session.
+const watchedSessions = new WeakSet<Session>();
+
+// Save As paths asked for by download() below, by the URL it starts.
+const pendingSaves = new Map<string, ListenerOpts>();
+
+export function setup() {
+  watchSession(session.defaultSession);
+  app.on('session-created', (sess) => watchSession(sess));
+}
 
 export const WEBAPI = {
   createEventsStream,
@@ -38,119 +51,123 @@ export const WEBAPI = {
 interface ListenerOpts {
   saveAs?: string;
   suppressNewDownloadEvent?: boolean;
-  unregisterWhenDone?: boolean;
-  trusted?: boolean;
 }
 
-export function registerListener(win, opts: ListenerOpts = {}) {
-  const listener = async (e, item, wc) => {
-    // dont touch if already being handled
-    // - if `opts.saveAs` is being used, there may be multiple active event handlers
-    if (item.isHandled) {
-      return;
-    }
+/** Handle the downloads of `sess` (idempotent). A tab's pane calls it for its Space's session. */
+export function watchSession(sess: Session) {
+  if (!sess || watchedSessions.has(sess)) return;
+  watchedSessions.add(sess);
+  sess.prependListener('will-download', (e, item, wc) => onWillDownload(item, wc));
+}
 
-    // track as an active download
-    item.id = '' + Date.now() + ('' + Math.random());
-    if (opts.saveAs) item.setSavePath(opts.saveAs);
-    item.isHandled = true;
-    item.downloadSpeed = speedometer();
+function onWillDownload(item, wc: WebContents) {
+  // dont touch if already being handled
+  if (item.isHandled) {
+    return;
+  }
+  const startUrl = item.getURLChain()[0] || item.getURL();
+  const opts = pendingSaves.get(startUrl) || {};
+  pendingSaves.delete(startUrl);
+  const win: BrowserWindow | null =
+    (wc && !wc.isDestroyed() && findWebContentsParentWindow(wc)) || null;
 
-    downloads.push(item);
+  // track as an active download
+  item.id = '' + Date.now() + ('' + Math.random());
+  if (opts.saveAs) item.setSavePath(opts.saveAs);
+  item.isHandled = true;
+  item.downloadSpeed = speedometer();
 
-    // This is to prevent the browser-dropdown-menu from opening
-    // For now it is being used when downloading `.html` pages
-    if (!opts.suppressNewDownloadEvent) {
-      downloadsEvents.emit('new-download', toJSON(item));
-      openOrFocusDownloadsPage(win);
-    }
+  downloads.push(item);
 
-    if (!wc.getURL()) {
-      // download was triggered when the user opened a new tab
-      // close the tab and do the download instead
-      let tab = findTab(wc);
-      if (tab) removeTab(tab.browserWindow, tab);
-    }
+  // This is to prevent the browser-dropdown-menu from opening
+  // For now it is being used when downloading `.html` pages
+  if (!opts.suppressNewDownloadEvent) {
+    downloadsEvents.emit('new-download', toJSON(item));
+    if (win) openOrFocusDownloadsPage(win);
+  }
 
-    var lastBytes = 0;
-    item.on('updated', () => {
-      // set name if not already done
-      if (!item.name) {
-        item.name = path.basename(item.getSavePath());
-      }
+  if (wc && !wc.isDestroyed() && !wc.getURL()) {
+    // download was triggered when the user opened a new tab
+    // close the tab and do the download instead
+    let tab = findTab(wc);
+    if (tab) removeTab(tab.browserWindow, tab);
+  }
 
-      var sumProgress = {
-        receivedBytes: getSumReceivedBytes(),
-        totalBytes: getSumTotalBytes(),
-      };
-
-      // track rate of download
-      item.downloadSpeed(item.getReceivedBytes() - lastBytes);
-      lastBytes = item.getReceivedBytes();
-
-      // emit
-      downloadsEvents.emit('updated', toJSON(item));
-      downloadsEvents.emit('sum-progress', sumProgress);
-      win.setProgressBar(sumProgress.receivedBytes / sumProgress.totalBytes);
-    });
-
-    item.on('done', (e, state) => {
-      // inform users of error conditions
-      var overrides: any = false;
-      if (state === 'interrupted') {
-        // this can sometimes happen because the link is a data: URI
-        // in that case, we can manually parse and save it
-        if (item.getURL().startsWith('data:')) {
-          let parsed = parseDataURL(item.getURL());
-          if (parsed) {
-            fs.writeFileSync(item.getSavePath(), parsed.body);
-            overrides = {
-              state: 'completed',
-              receivedBytes: parsed.body.length,
-              totalBytes: parsed.body.length,
-            };
-          }
-        }
-        if (!overrides) {
-          dialog.showErrorBox(
-            'Download error',
-            `The download of ${item.getFilename()} was interrupted`
-          );
-        }
-      }
-
-      downloadsEvents.emit('done', toJSON(item, overrides));
-
-      // replace entry with a clone that captures the final state
-      downloads.splice(downloads.indexOf(item), 1, capture(item, overrides));
-
-      // reset progress bar when done
-      if (isNoActiveDownloads() && !win.isDestroyed()) {
-        win.setProgressBar(-1);
-      }
-
-      if (state === 'completed') {
-        // flash the dock on osx
-        if (process.platform === 'darwin') {
-          app.dock.downloadFinished(item.getSavePath());
-        }
-      }
-
-      // optional, for one-time downloads
-      if (opts.unregisterWhenDone) {
-        wc.session.removeListener('will-download', listener);
-      }
-    });
+  const setProgressBar = (value: number) => {
+    if (win && !win.isDestroyed()) win.setProgressBar(value);
   };
 
-  win.webContents.session.prependListener('will-download', listener);
-  win.on('close', () => win.webContents.session.removeListener('will-download', listener));
+  var lastBytes = 0;
+  item.on('updated', () => {
+    // set name if not already done
+    if (!item.name) {
+      item.name = path.basename(item.getSavePath());
+    }
+
+    var sumProgress = {
+      receivedBytes: getSumReceivedBytes(),
+      totalBytes: getSumTotalBytes(),
+    };
+
+    // track rate of download
+    item.downloadSpeed(item.getReceivedBytes() - lastBytes);
+    lastBytes = item.getReceivedBytes();
+
+    // emit
+    downloadsEvents.emit('updated', toJSON(item));
+    downloadsEvents.emit('sum-progress', sumProgress);
+    setProgressBar(progressBarValue(getActiveDownloads().map(sizeOfItem)));
+  });
+
+  item.on('done', (e, state) => {
+    if (!item.name) item.name = path.basename(item.getSavePath());
+    // inform users of error conditions
+    var overrides: any = false;
+    if (state === 'interrupted') {
+      // this can sometimes happen because the link is a data: URI
+      // in that case, we can manually parse and save it
+      if (item.getURL().startsWith('data:')) {
+        let parsed = parseDataURL(item.getURL());
+        if (parsed) {
+          fs.writeFileSync(item.getSavePath(), parsed.body);
+          overrides = {
+            state: 'completed',
+            receivedBytes: parsed.body.length,
+            totalBytes: parsed.body.length,
+          };
+        }
+      }
+      if (!overrides) {
+        dialog.showErrorBox(
+          'Download error',
+          `The download of ${item.getFilename()} was interrupted`
+        );
+      }
+    }
+
+    downloadsEvents.emit('done', toJSON(item, overrides));
+
+    // replace entry with a clone that captures the final state
+    downloads.splice(downloads.indexOf(item), 1, capture(item, overrides));
+
+    // reset progress bar when done
+    if (isNoActiveDownloads()) {
+      setProgressBar(-1);
+    }
+
+    if (state === 'completed') {
+      // flash the dock on osx
+      if (process.platform === 'darwin') {
+        app.dock.downloadFinished(item.getSavePath());
+      }
+    }
+  });
 }
 
-export function download(win, wc, url: string, opts?: ListenerOpts) {
-  // register for onetime use of the download system
-  opts = Object.assign({}, opts, { unregisterWhenDone: true, trusted: true });
-  registerListener(win, opts);
+/** Download `url` through `wc`'s session, to `opts.saveAs` when given. */
+export function download(win, wc: WebContents, url: string, opts: ListenerOpts = {}) {
+  watchSession(wc.session);
+  pendingSaves.set(url, opts);
   wc.downloadURL(url);
 }
 
@@ -245,16 +262,28 @@ function showInFolder(id) {
 
 // reduce down to attributes
 function toJSON(item, overrides?: any) {
+  const state = overrides ? overrides.state : item.getState();
+  const receivedBytes = overrides ? overrides.receivedBytes : item.getReceivedBytes();
+  const totalBytes = overrides ? overrides.totalBytes : item.getTotalBytes();
   return {
     id: item.id,
     name: item.name,
     url: item.getURL(),
-    state: overrides ? overrides.state : item.getState(),
+    state,
     isPaused: item.isPaused(),
-    receivedBytes: overrides ? overrides.receivedBytes : item.getReceivedBytes(),
-    totalBytes: overrides ? overrides.totalBytes : item.getTotalBytes(),
+    receivedBytes,
+    // 0 while the size isn't known (a server that compresses the file, as Google's does)
+    totalBytes: sizeOf({ state, receivedBytes, totalBytes }).totalBytes,
     downloadSpeed: item.downloadSpeed(),
   };
+}
+
+function sizeOfItem(item) {
+  return sizeOf({
+    state: item.getState(),
+    receivedBytes: item.getReceivedBytes(),
+    totalBytes: item.getTotalBytes(),
+  });
 }
 
 // create a capture of the final state of an item

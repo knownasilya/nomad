@@ -81,14 +81,19 @@ export class DownloadsView extends LitElement {
         </button>
       `;
 
-      const progressPercentage = Math.floor(
-        (download.receivedBytes / download.totalBytes) * 100
-      );
-      progressEl = html`
-        <progress max="100" value="${progressPercentage}">
-          ${progressPercentage}%
-        </progress>
-      `;
+      // The total is 0 while it isn't known (a server that sends the file compressed): show a
+      // bar that moves without an end and only what has arrived, never "Infinity%".
+      const progressPercentage = download.totalBytes
+        ? Math.min(100, Math.floor((download.receivedBytes / download.totalBytes) * 100))
+        : null;
+      progressEl =
+        progressPercentage === null
+          ? html`<progress max="100"></progress>`
+          : html`
+              <progress max="100" value="${progressPercentage}">
+                ${progressPercentage}%
+              </progress>
+            `;
 
       if (download.isPaused) {
         controls = html`
@@ -118,8 +123,8 @@ export class DownloadsView extends LitElement {
 
       metadataEl = html`
         <div class="metadata">
-          ${progressEl} ${bytes(download.receivedBytes || 0)} /
-          ${bytes(download.totalBytes || 0)} (${status})
+          ${progressEl} ${bytes(download.receivedBytes || 0)}
+          ${download.totalBytes ? html`/ ${bytes(download.totalBytes)}` : ''} (${status})
         </div>
       `;
     } else {
@@ -156,7 +161,7 @@ export class DownloadsView extends LitElement {
 
       metadataEl = html`
         <div class="metadata">
-          <span>${bytes(download.totalBytes || 0)}</span>
+          <span>${bytes(download.totalBytes || download.receivedBytes || 0)}</span>
           ${actions}
         </div>
       `;
