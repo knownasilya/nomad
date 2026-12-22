@@ -120,6 +120,20 @@ export function moveFor(
   return null;
 }
 
+/**
+ * The live move a Device is part of, either side. Removing it by hand while the move runs would cut
+ * the move off halfway, so Settings hides Remove and the API refuses: the old computer leaves
+ * through Retire, and either one can stop the move first.
+ */
+export function moveBlockingRemoval(records: any[], deviceKey: string | null): Move | null {
+  if (!isKey(deviceKey)) return null;
+  return (
+    (records || [])
+      .filter(isMove)
+      .find((m) => m.state !== 'retired' && (m.from === deviceKey || m.to === deviceKey)) || null
+  );
+}
+
 // The old computer's list of drives
 // =
 

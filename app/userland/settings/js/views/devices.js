@@ -803,6 +803,27 @@ class DevicesView extends LitElement {
     return html`<div class="meta">Spaces: ${d.spaces.map((sp) => sp.name || 'Space').join(', ')}</div>`;
   }
 
+  // The move (ADR-0061) a computer in the list is part of, while it runs. Removing either computer
+  // then would cut the move off halfway: the old one goes through Retire, and the move is stopped
+  // with Stop the move.
+  _moveOf(d) {
+    const mv = this.move?.move;
+    if (!mv || !d?.key || mv.state === 'retired') return null;
+    return d.key === mv.from || d.key === mv.to ? mv : null;
+  }
+
+  renderMoveTag(d) {
+    const mv = this._moveOf(d);
+    if (!mv) return '';
+    const here = this.move?.role === 'to';
+    const tip = d.key === mv.from
+      ? here
+        ? `Retire ${mv.fromName} from the move above when everything is here, or stop the move first.`
+        : 'Stop the move above first to remove this computer.'
+      : `Stop the move above first to remove ${mv.toName}.`;
+    return html`<span class="tag" title=${tip}>${d.key === mv.from ? 'Being replaced' : 'Taking over'}</span>`;
+  }
+
   renderDeviceList() {
     if (!this.devices || this.devices.length === 0) {
       return html`<div class="empty-state">
@@ -852,6 +873,7 @@ class DevicesView extends LitElement {
                         Added ${this._formatDate(d.addedAt)} · <span class="tag">${d.platform}</span>
                         ${this.renderVersion(d)}
                         ${d.key && d.key === thisKey ? '' : this.renderConnected(d)}
+                        ${this.renderMoveTag(d)}
                       </div>
                       ${this.renderDeviceSpaces(d)}
                     </div>
@@ -866,7 +888,7 @@ class DevicesView extends LitElement {
                           <button class="btn" ?disabled=${this.busy} @click=${() => this.onStartRename(d)} title="Rename">
                             <span class="fas fa-pen"></span>
                           </button>
-                          ${d.key && d.key === thisKey
+                          ${(d.key && d.key === thisKey) || this._moveOf(d)
                             ? ''
                             : html`<button class="btn" ?disabled=${this.busy} @click=${() => { this.confirmingKey = d.key; this.requestUpdate(); }} title="Remove this device">
                                 <span class="fas fa-times"></span> Remove
