@@ -1330,7 +1330,8 @@ export class Pane extends EventEmitter {
       // Electron requires the page's own webContents back.
       createWindow: (options) => {
         const opened = options.webContents;
-        this.tab.createTab(url, { ...tabOpts, spaceId: this.tab.spaceId, opened });
+        const openerTab = this.tab;
+        this.tab.createTab(url, { ...tabOpts, spaceId: openerTab.spaceId, opened, openerTab });
         return opened;
       },
     };
