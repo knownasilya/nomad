@@ -42,6 +42,8 @@ const HISTORY_SEARCH_DELAY = 200;
 // How long "Closed <tab> · Undo" shows after a tab closes, and again after the pointer leaves it (ms)
 const UNDO_CLOSE_MS = 8000;
 const UNDO_CLOSE_AFTER_HOVER_MS = 3000;
+// How far the Undo bar is dragged or swiped sideways before it goes away (px)
+const UNDO_SWIPE_DISMISS = 60;
 
 // The sidebar's view modes, top to bottom in the switcher. One entry each: an id (persisted as
 // the `sidebar_view` setting), its icon and label, and — for every mode but Tabs — the class
@@ -161,6 +163,11 @@ class ShellWindowSidebar extends LitElement {
     // The tab that closed last, while its Undo shows ({ id, title, url, spaceId }, bg closed-tabs.ts)
     this._closedTab = null;
     this._closedTabTimer = null;
+    // A sideways drag of the Undo bar under way ({ pointerId, startX, dx }), or a touchpad swipe's
+    // running total (_undoWheelDx), so it can be swiped away.
+    this._undoDrag = null;
+    this._undoWheelDx = 0;
+    this._undoWheelTimer = null;
     this.spaces = [];
     this.activeSpace = null;
     this.groups = [];
@@ -641,6 +648,9 @@ class ShellWindowSidebar extends LitElement {
   onTabClosed(notice) {
     if (!notice || typeof notice.id !== 'number') return;
     this._closedTab = notice;
+    this._undoDrag = null;
+    this._undoWheelDx = 0;
+    this._moveUndoBar(0); // a bar half swiped away comes back for the new tab
     this._hideClosedTabIn(UNDO_CLOSE_MS);
     this.requestUpdate();
   }
@@ -658,6 +668,9 @@ class ShellWindowSidebar extends LitElement {
   _hideClosedTab() {
     clearTimeout(this._closedTabTimer);
     this._closedTabTimer = null;
+    this._undoDrag = null;
+    this._undoWheelDx = 0;
+    clearTimeout(this._undoWheelTimer);
     if (!this._closedTab) return;
     this._closedTab = null;
     this.requestUpdate();
@@ -681,7 +694,80 @@ class ShellWindowSidebar extends LitElement {
   }
 
   _onMouseleaveUndoClose() {
-    if (this._closedTab) this._hideClosedTabIn(UNDO_CLOSE_AFTER_HOVER_MS);
+    if (this._closedTab && !this._undoDrag) this._hideClosedTabIn(UNDO_CLOSE_AFTER_HOVER_MS);
+  }
+
+  // Swiping it away: drag it sideways with the mouse, or swipe sideways on a touchpad. Past
+  // UNDO_SWIPE_DISMISS it slides out and goes; short of that it slides back.
+  _undoBarEl() {
+    return this.shadowRoot?.querySelector('.undo-close');
+  }
+
+  _moveUndoBar(dx, animate = false) {
+    const el = this._undoBarEl();
+    if (!el) return;
+    el.style.transition = animate ? 'transform 0.15s ease-out, opacity 0.15s ease-out' : 'none';
+    el.style.transform = dx ? `translateX(${dx}px)` : '';
+    el.style.opacity = dx ? String(Math.max(0.2, 1 - Math.abs(dx) / (el.offsetWidth || 200))) : '';
+  }
+
+  // Slide it out the way it went, then hide it.
+  _swipeAwayUndoBar(dx) {
+    const el = this._undoBarEl();
+    const id = this._closedTab?.id;
+    if (!el) return this._hideClosedTab();
+    const width = el.offsetWidth || 200;
+    el.style.transition = 'transform 0.15s ease-in, opacity 0.15s ease-in';
+    el.style.transform = `translateX(${dx < 0 ? -width : width}px)`;
+    el.style.opacity = '0';
+    setTimeout(() => {
+      if (this._closedTab?.id === id) this._hideClosedTab();
+    }, 150);
+  }
+
+  _onPointerdownUndoBar(e) {
+    if (e.button !== 0 || e.target.closest?.('button')) return;
+    e.preventDefault(); // no text selection or window drag
+    this._undoDrag = { pointerId: e.pointerId, startX: e.clientX, dx: 0 };
+    e.currentTarget.setPointerCapture?.(e.pointerId);
+  }
+
+  _onPointermoveUndoBar(e) {
+    const drag = this._undoDrag;
+    if (!drag || drag.pointerId !== e.pointerId) return;
+    drag.dx = e.clientX - drag.startX;
+    this._moveUndoBar(drag.dx);
+  }
+
+  _onPointerupUndoBar(e) {
+    const drag = this._undoDrag;
+    if (!drag || drag.pointerId !== e.pointerId) return;
+    this._undoDrag = null;
+    if (Math.abs(drag.dx) >= UNDO_SWIPE_DISMISS) this._swipeAwayUndoBar(drag.dx);
+    else {
+      this._moveUndoBar(0, true);
+      // the pointer may have left it while dragging
+      if (!e.currentTarget.matches?.(':hover')) this._onMouseleaveUndoClose();
+    }
+  }
+
+  _onWheelUndoBar(e) {
+    if (Math.abs(e.deltaX) <= Math.abs(e.deltaY)) return;
+    e.preventDefault();
+    this._undoWheelDx -= e.deltaX;
+    clearTimeout(this._undoWheelTimer);
+    if (Math.abs(this._undoWheelDx) >= UNDO_SWIPE_DISMISS) {
+      const dx = this._undoWheelDx;
+      this._undoWheelDx = 0;
+      this._swipeAwayUndoBar(dx);
+      return;
+    }
+    this._moveUndoBar(this._undoWheelDx);
+    // the fingers lifted short of the line: slide back
+    this._undoWheelTimer = setTimeout(() => {
+      this._undoWheelDx = 0;
+      this._moveUndoBar(0, true);
+    }, 160);
   }
 
   _renderUndoClose() {
@@ -693,6 +779,11 @@ class ShellWindowSidebar extends LitElement {
         role="status"
         @mouseenter=${this._onMouseenterUndoClose}
         @mouseleave=${this._onMouseleaveUndoClose}
+        @pointerdown=${this._onPointerdownUndoBar}
+        @pointermove=${this._onPointermoveUndoBar}
+        @pointerup=${this._onPointerupUndoBar}
+        @pointercancel=${this._onPointerupUndoBar}
+        @wheel=${this._onWheelUndoBar}
       >
         <img class="undo-close-favicon" src="asset:favicon:${closed.url}" alt="" />
         <span class="undo-close-text" title=${closed.title}>
@@ -707,6 +798,17 @@ class ShellWindowSidebar extends LitElement {
           @click=${this._onClickUndoClose}
         >
           Undo
+        </button>
+        <button
+          class="undo-close-dismiss"
+          title="Dismiss"
+          aria-label="Dismiss"
+          @mousedown=${(e) => e.preventDefault()}
+          @click=${this._hideClosedTab}
+        >
+          <svg viewBox="0 0 10 10" width="8" height="8" aria-hidden="true">
+            <path d="M1.5 1.5l7 7M8.5 1.5l-7 7" />
+          </svg>
         </button>
       </div>
     `;
@@ -2368,6 +2470,7 @@ ShellWindowSidebar.styles = css`
     font-size: 12px;
     -webkit-user-select: none;
     user-select: none;
+    touch-action: pan-y;
     animation: undo-close-in 0.15s ease-out;
   }
 
@@ -2426,6 +2529,38 @@ ShellWindowSidebar.styles = css`
     .undo-close-btn:hover {
       background: color-mix(in srgb, var(--highlight-color--tab--current, #5b5ef4) 40%, transparent);
     }
+  }
+
+  .undo-close-dismiss {
+    appearance: none;
+    flex-shrink: 0;
+    border: 0;
+    margin: 0 0 0 -4px;
+    padding: 0;
+    width: 22px;
+    height: 22px;
+    border-radius: 5px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    line-height: 0;
+    background: transparent;
+    color: var(--text-color--tab--close);
+    opacity: 0.6;
+    cursor: default;
+  }
+
+  .undo-close-dismiss:hover {
+    opacity: 1;
+    background: var(--bg-color--tab--hover);
+  }
+
+  .undo-close-dismiss svg {
+    display: block;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.4;
+    stroke-linecap: round;
   }
 
   /* footer (spaces only) */
