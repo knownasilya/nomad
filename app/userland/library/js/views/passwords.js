@@ -1,6 +1,7 @@
 import {
   LitElement,
   html,
+  css,
 } from 'nomad://app-stdlib/vendor/lit-element/lit-element.js';
 import { repeat } from 'nomad://app-stdlib/vendor/lit-element/lit-html/directives/repeat.js';
 import * as toast from 'nomad://app-stdlib/js/com/toast.js';
@@ -10,7 +11,8 @@ import passkeysCSS from '../../css/views/passkeys.css.js';
 
 // The passwords Nomad keeps for websites on this computer (bg/passwords/store.ts, #303, ADR-0056).
 // Nomad offers to save one when you sign in to a site, and fills it in when you right-click the
-// field. This page lists them by site, shows or copies one, deletes them, and lists the sites you
+// field. On a Mac with Touch ID, filling, showing and copying one asks for it first
+// (bg/passwords/unlock.ts). This page lists them by site, shows or copies one, deletes them, and lists the sites you
 // said Never for. ?site=<host> shows one site's.
 
 export class PasswordsView extends LitElement {
@@ -20,13 +22,36 @@ export class PasswordsView extends LitElement {
       never: { type: Array },
       status: { type: Object },
       offerSave: { type: Boolean },
+      touchId: { type: Object }, // { mac, available, on }
       shown: { type: Object }, // id -> the password being shown
       filter: { type: String },
     };
   }
 
   static get styles() {
-    return [modsCSS, secretsCSS, passkeysCSS];
+    return [
+      modsCSS,
+      secretsCSS,
+      passkeysCSS,
+      css`
+        .switches {
+          display: flex;
+          flex-direction: column;
+          align-items: flex-start;
+          gap: 10px;
+        }
+        .switches input[type='checkbox'] {
+          height: auto;
+          margin: 0;
+        }
+        .switch-hint {
+          margin-left: 21px;
+          margin-top: -6px;
+          font-size: 12px;
+          color: var(--text-color--pretty-light);
+        }
+      `,
+    ];
   }
 
   constructor() {
@@ -35,6 +60,7 @@ export class PasswordsView extends LitElement {
     this.never = [];
     this.status = { ok: true };
     this.offerSave = true;
+    this.touchId = { mac: false, available: false, on: false };
     this.shown = {};
     this.filter = undefined;
     this.site = new URLSearchParams(location.search).get('site') || null;
@@ -46,12 +72,14 @@ export class PasswordsView extends LitElement {
 
   async load() {
     try {
-      const [logins, never, status, offerSave] = await Promise.all([
+      const [logins, never, status, offerSave, touchId] = await Promise.all([
         nomad.passwords.list(),
         nomad.passwords.neverList(),
         nomad.passwords.getStatus(),
         nomad.passwords.getOfferSave(),
+        nomad.passwords.getTouchId().catch(() => this.touchId),
       ]);
+      this.touchId = touchId;
       this.logins = logins;
       this.never = never;
       this.status = status;
@@ -79,15 +107,34 @@ export class PasswordsView extends LitElement {
         When you sign in to a site, Nomad offers to save the password. To fill one in, or to make a
         strong new one, right-click the password field. Passwords stay on this computer, encrypted
         with its keychain: they don’t sync to your other devices or go into shared spaces, and the
-        AI can’t read them. To bring passwords in from Arc or a CSV file, go to
+        AI can’t read them.${this.touchId.mac && this.touchId.on
+          ? ' On a Mac with Touch ID, Nomad asks for your fingerprint before it fills, shows or copies one.'
+          : ''}
+        To bring passwords in from Arc or a CSV file, go to
         <a href="nomad://library/import">Import</a>.
       </div>
       ${this.status.ok ? '' : html`<div class="notice">${this.status.reason}</div>`}
       <div class="toolbar">
-        <label class="switch-row">
-          <input type="checkbox" .checked=${this.offerSave} @change=${this.onOfferSave} />
-          Offer to save passwords when I sign in
-        </label>
+        <div class="switches">
+          <label class="switch-row">
+            <input type="checkbox" .checked=${this.offerSave} @change=${this.onOfferSave} />
+            Offer to save passwords when I sign in
+          </label>
+          ${this.touchId.mac
+            ? html`
+                <label class="switch-row">
+                  <input type="checkbox" .checked=${this.touchId.on} @change=${this.onTouchId} />
+                  Ask for Touch ID before filling, showing or copying a password
+                </label>
+                ${this.touchId.on && !this.touchId.available
+                  ? html`<div class="switch-hint">
+                      Touch ID can’t ask right now (this Mac has no sensor, or its lid is closed), so
+                      Nomad uses passwords without it until it can.
+                    </div>`
+                  : ''}
+              `
+            : ''}
+        </div>
         ${this.site ? html`<button @click=${this.onAllSites}>Show all sites</button>` : ''}
       </div>
       ${rows.length === 0
@@ -199,6 +246,18 @@ export class PasswordsView extends LitElement {
     }
   }
 
+  async onTouchId(e) {
+    const box = e.currentTarget;
+    const on = box.checked;
+    try {
+      await nomad.passwords.setTouchId(on);
+      this.touchId = { ...this.touchId, on };
+    } catch (err) {
+      box.checked = !on;
+      toast.create(String(err?.message || err).replace(/^.*?Error: /, ''), 'error');
+    }
+  }
+
   async onToggleShow(l) {
     if (this.shown[l.id] !== undefined) {
       const { [l.id]: _, ...rest } = this.shown;
@@ -214,7 +273,7 @@ export class PasswordsView extends LitElement {
 
   async onCopy(l) {
     try {
-      await navigator.clipboard.writeText(await nomad.passwords.reveal(l.id));
+      await nomad.passwords.copy(l.id);
       toast.create('Password copied', 'success');
     } catch (err) {
       toast.create(String(err?.message || err).replace(/^.*?Error: /, ''), 'error');

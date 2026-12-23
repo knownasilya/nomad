@@ -234,3 +234,34 @@ export function generatePassword(r: PasswordRules, randomInt: (n: number) => num
   }
   return best;
 }
+
+// Touch ID before a saved password is used (ADR-0056 amendment, 2026-12-23)
+// =
+
+/** How long one Touch ID keeps saved passwords open for filling, showing and copying. */
+export const UNLOCK_MS = 60_000;
+
+export type UnlockAction = 'fill' | 'show' | 'copy' | 'turnOff';
+
+/**
+ * Whether this use of a saved password needs Touch ID now. `on` is the user's setting, `available`
+ * whether this Mac can ask right now, `unlockedAt` the time of the last Touch ID (0 for none or
+ * since the screen locked). Turning the setting off always asks, so someone else at the computer
+ * can't switch it off and read them.
+ */
+export function needsUnlock(o: { action: UnlockAction; on: boolean; available: boolean; unlockedAt: number; now: number }): boolean {
+  if (!o.available) return false;
+  if (o.action === 'turnOff') return true;
+  if (!o.on) return false;
+  const since = o.now - (o.unlockedAt || 0);
+  return !o.unlockedAt || since < 0 || since >= UNLOCK_MS;
+}
+
+/** What the Touch ID sheet says, after macOS's "Nomad is trying to". */
+export function unlockReason(action: UnlockAction, host?: string | null): string {
+  const at = host ? ` for ${host}` : '';
+  if (action === 'fill') return `fill your password${at}`;
+  if (action === 'show') return `show your password${at}`;
+  if (action === 'copy') return `copy your password${at}`;
+  return 'stop asking for Touch ID before using your passwords';
+}

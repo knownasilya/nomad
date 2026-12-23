@@ -1184,7 +1184,10 @@ Vault); `app/bg/ui/passwords.ts` takes the origin from the IPC's `senderFrame`, 
 `save-password` modal and builds the menu items; the preload is `app/fg/webview-preload/passwords.ts`
 (isolated world, `window.__nomadPasswords`). My Library → Passwords lists them (internal
 `nomad.passwords`, writes only from nomad://library); `passwords_offer_save` turns the offer off. No API
-returns a password to a page, the AI or Jobs.
+returns a password to a page, the AI or Jobs. On a Mac that can ask, filling, showing and copying one asks for
+Touch ID first (`app/bg/passwords/unlock.ts`, one Touch ID lasts `UNLOCK_MS`, the `passwords_touch_id`
+setting, whose Off asks too; ADR-0056 amendment). Any new way to read a saved password goes through
+`unlock.ensure`.
 
 ### Sending private data to a site asks first (ADR-0037)
 

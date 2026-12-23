@@ -10,6 +10,7 @@ import { ipcMain, clipboard } from 'electron';
 import crypto from 'crypto';
 import { getDomain } from 'tldts';
 import * as store from '../passwords/store';
+import * as unlock from '../passwords/unlock';
 import * as P from '../../lib/passwords';
 import * as modals from './subwindows/modals';
 import * as tabManager from './tabs/manager';
@@ -24,6 +25,7 @@ const siteOf = (host: string) => getDomain(host, { allowPrivateDomains: true }) 
 
 export function setup() {
   store.load().catch(() => {});
+  unlock.setup();
   ipcMain.on('nomad-passwords:submitted', (e, login) => {
     onSubmitted(e, login).catch((err) => logger.warn('Couldn’t offer to save a password', { error: err?.message }));
   });
@@ -131,9 +133,12 @@ export async function menuItems(wc: Electron.WebContents, props: Electron.Contex
 
 async function fill(wc: Electron.WebContents, l: P.Login) {
   try {
+    // Touch ID first, where this Mac has it (passwords/unlock.ts).
+    await unlock.ensure('fill', P.hostOf(l.origin));
     const pw = await store.reveal(l.id, { use: true });
     await callPage(wc, `fill(${JSON.stringify(l.username)}, ${JSON.stringify(pw)})`);
   } catch (err: any) {
+    if (err?.name === 'UnlockError') return; // the user cancelled Touch ID
     logger.warn('Couldn’t fill a password', { error: err?.message });
   }
 }
