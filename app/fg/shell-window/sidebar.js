@@ -39,6 +39,9 @@ const PIN_TIP_DELAY = 400;
 const HISTORY_LIMIT = 100;
 // How long typing rests before the History view asks the history database (ms)
 const HISTORY_SEARCH_DELAY = 200;
+// How long "Closed <tab> · Undo" shows after a tab closes, and again after the pointer leaves it (ms)
+const UNDO_CLOSE_MS = 8000;
+const UNDO_CLOSE_AFTER_HOVER_MS = 3000;
 
 // The sidebar's view modes, top to bottom in the switcher. One entry each: an id (persisted as
 // the `sidebar_view` setting), its icon and label, and — for every mode but Tabs — the class
@@ -155,6 +158,9 @@ class ShellWindowSidebar extends LitElement {
     this._tabsScrolled = false;
     // Tabs (by index) a close was asked for, dimmed until the tab list comes back without them.
     this._closing = new Set();
+    // The tab that closed last, while its Undo shows ({ id, title, url, spaceId }, bg closed-tabs.ts)
+    this._closedTab = null;
+    this._closedTabTimer = null;
     this.spaces = [];
     this.activeSpace = null;
     this.groups = [];
@@ -295,6 +301,7 @@ class ShellWindowSidebar extends LitElement {
               </div>
             `
           : html`<div class="sidebar-view">${this._renderViewBody()}</div>`}
+        ${this._renderUndoClose()}
         ${this._renderSpacesDropdown()
           ? html` <div class="sidebar-footer">${this._renderSpacesDropdown()}</div> `
           : ''}
@@ -545,6 +552,11 @@ class ShellWindowSidebar extends LitElement {
     // Devices list, history and drives are all per-Space), so load it again for the new one.
     if (changedProperties.has('activeSpace')) {
       const before = changedProperties.get('activeSpace');
+      // Undo reopens a tab in the Space it closed in, so it goes when another Space shows.
+      const closedIn = this._closedTab?.spaceId;
+      if (closedIn !== undefined && this.activeSpace && closedIn !== this.activeSpace.id) {
+        this._hideClosedTab();
+      }
       if ((before?.id ?? null) !== (this.activeSpace?.id ?? null) && this.view !== 'tabs') {
         this._startView(this.view);
       }
@@ -618,6 +630,86 @@ class ShellWindowSidebar extends LitElement {
   disconnectedCallback() {
     super.disconnectedCallback();
     this._stopView();
+    this._hideClosedTab();
+  }
+
+  // Undo a closed tab
+  // =
+
+  // A tab of this window closed (bg tabs/manager.ts remove, the 'tab-closed' event): offer to
+  // undo it for a while. A newer close takes the place of the one showing.
+  onTabClosed(notice) {
+    if (!notice || typeof notice.id !== 'number') return;
+    this._closedTab = notice;
+    this._hideClosedTabIn(UNDO_CLOSE_MS);
+    this.requestUpdate();
+  }
+
+  // The tab came back another way (Reopen Closed Tab, Cmd+Shift+T): no Undo for it any more.
+  onTabReopened({ id } = {}) {
+    if (this._closedTab?.id === id) this._hideClosedTab();
+  }
+
+  _hideClosedTabIn(ms) {
+    clearTimeout(this._closedTabTimer);
+    this._closedTabTimer = setTimeout(() => this._hideClosedTab(), ms);
+  }
+
+  _hideClosedTab() {
+    clearTimeout(this._closedTabTimer);
+    this._closedTabTimer = null;
+    if (!this._closedTab) return;
+    this._closedTab = null;
+    this.requestUpdate();
+  }
+
+  async _onClickUndoClose() {
+    const closed = this._closedTab;
+    if (!closed) return;
+    this._hideClosedTab();
+    try {
+      await bg.views.reopenClosedTab(closed.id);
+    } catch (e) {
+      console.warn('reopenClosedTab failed', e);
+    }
+  }
+
+  // It stays while the pointer is on it, so it never goes just as it's clicked.
+  _onMouseenterUndoClose() {
+    clearTimeout(this._closedTabTimer);
+    this._closedTabTimer = null;
+  }
+
+  _onMouseleaveUndoClose() {
+    if (this._closedTab) this._hideClosedTabIn(UNDO_CLOSE_AFTER_HOVER_MS);
+  }
+
+  _renderUndoClose() {
+    const closed = this._closedTab;
+    if (!closed) return '';
+    return html`
+      <div
+        class="undo-close"
+        role="status"
+        @mouseenter=${this._onMouseenterUndoClose}
+        @mouseleave=${this._onMouseleaveUndoClose}
+      >
+        <img class="undo-close-favicon" src="asset:favicon:${closed.url}" alt="" />
+        <span class="undo-close-text" title=${closed.title}>
+          <span class="undo-close-label">Closed</span> ${closed.title}
+        </span>
+        <button
+          class="undo-close-btn"
+          title="Reopen this tab (${document.body.classList.contains('darwin')
+            ? '⌘⇧T'
+            : 'Ctrl+Shift+T'})"
+          @mousedown=${(e) => e.preventDefault()}
+          @click=${this._onClickUndoClose}
+        >
+          Undo
+        </button>
+      </div>
+    `;
   }
 
   // Opens a link from a view: an open tab that already shows it comes to the front, and
@@ -2255,6 +2347,85 @@ ShellWindowSidebar.styles = css`
     border: 1px solid var(--border-color--tab);
     background: color-mix(in srgb, var(--text-color--tab--title) 6%, transparent);
     color: var(--text-color--tab--title);
+  }
+
+  /* "Closed <tab> · Undo", for a few seconds after a tab closes */
+
+  .undo-close {
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 4px 6px;
+    padding: 4px 4px 4px 9px;
+    min-height: 34px;
+    box-sizing: border-box;
+    border-radius: 8px;
+    border: 1px solid var(--border-color--tab);
+    background: var(--bg-color--tab--current);
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12);
+    color: var(--text-color--tab--title);
+    font-size: 12px;
+    -webkit-user-select: none;
+    user-select: none;
+    animation: undo-close-in 0.15s ease-out;
+  }
+
+  @keyframes undo-close-in {
+    from {
+      opacity: 0;
+      transform: translateY(6px);
+    }
+  }
+
+  .undo-close-favicon {
+    flex-shrink: 0;
+    width: 14px;
+    height: 14px;
+    object-fit: contain;
+  }
+
+  .undo-close-text {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .undo-close-label {
+    opacity: 0.65;
+  }
+
+  .undo-close-btn {
+    appearance: none;
+    flex-shrink: 0;
+    border: 0;
+    margin: 0;
+    padding: 0 10px;
+    height: 24px;
+    border-radius: 5px;
+    background: color-mix(in srgb, var(--highlight-color--tab--current, #5b5ef4) 14%, transparent);
+    color: var(--highlight-color--tab--current, #5b5ef4);
+    font: inherit;
+    font-weight: 600;
+    cursor: default;
+    transition: background 0.1s;
+  }
+
+  .undo-close-btn:hover {
+    background: color-mix(in srgb, var(--highlight-color--tab--current, #5b5ef4) 24%, transparent);
+  }
+
+  @media (prefers-color-scheme: dark) {
+    .undo-close-btn {
+      color: color-mix(in srgb, var(--highlight-color--tab--current, #5b5ef4) 55%, white);
+      background: color-mix(in srgb, var(--highlight-color--tab--current, #5b5ef4) 28%, transparent);
+    }
+
+    .undo-close-btn:hover {
+      background: color-mix(in srgb, var(--highlight-color--tab--current, #5b5ef4) 40%, transparent);
+    }
   }
 
   /* footer (spaces only) */

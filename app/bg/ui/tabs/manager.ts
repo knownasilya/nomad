@@ -69,6 +69,7 @@ import { touchRecent, recentOrder, openerToShow } from './recent-order.mjs';
 import { assignGroupSpaces as assignSpacesToGroups, groupsInSpace } from './group-spaces.mjs';
 import { draftRefresher } from './draft-watch';
 import { moveTargets, movedSnapshot, colorDot } from './space-move';
+import { closedPlace, placeBack, closedTabNotice, unusedReplacement } from './closed-tabs';
 
 type SplitEdge = 'left' | 'right' | 'top' | 'bottom';
 
@@ -88,6 +89,7 @@ var lastActiveTabBySpace = {}; // map of {[win.id]: {[spaceId]: Tab}}
 var recentTabs = {}; // map of {[win.id]: Array<Tab>}, most recently shown first (Ctrl+Tab)
 var restoringWindows = new Set(); // win.ids whose tabs are being recreated from a session snapshot
 var closedItems = {}; // map of {[win.id]: Array<Object>}
+var lastClosedId = 0; // numbers the closed tabs, so the sidebar's Undo reopens the one it shows
 var windowEvents = {}; // mapof {[win.id]: EventEmitter}
 var tabGroups = {}; // map of {[win.id]: Array<{id, name, color}>}
 var windowActiveSpaceId = {}; // map of {[win.id]: spaceId} — per-window active space
@@ -1494,7 +1496,8 @@ export async function restoreBgTabByIndex(win, index) {
 // beforeunload, so it isn't asked again or kept as a closed tab.
 // `force`: Force Close Tab (forceRemove). The pages aren't asked, and the tab leaves the list
 // even if closing one of its pages throws. A plain close that throws falls back to the same.
-export async function remove(win, tab, { moved = false, force = false } = {}) {
+// `keep: false`: not kept as a closed tab (the unused new tab page Undo closes again).
+export async function remove(win, tab, { moved = false, force = false, keep = true } = {}) {
   win = getTopWindow(win);
   var wasActive = tab.isActive;
 
@@ -1520,9 +1523,10 @@ export async function remove(win, tab, { moved = false, force = false } = {}) {
   }
 
   // save, in case the user wants to restore it
-  if (tab.panes.length && !moved) {
+  var closed;
+  if (tab.panes.length && !moved && keep) {
     try {
-      addTabToClosedItems(tab);
+      closed = addTabToClosedItems(tab, closedPlace(tabs, tab));
     } catch (e) {
       console.warn('tabs/manager remove(): could not keep the closed tab', e);
     }
@@ -1557,11 +1561,14 @@ export async function remove(win, tab, { moved = false, force = false } = {}) {
       setActive(win, next);
     } else {
       // no tabs left in this space — open a new one
-      create(win, defaultUrl, { setActive: true, spaceId: tab.spaceId });
+      var replacement = create(win, defaultUrl, { setActive: true, spaceId: tab.spaceId });
+      if (closed) closed.replacement = replacement;
     }
   }
 
   emitReplaceState(win);
+  // The sidebar offers to undo it for a few seconds (reopenClosedTab).
+  if (closed) emit(win, 'tab-closed', closedTabNotice(closed.closedId, closed));
 }
 
 // Force Close Tab: close it without asking its pages (beforeunload) and without letting an error
@@ -1963,7 +1970,11 @@ export async function loadPins(win) {
 
 export function reopenLastRemoved(win) {
   win = getTopWindow(win);
-  var snap = (closedItems[win.id] || []).pop();
+  var items = closedItems[win.id] || [];
+  var last = items[items.length - 1];
+  // A tab of the Space showing goes back where it was, as the sidebar's Undo does.
+  if (last?.isTab && reopenClosedTab(win, last.closedId)) return;
+  var snap = items.pop();
   if (snap) {
     if (snap.isTab) {
       setActive(win, create(win, null, { fromSnapshot: snap }));
@@ -1972,6 +1983,50 @@ export function reopenLastRemoved(win) {
       setActive(snap.tab.browserWindow, snap.tab);
     }
   }
+}
+
+// The sidebar's Undo: open the closed tab numbered `closedId` again where it was, and show it.
+// It must still be kept (Reopen Closed Tab may have taken it already) and be in the Space the
+// window shows. A pinned tab whose pin was opened again since is just shown. The new tab page
+// that closing the Space's last tab opened goes away again if nobody used it. Returns whether
+// the tab came back.
+export function reopenClosedTab(win, closedId: number): boolean {
+  win = getTopWindow(win);
+  const items = closedItems[win.id] || [];
+  const i = items.findIndex((s) => s.isTab && s.closedId === closedId);
+  if (i === -1) return false;
+  const snap = items[i];
+  const spaceId = getWindowActiveSpaceId(win);
+  if (snap.spaceId !== undefined && snap.spaceId !== spaceId) return false;
+  items.splice(i, 1);
+  const { place, replacement, closedId: _id, isTab: _t, ...snapshot } = snap;
+  let tab;
+  if (snapshot.isPinned && snapshot.pinUrl) {
+    tab = getVisibleTabs(win).find((t) => t.isPinned && t.pinUrl === snapshot.pinUrl);
+    if (!tab) {
+      tab = create(win, null, {
+        fromSnapshot: snapshot,
+        isPinned: true,
+        pinUrl: snapshot.pinUrl,
+        spaceId,
+      });
+    }
+  } else {
+    const tabs = getAll(win);
+    tab = create(win, null, {
+      fromSnapshot: { ...snapshot, isPinned: false },
+      tabIndex: placeBack(tabs, place, indexOfLastPinnedTabInSpace(win, spaceId)),
+      spaceId,
+    });
+  }
+  if (!tab) return false;
+  emit(win, 'tab-reopened', { id: closedId });
+  setActive(win, tab);
+  if (replacement !== tab && getAll(win).includes(replacement)) {
+    if (unusedReplacement(replacement, defaultUrl)) remove(win, replacement, { force: true, keep: false });
+  }
+  emitReplaceState(win);
+  return true;
 }
 
 export function reorder(win, oldIndex, newIndex) {
@@ -2390,6 +2445,11 @@ rpc.exportAPI('background-process-views', viewsRPCManifest, {
     var win = getWindow(this.sender);
     var tab = getByIndex(win, index);
     if (tab) await remove(win, tab);
+  },
+
+  // The sidebar's Undo after a tab closed (the 'tab-closed' event's id).
+  async reopenClosedTab(closedId) {
+    return reopenClosedTab(getWindow(this.sender), Number(closedId));
   },
 
   // The speaker on a tab playing sound (tab strip, sidebar): mute or unmute it.
@@ -3082,9 +3142,15 @@ function getWindowTabState(win) {
   return getVisibleTabs(win).map((tab) => tab.state);
 }
 
-function addTabToClosedItems(tab) {
+// `place`: the Space's tabs next to it, so Undo puts it back there (closed-tabs.ts placeBack).
+function addTabToClosedItems(tab, place = null) {
   closedItems[tab.browserWindow.id] = closedItems[tab.browserWindow.id] || [];
-  closedItems[tab.browserWindow.id].push(Object.assign({ isTab: true }, tab.getSessionSnapshot()));
+  const snap = Object.assign(
+    { isTab: true, closedId: ++lastClosedId, place },
+    tab.getSessionSnapshot()
+  );
+  closedItems[tab.browserWindow.id].push(snap);
+  return snap;
 }
 
 function addPaneToClosedItems(tab, url) {
