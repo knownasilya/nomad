@@ -86,12 +86,20 @@ export function mergeVaultSpaces<S extends MergeSpace> (prev: S[], vaultSpaces: 
   let changed = false
   const dropped: string[] = []
 
-  // Repoint local copies in place. The id stays, so the Space keeps its tabs and history.
-  let list = prev.map((s) => {
+  // Repoint local copies in place. The id stays, so the Space keeps its tabs and history. A copy
+  // whose Space moved to one the phone already has (a computer's own Personal merged into the
+  // Vault's, app/lib/personal-merge.ts) is the same Space twice, so it goes.
+  let list = prev.flatMap((s) => {
     const to = s.rootDriveKey && moves.get(s.rootDriveKey)
-    if (!to || prev.some((o) => o.rootDriveKey === to)) return s
+    if (!to) return [s]
+    if (prev.some((o) => o.rootDriveKey === to)) {
+      if (s.id === PERSONAL_ID) return [s]
+      dropped.push(s.id)
+      changed = true
+      return []
+    }
     changed = true
-    return { ...s, rootDriveKey: to, rootDriveUrl: `hyper://${to}/`, ns: undefined }
+    return [{ ...s, rootDriveKey: to, rootDriveUrl: `hyper://${to}/`, ns: undefined }]
   })
 
   // A Space deleted (or left) on another Device goes from here too. Never the phone's Personal.

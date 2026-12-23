@@ -935,7 +935,10 @@ export async function setup() {
   // A Space another Device added to the Vault (hyper/vault.ts) appears in every window's Space list,
   // and one it deleted (or left) goes, tabs and all.
   vault.events.on('spaces-synced', async (res) => {
-    for (const { id } of res?.deleted || []) await dropSpace(id).catch(() => {});
+    for (const { id, into } of res?.deleted || []) {
+      if (into) await foldSpace(id, into).catch(() => {});
+      else await dropSpace(id).catch(() => {});
+    }
     emitReplaceStateAllWindows();
   });
   // A Space's pinned pages changed, here or on another Device (space-pins.ts).
@@ -1728,7 +1731,8 @@ export function triggerSessionSnapshot(win) {
 // tab is shown, with their split view and titles; the window stays on the Space it shows. A
 // pinned tab takes its pin along where both Spaces' pins can be changed, else it arrives as an
 // ordinary tab. Resolves false when nothing moved (no such Space, or a page said stay).
-export async function moveTabToSpace(win, tab, spaceId) {
+// `carryPin: false` moves a pinned tab as a plain one and leaves its pin where it is (foldSpace).
+export async function moveTabToSpace(win, tab, spaceId, { carryPin = true } = {}) {
   win = getTopWindow(win);
   var space = spacesDb.getCachedAll().find((s) => s.id === spaceId);
   if (!tab || !space || space.id === tab.spaceId || !getAll(win).includes(tab)) return false;
@@ -1741,7 +1745,7 @@ export async function moveTabToSpace(win, tab, spaceId) {
 
   var fromSpaceId = tab.spaceId;
   var pinHref =
-    tab.isPinned && tab.pinUrl && spacePins.canWrite(fromSpaceId) && spacePins.canWrite(space.id)
+    carryPin && tab.isPinned && tab.pinUrl && spacePins.canWrite(fromSpaceId) && spacePins.canWrite(space.id)
       ? tab.pinUrl
       : null;
   var snapshot = movedSnapshot(tab.getSessionSnapshot(), space, pinHref);
@@ -2262,6 +2266,27 @@ export async function listSpacesWithShare() {
 // `keepSessions`: the Space's Root Drive key stays in use (a move to a new computer makes the copy
 // pairing made of the old Personal Space this computer's own Personal, ADR-0061), so its Sessions
 // and Persona stay too.
+// Space `id` is a second copy of Space `into` (app/lib/personal-merge.ts): its tabs move there,
+// unloaded and with their pins left in place, then it goes like dropSpace, keeping its Sessions (they
+// moved with the Space's records). A tab whose page won't let go stays and closes with the Space.
+export async function foldSpace(id, into) {
+  id = Number(id);
+  into = Number(into);
+  if (id === 1 || id === into) return;
+  const wins = new Set(
+    BrowserWindow.getAllWindows()
+      .map(getTopWindow)
+      .filter((w) => w && activeTabs[w.id])
+  );
+  for (const win of wins) {
+    if (getWindowActiveSpaceId(win) === id) await setActiveSpace(win, into).catch(() => {});
+    for (const tab of getAll(win).filter((t) => t.spaceId === id)) {
+      await moveTabToSpace(win, tab, into, { carryPin: false }).catch(() => false);
+    }
+  }
+  await dropSpace(id, { keepSessions: true });
+}
+
 export async function dropSpace(id, { keepSessions = false }: { keepSessions?: boolean } = {}) {
   id = Number(id);
   if (id === 1) throw new Error('Your Personal Space can’t be removed');

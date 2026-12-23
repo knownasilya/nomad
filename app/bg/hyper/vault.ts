@@ -22,6 +22,7 @@ import * as pdb from '../dbs/profile-data-db';
 import * as peerRules from '../../../shared/peers.mjs';
 import { deletedSpace, isDeletedSpace, personalTaken } from '../../../shared/space-records.mjs';
 import { HOME_SPACES_PREFIX } from '../../../shared/home-layout.mjs';
+import { SPACE_KEYED_PREFIXES, staleMovedCopies } from '../../lib/personal-merge';
 
 const logger = logLib.get().child({ category: 'hyper', subcategory: 'vault' });
 
@@ -102,10 +103,16 @@ export function hasVault() {
 
 // Returns the writable Vault session, creating + persisting it if this Device has none yet.
 // Idempotent: a second caller during creation reuses the persisted key.
+// Two first writes at once (a Note and an Asset saved together on a new computer) must make one
+// Vault, not two: the second would replace the first as `vault_key`, and whatever was written to the
+// first would be lost.
+let _creating: Promise<any> | null = null;
 export async function ensureVault({ profileUrl }: { profileUrl?: string } = {}) {
+  if (_creating) await _creating.catch(() => {});
   const existing = await getVaultKey();
   if (existing) return autobases.getOrLoadCollaborativeDrive(existing, VAULT_OPEN);
-  return createVault({ profileUrl });
+  if (!_creating) _creating = createVault({ profileUrl }).finally(() => (_creating = null));
+  return _creating;
 }
 
 let _carryWatched = false;
@@ -119,20 +126,22 @@ export async function getVault() {
     _carryWatched = true;
     _watchCarry(sess);
   }
-  if (!_spacesWatched && sess?.base) {
-    _spacesWatched = true;
-    _watchVaultSpaces(sess);
-  }
+  // Follow the Vault this Device is in now: after it leaves a solo Vault to join another, the old
+  // one's updates no longer say anything about the user's Spaces.
+  if (sess?.base && sess.base !== _spacesBase) _watchVaultSpaces(sess);
   return sess;
 }
 
 // Spaces are shared: one made on another Device (the phone, say) shows up here while this Device
 // runs, not only when it pairs. Debounced, because a sync brings many updates in a row. Emits
 // 'spaces-synced' when it added or removed any, so the shell can redraw its Space list.
-let _spacesWatched = false;
+let _spacesBase = null;
+let _spacesRun = null;
 let _spacesTimer = null;
 function _watchVaultSpaces(sess) {
-  const run = () => {
+  if (_spacesBase && _spacesRun) _spacesBase.removeListener('update', _spacesRun);
+  _spacesBase = sess.base;
+  const run = (_spacesRun = () => {
     clearTimeout(_spacesTimer);
     _spacesTimer = setTimeout(() => {
       syncSpacesFromVault()
@@ -141,7 +150,7 @@ function _watchVaultSpaces(sess) {
         })
         .catch((e) => logger.warn('Could not sync spaces from the vault', { error: e.toString() }));
     }, 2000);
-  };
+  });
   sess.base.on('update', run);
   run();
 }
@@ -525,6 +534,48 @@ export async function moveSpaceRoot(fromKey, toKey) {
   logger.info('Moved space root in vault', { fromKey, toKey });
 }
 
+// Fold one Space's Vault records into another's (app/lib/personal-merge.ts): a computer's own
+// Personal Space merging into the Vault's. Every Space-keyed record under `fromKey` is carried to
+// the same place under `intoKey` (a Note keeps its newer edit, read marks are merged, anything else
+// already there wins); Assets keep their blob pointers, so no file is copied. `fromKey`'s own Space
+// record, if a desktop from before #349 indexed one, becomes a `movedTo` pointer, so the user's other
+// Devices drop their copy of it. Nothing under `fromKey` is deleted: running it again after a restart
+// picks up what was written there in between. Returns how many records it carried.
+export async function mergeSpaceRecords(fromKey: string, intoKey: string): Promise<number> {
+  const sess = await getVault();
+  if (!sess || !sess.writable || !fromKey || !intoKey || fromKey === intoKey) return 0;
+  let carried = 0;
+  for (const prefix of SPACE_KEYED_PREFIXES) {
+    const from = `${prefix}${fromKey}/`;
+    for (const { path, value } of await _readPrefixEntries(sess, from)) {
+      if (_isAssetPath(path)) continue;
+      if (await _carryRecord(sess, `${prefix}${intoKey}/${path.slice(from.length)}`, value)) carried++;
+    }
+  }
+  const fromAssets = `${SPACE_LIB_PREFIX}${fromKey}/assets/`;
+  const intoAssets = `${SPACE_LIB_PREFIX}${intoKey}/assets/`;
+  const have = new Set((await autobases.listRecords(sess, intoAssets)).map((r) => r.path));
+  for (const { path, record } of await autobases.listRecords(sess, fromAssets)) {
+    const dest = intoAssets + path.slice(fromAssets.length);
+    if (!record || have.has(dest)) continue;
+    await sess.base.append({
+      op: 'put',
+      path: dest,
+      metadata: record.metadata,
+      blob: record.blob || null,
+      value: record.value || null,
+    });
+    carried++;
+  }
+  const own = await _readRecord(sess, `${SPACES_PREFIX}${fromKey}.json`);
+  if (own && !own.movedTo && !isDeletedSpace(own)) {
+    await _putRecord(sess, `${SPACES_PREFIX}${fromKey}.json`, { rootDriveKey: fromKey, movedTo: intoKey });
+  }
+  await sess.base.update();
+  logger.info('Merged a space into another in the vault', { fromKey, intoKey, carried });
+  return carried;
+}
+
 // _neverAddVaultKeys: a Device's key in the Vault is its Vault writer core, so it must never be
 // added as a Writer of a Root Drive (or any other drive). The drive would take that core's Vault
 // ops into its own view (every Note, Reader feed, Name and Device record), and the core's
@@ -839,6 +890,13 @@ export async function syncSpacesFromVault() {
   for (const space of local) {
     const key = space.root_drive_url ? drives.fromURLToKey(space.root_drive_url) : null;
     if (space.id !== 1 && key && gone.has(key)) deleted.push({ id: space.id, rootDriveKey: key });
+  }
+  // A copy of a Space whose Root Drive moved to one this Device already has (a computer's own
+  // Personal merged into the Vault's, app/lib/personal-merge.ts): the same Space twice, so it goes.
+  for (const { id, into } of staleMovedCopies(records, local)) {
+    if (deleted.some((d) => d.id === id)) continue;
+    const space = local.find((s) => s.id === id);
+    deleted.push({ id, rootDriveKey: drives.fromURLToKey(space.root_drive_url), into });
   }
   logger.info('Synced spaces from vault', { created, deleted: deleted.length });
   return { created, deleted };

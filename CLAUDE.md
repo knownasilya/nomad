@@ -930,6 +930,15 @@ phone and Peer code that reads `/.vault/spaces/` itself must skip `deleted` reco
 a desktop with `dropSpace` (it closes the tabs and forgets the Space's Sessions). Personal is never
 deleted.
 
+**One Personal across computers.** Every desktop makes its own Personal (Space 1) before it pairs.
+Once a desktop in a Vault can edit the Vault's Personal, `bg/hyper/personal-merge.ts` merges its own
+into it once (`vault.mergeSpaceRecords` for the Space-keyed Vault records, `filesystem.adoptPersonalRoot`
+for the Root Drive, `tabs.foldSpace` for the local copy) and asks to restart; the next start carries
+what reached the old one in between. The pick (`pickVaultPersonal` in `app/lib/personal-merge.ts`)
+must stay the phone's (`mobile/lib/spacesMerge.ts`); `tests/unit/personal-merge.test.js` checks both.
+A record keyed by a Space's Root Drive key needs its prefix in `SPACE_KEYED_PREFIXES` there, or it
+stays behind in a merge.
+
 ### AI Jobs and phone notifications (ADR-0030)
 
 A Job is a saved prompt the user's AI runs by itself, by hand or on a schedule; a run can notify

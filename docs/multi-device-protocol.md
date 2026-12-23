@@ -53,7 +53,12 @@ default Personal Space `personal: true` (older records: `originId: 1`).
 Spaces are shared, not per Device. A running desktop adds any Space another Device indexes
 (`syncSpacesFromVault` on Vault updates). A paired phone has no Spaces of its own
 (`mobile/lib/spacesMerge.ts`): its Personal takes the Vault's Personal Root Drive, names and colors
-follow the Vault, and Spaces it made before pairing are indexed in the Vault. Device records exist
+follow the Vault, and Spaces it made before pairing are indexed in the Vault. A desktop that joined
+keeps the Personal it made for itself only until it can edit the Vault's: then it merges its own into
+the Vault's once (`bg/hyper/personal-merge.ts`, rules `app/lib/personal-merge.ts`: the Space-keyed
+records, the Root Drive's files and pins, its copy's tabs), takes the Vault's as Space 1 and restarts.
+A Vault with two Personal records (desktops before 1.78) keeps the oldest, the phone's pick; the
+other's record becomes a `movedTo` pointer, and every Device folds its copy into the kept one. Device records exist
 for human-readable names/management; the Vault's own writer set (autobase oplog) remains the
 security boundary.
 
