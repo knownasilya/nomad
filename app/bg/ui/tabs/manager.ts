@@ -65,7 +65,7 @@ import * as vault from '../../hyper/vault';
 import { editSpaceRecord, removeKind, spaceEditError } from '../../../../shared/space-records.mjs';
 import * as saveToReader from '../save-to-reader';
 import * as terminal from '../terminal';
-import { touchRecent, recentOrder } from './recent-order.mjs';
+import { touchRecent, recentOrder, openerToShow } from './recent-order.mjs';
 import { assignGroupSpaces as assignSpacesToGroups, groupsInSpace } from './group-spaces.mjs';
 import { draftRefresher } from './draft-watch';
 import { moveTargets, movedSnapshot, colorDot } from './space-move';
@@ -116,6 +116,8 @@ export interface TabOpts {
   groupId?: string | null;
   /** A page's own new webContents, from another page's window.open() (Pane.onWindowOpen). */
   opened?: WebContents;
+  /** The tab whose page opened this one. */
+  openerTab?: Tab;
 }
 
 /** A tab: one or more Panes (a split view) laid out by a PaneLayout, in a window. */
@@ -132,6 +134,8 @@ export class Tab extends EventEmitter {
   /** The Space pin (space-pins.ts) this pinned tab belongs to; null until bound. */
   declare pinUrl: string | null;
   declare groupId: string | null;
+  /** The tab whose page opened this one (Pane.onWindowOpen): closing this one goes back to it. */
+  declare openerTab: Tab | null;
   declare spaceId: number;
   /** The Electron session partition of the tab's Space ('' for the default session). */
   declare partition: string;
@@ -199,6 +203,7 @@ export class Tab extends EventEmitter {
     // The Space pin (space-pins.ts) this pinned tab belongs to; null until bound.
     this.pinUrl = (this.isPinned && opts.pinUrl) || null;
     this.groupId = opts.groupId || null;
+    this.openerTab = opts.openerTab || null;
     this.spaceId = opts.spaceId || getWindowActiveSpaceId(win);
     const activeSpace =
       spacesDb.getCachedAll().find((s) => s.id === this.spaceId) || spacesDb.getCachedActive();
@@ -1145,6 +1150,8 @@ export interface CreateTabOpts {
   groupId?: string | null;
   /** Show this webContents a page opened (Pane.onWindowOpen) instead of loading `url`. */
   opened?: WebContents;
+  /** The tab whose page opened this one: closing this one goes back to it (remove). */
+  openerTab?: Tab;
 }
 
 export function create(
@@ -1261,6 +1268,7 @@ export function create(
       spaceId,
       partition,
       opened: opts.opened,
+      openerTab: opts.openerTab,
     });
     loadWhenReady = !opts.opened; // Chromium is already loading the page in it
   }
@@ -1540,9 +1548,12 @@ export async function remove(win, tab, { moved = false, force = false } = {}) {
   if (wasActive) {
     var visibleAfterRemoval = getVisibleTabs(win);
     if (visibleAfterRemoval.length > 0) {
-      // pick the tab at the same position, or the last one
+      // back to the tab that opened this one, if it was used last (a sign-in tab closing itself);
+      // else the tab at the same position, or the last one
       var next =
-        visibleAfterRemoval[visibleIndex] || visibleAfterRemoval[visibleAfterRemoval.length - 1];
+        openerToShow(tab.openerTab, recentOrder(recentTabs[win.id] || [], visibleAfterRemoval)) ||
+        visibleAfterRemoval[visibleIndex] ||
+        visibleAfterRemoval[visibleAfterRemoval.length - 1];
       setActive(win, next);
     } else {
       // no tabs left in this space — open a new one

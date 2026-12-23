@@ -23,3 +23,11 @@ export function switcherStart(count, backwards = false) {
   if (count < 2) return 0;
   return backwards ? count - 1 : 1;
 }
+
+// When the current tab closes, the tab to show instead if it should be the one that opened it (a
+// sign-in tab that closes itself when it's done, a link opened in a new tab), as Chrome does: only
+// when that tab is still here and was the one used last (`recentVisible`, recentOrder of the tabs
+// left), so a tab the user went somewhere else from closes to its neighbour as before. null if not.
+export function openerToShow(opener, recentVisible) {
+  return opener && recentVisible[0] === opener ? opener : null;
+}

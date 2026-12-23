@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { touchRecent, recentOrder, switcherStart } from '../../app/bg/ui/tabs/recent-order.mjs';
+import { touchRecent, recentOrder, switcherStart, openerToShow } from '../../app/bg/ui/tabs/recent-order.mjs';
 
 describe('touchRecent', () => {
   it('moves a tab to the front, once', () => {
@@ -35,5 +35,23 @@ describe('switcherStart', () => {
   it('stays on the only tab', () => {
     expect(switcherStart(1)).toBe(0);
     expect(switcherStart(0, true)).toBe(0);
+  });
+});
+
+describe('openerToShow', () => {
+  it('goes back to the tab that opened the closed one when it was used last', () => {
+    // a sign-in tab opened from "site" closed itself; "news" sits to its right
+    const recent = recentOrder(['signin', 'site', 'news'], ['site', 'news']);
+    expect(openerToShow('site', recent)).toBe('site');
+  });
+
+  it("doesn't when the user went to another tab after opening it", () => {
+    const recent = recentOrder(['signin', 'news', 'site'], ['site', 'news']);
+    expect(openerToShow('site', recent)).toBe(null);
+  });
+
+  it("doesn't when the opener is gone or in another Space, or there was none", () => {
+    expect(openerToShow('site', recentOrder(['signin', 'site'], ['news']))).toBe(null);
+    expect(openerToShow(null, ['site'])).toBe(null);
   });
 });
