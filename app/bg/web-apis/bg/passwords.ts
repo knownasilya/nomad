@@ -4,13 +4,21 @@
 // or Job has a way to this.
 
 import { EventEmitter } from 'events';
+import { clipboard } from 'electron';
 import * as store from '../../passwords/store';
+import * as unlock from '../../passwords/unlock';
 import * as settingsDb from '../../dbs/settings';
 import { hostOf } from '../../../lib/passwords';
 
 function assertLibrary(ctx) {
   const url = ctx?.sender?.getURL?.() || '';
   if (!/^nomad:\/\/library\//.test(url)) throw new Error('Only My Library can do that');
+}
+
+async function loginFor(id) {
+  const login = (await store.list()).find((l) => l.id === String(id || ''));
+  if (!login) throw new Error('That password is gone');
+  return login;
 }
 
 export default {
@@ -22,9 +30,21 @@ export default {
     return (await store.list()).map((l) => ({ ...l, host: hostOf(l.origin) }));
   },
 
+  // My Library's Show: after Touch ID, on a Mac that asks (passwords/unlock.ts).
   async reveal(id) {
     assertLibrary(this);
-    return store.reveal(String(id || ''));
+    const login = await loginFor(id);
+    await unlock.ensure('show', hostOf(login.origin));
+    return store.reveal(login.id);
+  },
+
+  // My Library's Copy, done here: the page may have lost focus to the Touch ID sheet, and then it
+  // couldn't write the clipboard itself.
+  async copy(id) {
+    assertLibrary(this);
+    const login = await loginFor(id);
+    await unlock.ensure('copy', hostOf(login.origin));
+    clipboard.writeText(await store.reveal(login.id));
   },
 
   async remove(id) {
@@ -49,6 +69,16 @@ export default {
   async setOfferSave(on) {
     assertLibrary(this);
     await settingsDb.set('passwords_offer_save', on ? 1 : 0);
+  },
+
+  // -> { mac, available, on }: Touch ID before a password is filled, shown or copied.
+  async getTouchId() {
+    return unlock.status();
+  },
+
+  async setTouchId(on) {
+    assertLibrary(this);
+    await unlock.setOn(!!on);
   },
 
   watch() {

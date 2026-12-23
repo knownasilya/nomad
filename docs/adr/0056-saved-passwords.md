@@ -75,3 +75,24 @@ My Library → Import (the page that brings Arc's Spaces in) has a **Passwords**
   at a path the user picked. Rules: `app/lib/password-import.ts` (tests
   `tests/unit/password-import.test.js`).
 
+
+## Amendment: Touch ID before a password is used (2026-12-23)
+
+On a Mac that can ask for Touch ID, Nomad asks for it before a saved password is **filled** into a
+page (the context menu's Fill Password), **shown** or **copied** in My Library → Passwords. One
+Touch ID lasts a minute (`UNLOCK_MS`), so Show then Copy, or a few fills in a row, ask once; locking
+the screen or sleeping ends it. Saving a password and Suggest Strong Password don't ask: neither
+reads a saved one.
+
+- **The setting.** `passwords_touch_id`, on by default, with a switch on My Library → Passwords
+  shown only on a Mac. Turning it off asks for Touch ID too, so someone else at an unlocked computer
+  can't switch it off and read them. Turning it on doesn't ask.
+- **Where Touch ID can't ask** (Linux, a Mac with no sensor, a closed lid with no Magic Keyboard
+  sensor) nothing changes: the click in Nomad's own menu or page stays the user's yes, as before. The
+  switch says so when it's on and Touch ID can't ask right now. Electron has no API for the Mac's
+  login password as a fallback.
+- **Copy** is done in bg (`nomad.passwords.copy`, Electron's clipboard), not by the page: the page
+  can lose focus to the Touch ID sheet, and then it can't write the clipboard.
+- Code: `app/bg/passwords/unlock.ts` (asks with `systemPreferences.promptTouchID`, the same call
+  passkeys make, ADR-0049); rules `needsUnlock`/`unlockReason` in `app/lib/passwords.ts` (tests
+  `tests/unit/passwords-unlock.test.js`).
