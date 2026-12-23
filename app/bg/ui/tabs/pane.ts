@@ -1,4 +1,4 @@
-import { app, BrowserView, nativeTheme, type WebPreferences } from 'electron';
+import { app, BrowserView, nativeTheme, type WebContents, type WebPreferences } from 'electron';
 import type { Tab } from './manager';
 import errorPage from '../../lib/error-page';
 import path from 'path';
@@ -203,6 +203,8 @@ export class Pane extends EventEmitter {
   declare donateLinkHref: string | null;
   /** The last navigation timed out on a hyper:// drive. */
   declare wasDriveTimeout: boolean;
+  /** What this pane's page was made with, for a page it opens with window.open() (onWindowOpen). */
+  declare webPrefs: WebPreferences;
   /** Kept by pane-layout. */
   declare layoutHeight: number | undefined;
   /** The page has an element in fullscreen (element.requestFullscreen()): the pane fills the window. */
@@ -210,7 +212,12 @@ export class Pane extends EventEmitter {
   /** Waits for the page to leave fullscreen, while exitPageFullscreen asks it to. */
   declare leavingFullscreen: Promise<void> | null;
 
-  constructor(tab: Tab) {
+  /**
+   * `opened` is a page's own new webContents when another page's window.open() becomes this tab
+   * (onWindowOpen): the pane shows it as it is, so its window.opener and the page Chromium is
+   * loading in it stay, instead of loading the URL again in a fresh one.
+   */
+  constructor(tab: Tab, { opened }: { opened?: WebContents } = {}) {
     super();
     this.tab = tab;
     const webPrefs: WebPreferences = {
@@ -236,7 +243,12 @@ export class Pane extends EventEmitter {
       registerForPartition(tab.partition);
       webPrefs.partition = tab.partition;
     }
-    this.browserView = new BrowserView({ webPreferences: webPrefs });
+    this.webPrefs = webPrefs;
+    // BrowserView is Electron's wrapper over WebContentsView, which takes `webContents` to adopt.
+    this.browserView = new BrowserView({
+      webPreferences: webPrefs,
+      ...(opened ? { webContents: opened } : {}),
+    } as Electron.BrowserViewConstructorOptions);
     // Each Space is its own session; its downloads go through Nomad's too (Downloads page, Save As).
     watchDownloads(this.browserView.webContents.session);
     this.browserView.setBackgroundColor('#fff');
@@ -1304,15 +1316,24 @@ export class Pane extends EventEmitter {
     if (disposition === 'new-window' || disposition === 'new-popup') {
       return { action: 'allow' };
     }
-    if (this.isActive && this.tab) {
-      var setActive = disposition === 'foreground-tab';
-      this.tab.createTab(url, {
-        setActive,
-        setActiveBySettings: !setActive,
-        adjacentActive: true,
-      });
-    }
-    return { action: 'deny' };
+    if (!this.isActive || !this.tab) return { action: 'deny' };
+    var setActive = disposition === 'foreground-tab';
+    const tabOpts = { setActive, setActiveBySettings: !setActive, adjacentActive: true };
+    // A new tab (window.open() with no size, a target=_blank link, a middle-click): the tab shows
+    // the webContents Chromium made for it, so a page that opened it keeps window.opener (a
+    // sign-in tab posts the result back and closes itself) and a POST form's data still goes.
+    // A link Chromium opens with noopener (most of them) gets no opener, as in Chrome.
+    return {
+      action: 'allow',
+      outlivesOpener: true, // a tab stays when the tab that opened it closes
+      overrideBrowserWindowOptions: { webPreferences: this.webPrefs },
+      // Electron requires the page's own webContents back.
+      createWindow: (options) => {
+        const opened = options.webContents;
+        this.tab.createTab(url, { ...tabOpts, spaceId: this.tab.spaceId, opened });
+        return opened;
+      },
+    };
   }
 
   // Chromium says when the page starts or stops making sound (any source: video, audio, Web Audio),
