@@ -126,6 +126,13 @@ class ShellWindowUI extends LitElement {
       const el = this.shadowRoot.querySelector('shell-window-ai-sidebar');
       if (el) el.onChatsChanged(change || {});
     });
+    // A tab closed: the sidebar offers to undo it (bg tabs/manager.ts remove / reopenClosedTab).
+    viewEvents.addEventListener('tab-closed', (notice) => {
+      this.shadowRoot.querySelector('shell-window-sidebar')?.onTabClosed(notice);
+    });
+    viewEvents.addEventListener('tab-reopened', (info) => {
+      this.shadowRoot.querySelector('shell-window-sidebar')?.onTabReopened(info);
+    });
     viewEvents.addEventListener('update-state', ({ index, state }) => {
       if (this.tabs[index]) {
         Object.assign(this.tabs[index], state);
