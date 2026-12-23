@@ -2,6 +2,22 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+## [1.82.0](https://github.com/knownasilya/nomad/compare/v1.81.0...v1.82.0) (2026-12-23)
+
+
+### Features
+
+* **tabs:** Force Close Tab closes a tab without asking its page ([39d2d17](https://github.com/knownasilya/nomad/commit/39d2d17d9c73de5123850c2ba56f9778b335430e))
+
+
+### Bug Fixes
+
+* **desktop:** handle downloads in every Space, and files whose size isn't known ([8ccb461](https://github.com/knownasilya/nomad/commit/8ccb4619dcaaf769ccb0110b55671d80640788be))
+* **desktop:** keep closed windows across restarts, add Reopen Closed Window ([b4e9d7a](https://github.com/knownasilya/nomad/commit/b4e9d7a20cef55df8531d10d49f2b83e5d294dc8))
+* **desktop:** redraw windows after the display sleeps, and bring back crashed pages ([ca9fba3](https://github.com/knownasilya/nomad/commit/ca9fba309c01e0bbc3869c28050a5a249dcccbd5))
+* **passwords:** keep the save password prompt open when the page navigates ([069cb2f](https://github.com/knownasilya/nomad/commit/069cb2fbf6d23d89ea45f3ec94564671feb76bf2))
+* **tabs:** a tab a page opens with window.open() keeps window.opener ([db295f1](https://github.com/knownasilya/nomad/commit/db295f12a7574dea9f83b3f9b711cc3811fd3dfe))
+
 ## [1.81.0](https://github.com/knownasilya/nomad/compare/v1.80.0...v1.81.0) (2026-12-22)
 
 

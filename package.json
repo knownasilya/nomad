@@ -1,6 +1,6 @@
 {
   "name": "nomad",
-  "version": "1.81.0",
+  "version": "1.82.0",
   "description": "A peer-to-peer/decentralized web browser",
   "main": "index.js",
   "private": true,
