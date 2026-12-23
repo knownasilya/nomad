@@ -2,6 +2,19 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+## [1.83.0](https://github.com/knownasilya/nomad/compare/v1.82.0...v1.83.0) (2026-12-23)
+
+
+### Features
+
+* **passwords:** ask for Touch ID before filling, showing or copying a password ([19d0d66](https://github.com/knownasilya/nomad/commit/19d0d668b77dcdc3e11051789ec393e09e263689))
+* **tabs:** undo a closed tab from the sidebar ([ac622c4](https://github.com/knownasilya/nomad/commit/ac622c4ce9a103b29334e723795b33bc0b6603f1))
+
+
+### Bug Fixes
+
+* **tabs:** closing a tab a page opened goes back to that page ([999100f](https://github.com/knownasilya/nomad/commit/999100fda34fb96a615334109b30c659a9fc1022))
+
 ## [1.82.0](https://github.com/knownasilya/nomad/compare/v1.81.0...v1.82.0) (2026-12-23)
 
 
