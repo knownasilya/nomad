@@ -21,6 +21,8 @@ import * as driveWriters from '../hyper/drive-writers';
 import * as spaceChat from '../hyper/space-chat';
 import * as objects from '../objects/index';
 import * as spaceLibrary from '../hyper/space-library';
+import { PINS_PATH, parsePins, serializePins } from '../../../shared/pins.mjs';
+import { mergePinLists } from '../../lib/personal-merge';
 
 const logger = logLib.get().child({ category: 'hyper', subcategory: 'filesystem' });
 
@@ -990,7 +992,16 @@ async function _mergePersonal(from, to, fromList) {
   } finally {
     release();
   }
+  // Pinned pages (shared/pins.mjs) are one file in each: the target's, then the source's it lacks.
+  const pinsOf = async (d) => {
+    const buf = await autobases.readContent(d, PINS_PATH).catch(() => null);
+    return buf ? parsePins(b4a.toString(buf)) : [];
+  };
+  const [toPins, fromPins] = [await pinsOf(to), await pinsOf(from)];
+  const pins = mergePinLists(toPins, fromPins);
+  if (pins.length !== toPins.length) await autobases.putInline(to, PINS_PATH, b4a.from(serializePins(pins)));
   const present = new Set((await autobases.listRecords(to, '/')).map((r) => r.path));
+  present.add(PINS_PATH);
   const copied = await autobases.copyFiles(
     from,
     '/',

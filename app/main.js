@@ -25,6 +25,7 @@ import * as filesystem from './bg/filesystem/index';
 import * as bookmarkPins from './bg/filesystem/pins';
 import * as syncedSettings from './bg/hyper/synced-settings';
 import * as deviceMove from './bg/hyper/device-move';
+import * as personalMerge from './bg/hyper/personal-merge';
 import * as vault from './bg/hyper/vault';
 import * as names from './bg/hyper/names';
 import * as autoNames from './bg/hyper/auto-names';
@@ -279,6 +280,8 @@ app.on('ready', async function () {
   aiJobs.setup({ runTurn: runJobTurn, postRun: aiJobPosts.post });
   // Moving to a new computer (ADR-0061): follow a move from or to this one.
   deviceMove.watch();
+  // A computer that paired into a Vault merges its own Personal Space into the Vault's, once.
+  personalMerge.watch();
   // OS notifications for Job results, shared-Space notices, and permission prompts nobody sees
   // (Settings → Notifications). A click opens the Job, or brings Nomad forward.
   desktopNotifications.setup({
