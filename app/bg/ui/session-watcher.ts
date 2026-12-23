@@ -2,6 +2,7 @@ import { BrowserWindow, type Rectangle } from 'electron';
 import EventEmitter from 'events';
 import { debounce } from '../../lib/async';
 import { defaultPageState } from './default-state';
+import { MAX_CLOSED_WINDOWS } from '../../lib/session-restore';
 
 const SNAPSHOT_PATH = 'shell-window-state.json';
 var lastRecordedPositioning: Partial<Rectangle> = {};
@@ -94,7 +95,10 @@ export default class SessionWatcher {
         let i = this.snapshot.windows.indexOf(state);
         this.snapshot.windows.splice(i, 1);
         // Remember the closed window's tabs (persisted + capped) so they can be restored.
-        this.snapshot.closedWindows = [state, ...(this.snapshot.closedWindows || [])].slice(0, 10);
+        this.snapshot.closedWindows = [state, ...(this.snapshot.closedWindows || [])].slice(
+          0,
+          MAX_CLOSED_WINDOWS
+        );
         this.writeSnapshot();
       }
       delete this.watchers[winId];
@@ -123,6 +127,15 @@ export default class SessionWatcher {
 
   getBackgroundTabsState(): any[] {
     return this.snapshot.backgroundTabs || [];
+  }
+
+  // The last session's closed windows (and any it didn't reopen), so a restart doesn't forget them.
+  keepClosedWindows(states: WindowState[]) {
+    this.snapshot.closedWindows = states.slice(0, MAX_CLOSED_WINDOWS);
+  }
+
+  hasClosedWindow(): boolean {
+    return (this.snapshot.closedWindows || []).some((w) => w?.pages?.length);
   }
 
   popLastClosedWindow(): WindowState | undefined {

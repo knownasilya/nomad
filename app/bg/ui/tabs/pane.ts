@@ -37,6 +37,7 @@ import { acceptUrlFor } from '../../hyper/invites';
 import { parseInviteUrl } from '../../../../shared/drive-invites.mjs';
 import fsAPI from '../../web-apis/bg/fs';
 import { savedTitle, isPageOwnTitle } from './saved-title';
+import { isCrash, mayReload } from '../../../lib/window-recovery';
 
 const ERR_ABORTED = -3;
 const ERR_CONNECTION_REFUSED = -102;
@@ -144,6 +145,10 @@ export class Pane extends EventEmitter {
   declare loadingURL: string | null;
   /** { url } a restored pane loads when first shown, if it hasn't yet. */
   declare deferred: { url: string } | null;
+  /** The page's process died (crashed, out of memory, killed); it reloads when next shown. */
+  declare crashed: boolean;
+  /** When the page was last reloaded after a crash (window-recovery.ts mayReload). */
+  declare crashReloads: number[];
   /**
    * The title the page had last time (saved session or history), shown until the page gives its
    * own or finishes loading (saved-title.ts).
@@ -239,6 +244,8 @@ export class Pane extends EventEmitter {
     // webview state
     this.loadingURL = null; // URL being loaded, if any
     this.deferred = null; // { url } a restored pane loads when first shown, if it hasn't yet
+    this.crashed = false; // the page's process died; it reloads when next shown
+    this.crashReloads = [];
     this.pendingTitle = ''; // the page's last known title, until it loads (saved-title.ts)
     this.titleLookup = null;
     this.isLoading = false; // is the pane loading?
@@ -287,6 +294,7 @@ export class Pane extends EventEmitter {
     this.webContents.on('did-stop-loading', this.onDidStopLoading.bind(this));
     this.webContents.on('dom-ready', this.onDomReady.bind(this));
     this.webContents.on('did-fail-load', this.onDidFailLoad.bind(this));
+    this.webContents.on('render-process-gone', this.onRenderProcessGone.bind(this));
     this.webContents.on('update-target-url', this.onUpdateTargetUrl.bind(this));
     this.webContents.on('page-title-updated', this.onPageTitleUpdated.bind(this)); // NOTE page-title-updated isn't documented on webContents but it is supported
     this.webContents.on('page-favicon-updated', this.onPageFaviconUpdated.bind(this));
@@ -569,6 +577,7 @@ export class Pane extends EventEmitter {
 
   reload() {
     if (this.deferred) return this.wake();
+    this.crashed = false;
     this.isQuietLoading = false;
     this.webContents.reload();
   }
@@ -633,6 +642,7 @@ export class Pane extends EventEmitter {
     if (this.tab.isHidden) return;
     this.browserWindow.addBrowserView(this.browserView);
     this.wake();
+    if (this.crashed) this.reviveCrashed();
     if (!noFocus) this.webContents.focus();
     this.emit('showed');
   }
@@ -662,9 +672,47 @@ export class Pane extends EventEmitter {
     return Boolean(tab && tab.isActive && !tab.isHidden && !tab.dropPreview && tab.panes.includes(this));
   }
 
+  // The page's process died. Its address, title and history stay, so the tab and the saved
+  // session keep it; the page loads again when it is shown (now, if it is showing), unless it keeps
+  // crashing, and then it waits for the user's reload.
+  onRenderProcessGone(e, details: Electron.RenderProcessGoneDetails) {
+    if (this.webContents.isDestroyed() || !isCrash(details.reason)) return;
+    console.warn(`[tabs] page crashed (${details.reason}): ${this.url}`);
+    this.crashed = true;
+    this.isLoading = false;
+    // A moment later: a reload asked for inside this event, while other processes are going down
+    // with it (the GPU process, the window's own), can be lost.
+    setTimeout(() => {
+      if (this.isShown()) this.reviveCrashed();
+    }, 250);
+    try {
+      this.emitUpdateState();
+    } catch {
+      // the window's own page may have died too; it gets the whole state when it reloads
+    }
+  }
+
+  reviveCrashed() {
+    if (!this.crashed || this.webContents.isDestroyed()) return;
+    if (!this.webContents.isCrashed()) {
+      this.crashed = false; // it came back some other way (the user reloaded it)
+      return;
+    }
+    const { allow, recent } = mayReload(this.crashReloads, Date.now());
+    this.crashReloads = recent;
+    if (!allow) return;
+    this.crashed = false;
+    this.isQuietLoading = false;
+    // the page's back/forward history is still there, and a reload starts a new process
+    this.webContents.reload();
+  }
+
   destroy() {
     if (this.url && !this.url.startsWith('nomad://')) {
-      historyDb.addTabClose(0, { url: this.url, title: this.title });
+      // a tab that never loaded (restored, waiting to be shown) may have no title
+      historyDb.addTabClose(0, { url: this.url, title: this.title || this.url }).catch((err) => {
+        console.warn('[tabs] could not record the closed tab', err?.message || err);
+      });
     }
     this.stopLiveReloading();
     // A page closed while fullscreen takes the window out of fullscreen first (exitPageFullscreen).

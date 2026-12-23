@@ -11,6 +11,8 @@ import {
 import path from 'path';
 import * as openURL from '../open-url';
 import * as permissions from './permissions';
+import * as windowRecovery from './window-recovery';
+import { planRestore } from '../../lib/session-restore';
 import * as shellMenusSubwindow from './subwindows/shell-menus';
 import * as locationBarSubwindow from './subwindows/location-bar';
 import * as promptsSubwindow from './subwindows/prompts';
@@ -63,6 +65,8 @@ export const PRELOAD_PATH = path.join(__dirname, 'fg', 'shell-window', 'index.bu
 export async function setup() {
   // config
   userDataDir = jetpack.cwd(app.getPath('userData'));
+  // before any window: a window whose page process dies reloads it rather than staying white
+  windowRecovery.setup();
   sessionWatcher = new SessionWatcher(userDataDir);
   var previousSessionState = getPreviousBrowsingSession();
   var isTestDriverActive = !!getEnvVar('NOMAD_TEST_DRIVER');
@@ -196,17 +200,21 @@ export async function setup() {
   // Always restore the previous session's tabs so they're preserved across both a hard quit and
   // closing every window before quitting (falls back to the last soft-closed window's tabs). On an
   // UNCLEAN exit (crash) we still ask first, in case a bad page caused the crash.
+  // Windows that don't open stay reopenable (File > Reopen Closed Window), including every window
+  // of a session the user chose not to restore after a crash (session-restore.ts).
   const prevWindows = (previousSessionState.windows || []).filter(Boolean);
   const prevClosed = (previousSessionState.closedWindows || []).filter(Boolean);
   const hasSession = prevWindows.length > 0 || prevClosed.length > 0;
-  if (
+  const restore =
     !isTestDriverActive &&
     !isOpenUrlEnvVar &&
     hasSession &&
-    (previousSessionState.cleanExit || userWantsToRestoreSession())
-  ) {
+    (previousSessionState.cleanExit || userWantsToRestoreSession());
+  const plan = planRestore(previousSessionState, restore);
+  sessionWatcher.keepClosedWindows(plan.closed);
+  if (restore) {
     // restore old window(s)
-    restoreBrowsingSession(previousSessionState);
+    restoreBrowsingSession(plan.open);
   } else {
     let opts: ShellWindowState = {};
     const pos = prevWindows[0] || prevClosed[0];
@@ -447,7 +455,14 @@ export function createShellWindow(
 }
 
 export function restoreLastShellWindow() {
+  // nothing to reopen: don't open an empty window
+  if (!hasClosedWindow()) return;
   return createShellWindow(sessionWatcher.popLastClosedWindow());
+}
+
+/** Is there a closed window whose tabs Reopen Closed Window (or the tray's Restore) brings back? */
+export function hasClosedWindow(): boolean {
+  return Boolean(sessionWatcher?.hasClosedWindow());
 }
 
 export function getActiveWindow() {
@@ -601,17 +616,10 @@ function userWantsToRestoreSession() {
   return answer === 0;
 }
 
-function restoreBrowsingSession(previousSessionState) {
-  let windows = (previousSessionState.windows || []).filter(Boolean);
-  if (!windows.length) {
-    // Every window was soft-closed before the app quit — restore the most recent one's tabs.
-    windows = (previousSessionState.closedWindows || []).slice(0, 1);
-  }
+function restoreBrowsingSession(windows) {
   if (windows.length) {
     for (let windowState of windows) {
-      if (windowState) {
-        createShellWindow(windowState);
-      }
+      createShellWindow(windowState);
     }
   } else {
     createShellWindow();
