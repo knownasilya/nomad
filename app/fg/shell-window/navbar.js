@@ -63,6 +63,12 @@ class ShellWindowNavbar extends LitElement {
     return this.activeTab?.isLoading;
   }
 
+  // A download from this page (or, on the Downloads page, any) still running: Stop ends it
+  // (app/lib/download-stop.ts).
+  get downloadStop() {
+    return this.activeTab?.downloadStop || null;
+  }
+
   focusLocation() {
     this.shadowRoot.querySelector('shell-window-navbar-location').focusLocation();
   }
@@ -190,9 +196,15 @@ class ShellWindowNavbar extends LitElement {
   }
 
   get reloadBtn() {
-    if (this.isLoading) {
+    if (this.isLoading || this.downloadStop) {
+      const title = this.isLoading ? 'Stop loading' : this.downloadStop.title;
       return html`
-        <button @click=${this.onClickStop} style="margin: 0px 2px" title="Stop loading">
+        <button
+          @click=${this.onClickStop}
+          style="margin: 0px 2px"
+          title=${title}
+          aria-label=${title}
+        >
           <svg
             class="icon close"
             width="12"
@@ -217,7 +229,7 @@ class ShellWindowNavbar extends LitElement {
       `;
     }
     return html`
-      <button @click=${this.onClickReload} style="margin: 0px 2px" title="Reload">
+      <button @click=${this.onClickReload} style="margin: 0px 2px" title="Reload" aria-label="Reload">
         <svg
           class="icon refresh"
           width="16"

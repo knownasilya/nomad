@@ -70,6 +70,7 @@ import { assignGroupSpaces as assignSpacesToGroups, groupsInSpace } from './grou
 import { draftRefresher } from './draft-watch';
 import { moveTargets, movedSnapshot, colorDot } from './space-move';
 import { closedPlace, placeBack, closedTabNotice, unusedReplacement } from './closed-tabs';
+import { stopForPage as stopDownloadsForPage } from '../downloads';
 
 type SplitEdge = 'left' | 'right' | 'top' | 'bottom';
 
@@ -2785,8 +2786,12 @@ rpc.exportAPI('background-process-views', viewsRPCManifest, {
     )?.primaryPane?.webContents.navigationHistory.goForward();
   },
 
+  // Stop loading the page, and end the downloads its Stop button stands for (lib/download-stop.ts)
   async stop(index) {
-    getByIndex(getWindow(this.sender), index)?.primaryPane?.webContents.stop();
+    const pane = getByIndex(getWindow(this.sender), index)?.primaryPane;
+    if (!pane) return;
+    pane.webContents.stop();
+    stopDownloadsForPage(pane.webContents, pane.url);
   },
 
   async reload(index) {
