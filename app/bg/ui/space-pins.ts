@@ -134,8 +134,8 @@ export async function refresh(spaceId: number): Promise<void> {
       watch(e, d.sess, spaceId);
       e.writable = d.writable;
       // A Root Drive whose view hasn't synced yet reads as empty; that isn't "no pins", and treating
-      // it so would unpin every pinned tab in the Space.
-      if (autobases.viewEmpty(d.sess)) return;
+      // it so would unpin every pinned tab in the Space. One this Device writes is really empty.
+      if (!sp.pinsReadable({ viewEmpty: autobases.viewEmpty(d.sess), writable: d.writable })) return;
       const [hrefs, bookmarks] = await Promise.all([readPins(d.sess), readBookmarks(d.sess)]);
       const pins = sp.titledPins(hrefs, bookmarks);
       if (e.loaded && samePins(e.pins, pins)) return;

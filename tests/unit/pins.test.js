@@ -13,6 +13,7 @@ import {
   pinTiles,
   pinTooltipUrl,
   pinnedLinkTarget,
+  pinsReadable,
 } from '../../shared/pins.mjs';
 
 const KEY = 'a'.repeat(64);
@@ -206,5 +207,21 @@ describe('pinnedLinkTarget', () => {
     expect(pinnedLinkTarget('https://example.org/', pins, tabs)).toBe(null);
     expect(pinnedLinkTarget('nomad://desktop/', ['nomad://desktop/'], [])).toBe(null);
     expect(pinnedLinkTarget('not a url', pins, tabs)).toBe(null);
+  });
+});
+
+describe('pinsReadable', () => {
+  it('trusts a drive with content', () => {
+    expect(pinsReadable({ viewEmpty: false, writable: false })).toBe(true);
+    expect(pinsReadable({ viewEmpty: false, writable: true })).toBe(true);
+  });
+  it('waits on an empty drive this Device only reads (not synced yet)', () => {
+    expect(pinsReadable({ viewEmpty: true, writable: false })).toBe(false);
+  });
+  it('reads an empty drive this Device writes as no pins, so its pinned tabs get adopted', () => {
+    expect(pinsReadable({ viewEmpty: true, writable: true })).toBe(true);
+    // and then the pinned tabs become the Space's pins
+    const plan = reconcileTabs([{ isPinned: true, url: 'https://app.example.com/' }], []);
+    expect(plan.add).toEqual(['https://app.example.com/']);
   });
 });
