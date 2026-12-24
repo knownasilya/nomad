@@ -62,6 +62,7 @@ import {
   reconcileTabs,
 } from '../../../../shared/pins.mjs';
 import { shortOrigin } from '../../../../shared/personas.mjs';
+import { pinnedLinkSpaces, tabForPage } from '../../../lib/open-in-space';
 import * as vault from '../../hyper/vault';
 import { editSpaceRecord, removeKind, spaceEditError } from '../../../../shared/space-records.mjs';
 import * as saveToReader from '../save-to-reader';
@@ -1229,22 +1230,7 @@ export function create(
   // A matched rule switches this window into the routed Space (so the tab strip/sidebar and the
   // new tab agree on what's showing) and persists it like a normal space switch, best-effort.
   if (routedSpaceId !== undefined && routedSpaceId !== windowActiveSpaceId[win.id]) {
-    noteSpaceSwitch(win, windowActiveSpaceId[win.id], routedSpaceId);
-    windowActiveSpaceId[win.id] = routedSpaceId;
-    spacesDb
-      .setActive(routedSpaceId)
-      .catch((err) => console.error('[spaces] setActive failed', err));
-    settingsDb
-      .getForSpace(routedSpaceId, 'new_tabs_in_foreground')
-      .then((v) => {
-        if (v !== undefined) settingsDb.setCachedValue('new_tabs_in_foreground', v);
-      })
-      .catch((err) => console.error('[spaces] getForSpace failed', err));
-    if (space) {
-      filesystem
-        .getOrSetupSpaceDrive(space)
-        .catch((err) => console.error('[spaces] getOrSetupSpaceDrive failed', err));
-    }
+    enterSpace(win, routedSpaceId);
   }
 
   var tab;
@@ -1958,26 +1944,36 @@ export function openPin(win, href, { setActive: activate = true } = {}) {
   return create(win, href, { isPinned: true, pinUrl: href, spaceId, setActive: activate });
 }
 
-// A link from another app to one of the Space's pinned pages shows its pinned tab, the way Arc
-// does, instead of a second tab with the same page (which looks like nothing happened when the
-// pinned tab is the one in front): the tab is shown, and goes back to the pinned page if it has
-// moved on; a pin with no open tab opens its pinned tab. Returns undefined when the link isn't a
-// pinned page in the Space the window shows, or a URL-routing rule sends it to another Space.
+// A link from another app to a pinned page shows its pinned tab, the way Arc does, instead of a
+// second tab with the same page (which looks like nothing happened when the pinned tab is the one
+// in front): the tab is shown, and goes back to the pinned page if it has moved on; a pin with no
+// open tab opens its pinned tab. The Space the window shows is looked in first, then the other
+// Spaces, and a pin in another Space switches the window there; a URL-routing rule that matches the
+// link names the one Space to look in (pinnedLinkSpaces in app/lib/open-in-space.ts). Returns
+// undefined when the link is no pinned page there.
 export function openPinnedLink(win, url: string): Tab | undefined {
   win = getTopWindow(win);
-  const spaceId = getWindowActiveSpaceId(win);
+  const activeId = getWindowActiveSpaceId(win);
   const routed = resolveRoutedSpaceId(url, settingsDb.getCached('url_routing_rules'));
-  if (routed !== undefined && routed !== spaceId) return undefined;
-  const tabs = getVisibleTabs(win);
-  const pins = spacePins.forSpace(spaceId).map((p) => p.href);
-  const target = pinnedLinkTarget(url, pins, tabs);
-  if (!target) return undefined;
-  if (target.index === undefined) return openPin(win, target.href);
-  const tab = tabs[target.index];
-  // A restored pinned tab that hasn't loaded yet loads the link as it is shown.
-  if (tab.primaryPane && normalizePinUrl(tab.url) !== target.href) tab.primaryPane.loadURL(url);
-  setActive(win, tab);
-  return tab;
+  const allIds = (spacesDb.getCachedAll() || []).map((s) => s.id);
+  for (const spaceId of pinnedLinkSpaces(activeId, routed, allIds)) {
+    // Another window already showing that Space opens it there, as a routed link does (create).
+    const w = (spaceId !== activeId && findWindowShowingSpace(spaceId, win)) || win;
+    const tabs = getAll(w).filter((t) => t.spaceId === spaceId);
+    const pins = spacePins.forSpace(spaceId).map((p) => p.href);
+    const target = pinnedLinkTarget(url, pins, tabs);
+    if (!target) continue;
+    if (target.index === undefined) {
+      enterSpace(w, spaceId);
+      return openPin(w, target.href);
+    }
+    const tab = tabs[target.index];
+    // A restored pinned tab that hasn't loaded yet loads the link as it is shown.
+    if (tab.primaryPane && normalizePinUrl(tab.url) !== target.href) tab.primaryPane.loadURL(url);
+    showTab(w, tab);
+    return tab;
+  }
+  return undefined;
 }
 
 export async function loadPins(win) {
@@ -2332,6 +2328,58 @@ export async function dropSpace(id, { keepSessions = false }: { keepSessions?: b
 function noteSpaceSwitch(win, fromId, toId) {
   if (fromId === undefined || fromId === toId) return;
   windowSpaceHistory[win.id] = rememberSpaceLeft(windowSpaceHistory[win.id] || [], fromId, toId);
+}
+
+// Switch the window to the Space `id` at once, without showing a tab yet (the caller shows one):
+// a URL-routing rule's new tab (create), or a tab already open in that Space (showTab). Kept like a
+// normal switch, best-effort; the Space's Root Drive loads in the background.
+function enterSpace(win, id) {
+  win = getTopWindow(win);
+  const from = getWindowActiveSpaceId(win);
+  if (from === id) return;
+  noteSpaceSwitch(win, from, id);
+  windowActiveSpaceId[win.id] = id;
+  spacesDb.setActive(id).catch((err) => console.error('[spaces] setActive failed', err));
+  settingsDb
+    .getForSpace(id, 'new_tabs_in_foreground')
+    .then((v) => {
+      if (v !== undefined) settingsDb.setCachedValue('new_tabs_in_foreground', v);
+    })
+    .catch((err) => console.error('[spaces] getForSpace failed', err));
+  const space = spacesDb.getCachedAll().find((s) => s.id === id);
+  if (space) {
+    filesystem
+      .getOrSetupSpaceDrive(space)
+      .catch((err) => console.error('[spaces] getOrSetupSpaceDrive failed', err));
+  }
+}
+
+// The open tab that has `url`'s page (or, for a nomad:// app page, the app), in any shell window:
+// `first`'s tabs before the others', and in each window its Space before its other Spaces
+// (tabForPage in app/lib/open-in-space.ts). Background tabs are left out.
+export function findPageTab(url: string, first?): { win: BrowserWindow; tab: Tab } | undefined {
+  const wins = Object.keys(activeTabs)
+    .map((id) => BrowserWindow.fromId(Number(id)))
+    .filter((w) => w && !w.isDestroyed());
+  if (first) wins.sort((a, b) => Number(b === first) - Number(a === first));
+  for (const w of wins) {
+    const tabs = (activeTabs[w.id] || []).filter((t) => !t.isHidden);
+    const i = tabForPage(url, tabs, getWindowActiveSpaceId(w));
+    if (i !== -1) return { win: w, tab: tabs[i] };
+  }
+  return undefined;
+}
+
+// Show `tab` in its window, switching the window to the tab's Space first when it shows another
+// one (setActive alone would show a tab the sidebar and the Spaces button don't list). False when
+// the tab isn't in that window.
+export function showTab(win, tab: Tab): boolean {
+  win = getTopWindow(win);
+  if (!tab || !getAll(win).includes(tab)) return false;
+  if (tab.spaceId && tab.spaceId !== getWindowActiveSpaceId(win)) enterSpace(win, tab.spaceId);
+  setActive(win, tab);
+  emitReplaceState(win);
+  return true;
 }
 
 export async function setActiveSpace(win, id) {

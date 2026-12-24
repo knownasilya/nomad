@@ -11,6 +11,7 @@ import { setupMouseNav } from './mouse-nav';
 import { setupSwipeNav } from './swipe-nav';
 import { setupPasswords } from './passwords';
 import { setupPasskeys } from './passkeys';
+import { setupNotifications } from './notifications';
 import { setup as setupPrompt } from './prompt';
 import { setup as setupExecuteJavascript } from './execute-javascript';
 import setupExitFullScreenHackfix from './exit-full-screen-hackfix';
@@ -37,6 +38,7 @@ if (!IN_PDF_VIEWER) {
   setupSwipeNav();
   setupPasswords();
   setupPasskeys();
+  setupNotifications();
   setupPrompt();
   setupExecuteJavascript();
 

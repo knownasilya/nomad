@@ -2,12 +2,14 @@
 // The rules are bg/ui/notify-rules.mjs; Messages notify from bg/hyper/inbox.js.
 //
 // - A Job's run with a notification shows here once its run record reaches this computer's Vault,
-//   whichever Device ran it, as on the phone. A click opens the Job in My Library → Jobs.
+//   whichever Device ran it, as on the phone. A click opens the Job in My Library → Jobs. Every
+//   click that names a page shows the tab that already has it, switching to that tab's Space
+//   (bg/ui/notification-open.ts), before it opens a new one.
 // - Another member's notice in a shared Space ("bins go out tonight") shows once its Space Library
 //   syncs. A click brings Nomad forward.
 // - A permission prompt (a site's, or the AI's on a page) that opens while Nomad isn't the app in
 //   front, or on a tab that isn't showing, shows a notification and bounces the dock (macOS) or
-//   flashes the taskbar. A click brings its window and tab forward. Answering the prompt takes the
+//   flashes the taskbar. A click brings its window and tab forward, in the tab's Space. Answering the prompt takes the
 //   notification and the bounce away.
 //
 // - A calendar event's reminder (shared/calendar.mjs remindersBetween), the user's own or any of
@@ -31,6 +33,7 @@ import * as spaceLibrary from '../hyper/space-library';
 import * as spaceChat from '../hyper/space-chat';
 import * as permissions from './permissions';
 import * as tabManager from './tabs/manager';
+import * as notificationOpen from './notification-open';
 import * as deviceActivity from './device-activity';
 import * as nr from './notify-rules.mjs';
 import * as cal from '../../../shared/calendar.mjs';
@@ -265,7 +268,8 @@ export async function promptWaiting({ win, tab, url, desc, ai }) {
   const n = show({
     title,
     body,
-    onClick: () => bringForward(win, tab),
+    // its tab, in the tab's Space when the window shows another
+    onClick: () => notificationOpen.showTabForNotification(win, tab),
   });
   const attention = requestAttention(win);
   let ended = false;
@@ -282,13 +286,7 @@ export async function promptWaiting({ win, tab, url, desc, ai }) {
   };
 }
 
-function bringForward(win, tab) {
-  if (!win || win.isDestroyed()) return;
-  if (win.isMinimized()) win.restore();
-  win.show();
-  win.focus();
-  if (tab && !tab.isActive) tabManager.setActive(win, tab);
-}
+
 
 // The dock bounces (macOS) or the taskbar flashes (Windows, Linux) until the prompt is answered or
 // the window comes to the front.
