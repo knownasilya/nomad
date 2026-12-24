@@ -121,6 +121,16 @@ export function pinTooltipUrl(url) {
   return `${scheme}://${host}${rest}`;
 }
 
+// Whether a drive's pin list can be trusted as read. A drive whose view is empty may just not have
+// synced yet, and reading that as "no pins" would unpin every pinned tab in the Space. But a drive
+// this Device can write and that is still empty has never been written by anyone: adding a writer
+// leaves a writer record in the view, so only the drive's creator can write an empty one. Its
+// pins really are none, and its pinned tabs must still become the Space's pins (a Space whose
+// Root Drive was never written never got its pinned tabs synced to the phone).
+export function pinsReadable({ viewEmpty, writable }) {
+  return !viewEmpty || !!writable;
+}
+
 // [{ href, title }] for `pins`, each titled by its bookmark (`bookmarks`: [{ href, title }]).
 export function titledPins(pins, bookmarks = []) {
   const titles = new Map();
