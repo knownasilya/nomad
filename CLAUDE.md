@@ -1571,7 +1571,8 @@ A web tab never hands a web page to another browser.
   that page. The explorer honors Draft Mode (stage, Publish, Discard from its pen-nib action), and the
   menu's "Edit this page" opens the page's file (`lib/driveEditor.ts`).
 - **Menu:** Share…, Find in page (`mobile/lib/findInPage.ts`, a script *string* because Hermes keeps no
-  function source; matches drawn with the CSS Custom Highlight API), Desktop site (`desktopUserAgent`).
+  function source; matches drawn with the CSS Custom Highlight API), Desktop site (`desktopUserAgent`, plus `DESKTOP_SITE_JS` in `mobile/lib/desktopSite.ts`, which
+  sets every viewport tag to Chrome's 980px so the page lays out as on a computer, zoomed out to fit).
   A swipe along the address bar switches to the tab beside this one; the tab grid offers Undo after a
   close.
 
