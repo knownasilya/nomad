@@ -1,3 +1,5 @@
+// First, before any module that touches localStorage as it loads (pdf-viewer-guard.ts).
+import { IN_PDF_VIEWER } from './pdf-viewer-guard';
 import { ipcRenderer } from 'electron';
 import { setup as setupWebAPIs } from '../../bg/web-apis/fg';
 import { setupModelContext } from './model-context';
@@ -17,28 +19,31 @@ import setupExitFullScreenHackfix from './exit-full-screen-hackfix';
 import windowOpenCloseHackfix from './window-open-close-hackfix';
 import resizeHackfix from './resize-hackfix';
 
-// HACKS
-setupExitFullScreenHackfix();
-// readableStreamAsyncIteratorPolyfill()
-windowOpenCloseHackfix();
-resizeHackfix();
+// Nothing in Chromium's PDF viewer: its frames are the browser's own, not the page's.
+if (!IN_PDF_VIEWER) {
+  // HACKS
+  setupExitFullScreenHackfix();
+  // readableStreamAsyncIteratorPolyfill()
+  windowOpenCloseHackfix();
+  resizeHackfix();
 
-// First, so a Mod's styles are in before the page paints.
-setupMods();
-setupWebAPIs();
-setupModelContext();
-setupHighlights();
-setupPageControl();
-setupTerminalKey();
-setupMouseNav();
-setupSwipeNav();
-setupPasswords();
-setupPasskeys();
-setupNotifications();
-setupPrompt();
-setupExecuteJavascript();
+  // First, so a Mod's styles are in before the page paints.
+  setupMods();
+  setupWebAPIs();
+  setupModelContext();
+  setupHighlights();
+  setupPageControl();
+  setupTerminalKey();
+  setupMouseNav();
+  setupSwipeNav();
+  setupPasswords();
+  setupPasskeys();
+  setupNotifications();
+  setupPrompt();
+  setupExecuteJavascript();
 
-window.addEventListener('focus', (e) => {
-  // track focus
-  ipcRenderer.send('NOMAD_WC_FOCUSED');
-});
+  window.addEventListener('focus', (e) => {
+    // track focus
+    ipcRenderer.send('NOMAD_WC_FOCUSED');
+  });
+}
