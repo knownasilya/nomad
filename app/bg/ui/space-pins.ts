@@ -231,6 +231,13 @@ export function unpin(spaceId: number, url: string) {
   return write(spaceId, (pins) => sp.withoutPin(pins, url));
 }
 
+// Swap the pin `from` for `to` in the same place (a pinned tab pinned again at the page it is on).
+export function repin(spaceId: number, from: string, to: string, title?: string) {
+  const href = sp.normalizePinUrl(to);
+  if (!sp.isPinnable(href)) return Promise.reject(new Error('This page can’t be pinned'));
+  return write(spaceId, (pins) => sp.replacePin(pins, from, href), { [href]: (title || '').trim() });
+}
+
 export function move(spaceId: number, url: string, to: number) {
   return write(spaceId, (pins) => sp.movePin(pins, url, to));
 }

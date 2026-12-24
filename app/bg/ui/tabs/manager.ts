@@ -55,6 +55,7 @@ import * as mods from '../mods';
 import * as personas from '../personas';
 import * as spacePins from '../space-pins';
 import {
+  canRepin,
   isPinnable,
   normalizePinUrl,
   pinnedLinkTarget,
@@ -1865,6 +1866,25 @@ export function togglePinned(win, tab: Tab, at?: number) {
   }
 }
 
+// Pin a pinned tab again at the page it is on now, in the same place among the Space's pins (a
+// pin saved at a sign-in or redirect page). Its old pin goes; on error the tab keeps it.
+export function repinTab(win, tab: Tab) {
+  win = getTopWindow(win);
+  if (!canRepin(tab)) return;
+  const from = tab.pinUrl;
+  const to = normalizePinUrl(tab.url);
+  // Bound first, so the Space's new pins find this tab bound to the new one, not unpin it.
+  tab.pinUrl = to;
+  emitReplaceState(win);
+  spacePins.repin(tab.spaceId, from, to, tab.title).catch((err) => {
+    showPinError(win, err);
+    if (tab.isPinned && tab.pinUrl === to) {
+      tab.pinUrl = from;
+      emitReplaceState(win);
+    }
+  });
+}
+
 // Move a tab in or out of its Space's pinned tabs (the start of the Space's tab list).
 function setTabPinned(win, tab, pinned, pinUrl = null) {
   var tabs = getAll(win);
@@ -2586,6 +2606,16 @@ rpc.exportAPI('background-process-views', viewsRPCManifest, {
         enabled: tab.isPinned || (spacePins.canWrite(tab.spaceId) && isPinnable(tab.url)),
         click: () => togglePinned(win, tab),
       },
+      // A pinned tab that has moved on (a pin saved at a sign-in page): keep this page instead.
+      ...(canRepin(tab)
+        ? [
+            {
+              label: 'Pin This Page Instead',
+              enabled: spacePins.canWrite(tab.spaceId),
+              click: () => repinTab(win, tab),
+            },
+          ]
+        : []),
       { label: 'Pop Out Tab', click: () => popOutTab(tab) },
       {
         label: 'Duplicate Tab',

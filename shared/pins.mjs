@@ -85,6 +85,27 @@ export function withoutPin(pins, href) {
   return parsePins(pins).filter((p) => p !== h);
 }
 
+// `pins` with the pin `from` swapped for `to`, in the same place: a pinned tab pinned again at the
+// page it is on now. A `to` already pinned elsewhere is kept where `from` was, once. `from` not
+// pinned: unchanged.
+export function replacePin(pins, from, to) {
+  const f = normalizePinUrl(from);
+  const t = normalizePinUrl(to);
+  const list = parsePins(pins);
+  const i = list.indexOf(f);
+  if (i === -1 || !t || f === t) return list;
+  list[i] = t;
+  return list.filter((p, j) => p !== t || j === i);
+}
+
+// Whether a pinned tab can be pinned again at the page it is on now: it is bound to a pin and has
+// moved on to another page that can be pinned. `tab`: { isPinned, pinUrl?, url }.
+export function canRepin(tab) {
+  if (!tab || !tab.isPinned || !tab.pinUrl) return false;
+  const href = normalizePinUrl(tab.url);
+  return isPinnable(href) && href !== normalizePinUrl(tab.pinUrl);
+}
+
 // `pins` with `href` moved to index `to` (counted in the list without it).
 export function movePin(pins, href, to) {
   const h = normalizePinUrl(href);

@@ -14,6 +14,8 @@ import {
   pinTooltipUrl,
   pinnedLinkTarget,
   pinsReadable,
+  replacePin,
+  canRepin,
 } from '../../shared/pins.mjs';
 
 const KEY = 'a'.repeat(64);
@@ -223,5 +225,37 @@ describe('pinsReadable', () => {
     // and then the pinned tabs become the Space's pins
     const plan = reconcileTabs([{ isPinned: true, url: 'https://app.example.com/' }], []);
     expect(plan.add).toEqual(['https://app.example.com/']);
+  });
+});
+
+describe('replacePin', () => {
+  const A = 'https://a.example/';
+  const B = 'https://b.example/';
+  const C = 'https://c.example/home';
+  it('swaps a pin in place', () => {
+    expect(replacePin([A, B], A, 'https://C.example/home')).toEqual([C, B]);
+  });
+  it('keeps one copy when the new page is already pinned, where the old one was', () => {
+    expect(replacePin([A, B, C], C, A)).toEqual([B, A]);
+  });
+  it('leaves the list alone when the old pin is gone or nothing changes', () => {
+    expect(replacePin([A, B], C, A)).toEqual([A, B]);
+    expect(replacePin([A, B], A, A)).toEqual([A, B]);
+    expect(replacePin([A, B], A, 'not a url')).toEqual([A, B]);
+  });
+});
+
+describe('canRepin', () => {
+  const pin = 'https://teamgantt.slack.com/ssb/redirect?entry_point=workspace_signin';
+  it('offers it for a pinned tab that moved to another page', () => {
+    expect(canRepin({ isPinned: true, pinUrl: pin, url: 'https://app.slack.com/client/T1/activity' })).toBe(true);
+  });
+  it('not while the tab is on its pinned page, unbound or not pinned', () => {
+    expect(canRepin({ isPinned: true, pinUrl: pin, url: pin })).toBe(false);
+    expect(canRepin({ isPinned: true, url: 'https://app.slack.com/' })).toBe(false);
+    expect(canRepin({ isPinned: false, pinUrl: pin, url: 'https://app.slack.com/' })).toBe(false);
+  });
+  it('not for a page that can’t be pinned', () => {
+    expect(canRepin({ isPinned: true, pinUrl: pin, url: 'nomad://desktop/' })).toBe(false);
   });
 });
