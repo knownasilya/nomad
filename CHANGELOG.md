@@ -2,6 +2,20 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+## [1.84.0](https://github.com/knownasilya/nomad/compare/v1.83.0...v1.84.0) (2026-12-24)
+
+
+### Features
+
+* **sidebar:** close or swipe away the Undo bar for a closed tab ([c05fc70](https://github.com/knownasilya/nomad/commit/c05fc702588fbd48ea9c95c1b463d0811638ea80))
+* top bar Stop ends a running download and waits for a page's big files ([d471a43](https://github.com/knownasilya/nomad/commit/d471a43da9887d07a98f189b91abb742fd9bafc1))
+
+
+### Bug Fixes
+
+* **pins:** sync pinned tabs in a Space whose drive was never written ([8fcbc51](https://github.com/knownasilya/nomad/commit/8fcbc513a2c5389c6188f81c468a5184b496d8dd))
+* **spaces:** merge a paired computer's own Personal Space into the Vault's ([9968293](https://github.com/knownasilya/nomad/commit/9968293bbb7275748208b214c16ac358954c3ac6))
+
 ## [1.83.0](https://github.com/knownasilya/nomad/compare/v1.82.0...v1.83.0) (2026-12-23)
 
 
