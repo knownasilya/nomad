@@ -82,6 +82,7 @@ import { pagesToKeep } from '../lib/keptPages'
 import { planGridTap, routesOverBrowser } from '../lib/tabGrid'
 import { SAVED_TABS_KEY, parseSavedTabs, saveSpaceTabs, saveTab, isBlank, type SavedTab, type SavedTabs } from '../lib/savedTabs'
 import { sharedAddress, isWebLink, isUnusedTab, desktopUserAgent, menuLink } from '../lib/browserIntents'
+import { DESKTOP_SITE_JS } from '../lib/desktopSite'
 import { findJs } from '../lib/findInPage'
 import { backendCall, createPageLoads, eventScript, parseConn, presentEvents, tabPrefix } from '../lib/peersocketBridge'
 import { backendObjectCall, callId, changeScript, resultScript, tabsForDrive } from '../lib/objectsBridge'
@@ -159,7 +160,7 @@ interface Tab extends TabHistory<Screen> {
   // Restored after the app closed, or opened in the background from a link's menu: the entry on
   // screen loads the first time the tab is shown (wakeTab), so forty restored tabs load one page.
   deferred?: boolean
-  desktop?: boolean // "Desktop site": the page gets a computer's user agent
+  desktop?: boolean // "Desktop site": a computer's user agent and width, zoomed out (lib/desktopSite.ts)
   // Opened for another app (a link, a share, selected text): back from its first page closes the
   // tab and returns to that app, as in Chrome.
   fromApp?: boolean
@@ -1860,7 +1861,7 @@ export default function Browser () {
   const onHome = active.kind === 'home'
   // Find in page needs the page's WebView: a web page, or a drive's page or HTML file.
   const canFind = active.kind === 'web' || (active.kind === 'hyper' && (active.render?.type === 'http' || active.render?.type === 'html'))
-  // "Desktop site" reloads the page with a computer's user agent, from a fresh load of its entry.
+  // "Desktop site" reloads the page as a computer's (user agent and width), from a fresh load of its entry.
   const toggleDesktop = useCallback(() => {
     const tab = tabsRef.current.find((tb) => tb.id === activeIdRef.current)
     if (!tab || tab.kind !== 'web') return
@@ -2619,7 +2620,8 @@ function TabPane ({
       onShouldStartLoadWithRequest={onWebRequest}
       userAgent={tab.desktop ? DESKTOP_UA : BROWSER_UA}
       onMessage={(e) => onMessage(e.nativeEvent.data)}
-      injectedJavaScriptBeforeContentLoaded={CONSOLE_SHIM + WEB_NOMAD_SHIM}
+      // Desktop site lays the page out at a computer's width, zoomed out to fit (lib/desktopSite.ts).
+      injectedJavaScriptBeforeContentLoaded={CONSOLE_SHIM + WEB_NOMAD_SHIM + (tab.desktop ? DESKTOP_SITE_JS : '')}
       injectedJavaScript={FEED_JS + FAVICON_JS + THEME_COLOR_JS + PAGE_BG_JS + FULLSCREEN_JS + PULL_REFRESH_JS + SWIPE_NAV_JS}
       // A page's fullscreen (a video's button, element.requestFullscreen()) fills the screen.
       allowsFullscreenVideo
