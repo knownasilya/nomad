@@ -6,9 +6,15 @@ import speedometer from 'speedometer';
 import emitStream from 'emit-stream';
 import EventEmitter from 'events';
 import parseDataURL from 'data-urls';
-import { openOrFocusDownloadsPage, findTab, remove as removeTab } from './tabs/manager';
+import {
+  openOrFocusDownloadsPage,
+  findTab,
+  remove as removeTab,
+  getAllAcrossWindows,
+} from './tabs/manager';
 import { findWebContentsParentWindow } from '../lib/electron';
 import { progressBarValue, sizeOf } from '../../lib/download-progress';
+import { downloadsToStop, type DownloadStop } from '../../lib/download-stop';
 
 // globals
 // =
@@ -76,8 +82,11 @@ function onWillDownload(item, wc: WebContents) {
   if (opts.saveAs) item.setSavePath(opts.saveAs);
   item.isHandled = true;
   item.downloadSpeed = speedometer();
+  // the page it came from, whose Stop button ends it (lib/download-stop.ts)
+  item.sourceId = wc && !wc.isDestroyed() ? wc.id : null;
 
   downloads.push(item);
+  refreshStopButtons();
 
   // This is to prevent the browser-dropdown-menu from opening
   // For now it is being used when downloading `.html` pages
@@ -100,8 +109,9 @@ function onWillDownload(item, wc: WebContents) {
   var lastBytes = 0;
   item.on('updated', () => {
     // set name if not already done
-    if (!item.name) {
+    if (!item.name && item.getSavePath()) {
       item.name = path.basename(item.getSavePath());
+      refreshStopButtons();
     }
 
     var sumProgress = {
@@ -150,6 +160,8 @@ function onWillDownload(item, wc: WebContents) {
     // replace entry with a clone that captures the final state
     downloads.splice(downloads.indexOf(item), 1, capture(item, overrides));
 
+    refreshStopButtons();
+
     // reset progress bar when done
     if (isNoActiveDownloads()) {
       setProgressBar(-1);
@@ -169,6 +181,41 @@ export function download(win, wc: WebContents, url: string, opts: ListenerOpts =
   watchSession(wc.session);
   pendingSaves.set(url, opts);
   wc.downloadURL(url);
+}
+
+/** What the Stop button of the page `wc` (showing `url`) ends among the running downloads. */
+export function stopFor(wc: WebContents | undefined, url: string): DownloadStop | null {
+  if (!wc || wc.isDestroyed()) return null;
+  const running = getActiveDownloads().map((d) => ({
+    id: d.id,
+    name: d.name || d.getFilename?.() || '',
+    sourceId: d.sourceId ?? null,
+  }));
+  return downloadsToStop(running, wc.id, url);
+}
+
+/** End the downloads the Stop button of `wc` stands for. Answers how many it ended. */
+export function stopForPage(wc: WebContents | undefined, url: string): number {
+  const stop = stopFor(wc, url);
+  if (!stop) return 0;
+  for (const id of stop.ids) cancel(id);
+  return stop.ids.length;
+}
+
+// A download started, got its name or ended: every page whose Stop button changes says so.
+function refreshStopButtons() {
+  for (const tabs of Object.values(getAllAcrossWindows() || {}) as any[]) {
+    for (const tab of tabs || []) {
+      for (const pane of tab?.panes || []) {
+        const wc = pane.webContents;
+        if (!pane.tab || !wc || wc.isDestroyed()) continue;
+        const key = JSON.stringify(stopFor(wc, pane.url || ''));
+        if (key === pane.downloadStopKey) continue;
+        pane.downloadStopKey = key;
+        pane.emitUpdateState();
+      }
+    }
+  }
 }
 
 // rpc api

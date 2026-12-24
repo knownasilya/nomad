@@ -27,7 +27,7 @@ import * as historyDb from '../../dbs/history';
 import * as folderSyncDb from '../../dbs/folder-sync';
 import * as filesystem from '../../filesystem/index';
 import { registerForPartition } from '../../protocols/index';
-import { watchSession as watchDownloads } from '../downloads';
+import { watchSession as watchDownloads, stopFor as downloadStopFor } from '../downloads';
 import * as bookmarks from '../../filesystem/bookmarks';
 import hyper from '../../hyper/index';
 import * as drafts from '../../hyper/drafts';
@@ -157,6 +157,8 @@ export class Pane extends EventEmitter {
   /** The history lookup for pendingTitle in flight, if any (lookUpTitle). */
   declare titleLookup: { url: string } | null;
   declare isLoading: boolean;
+  /** What the page's Stop button stood for when it last said so (downloads.ts refreshStopButtons). */
+  declare downloadStopKey: string;
   /** A load the user didn't start (session restore). */
   declare isQuietLoading: boolean;
   /** The webview has started receiving assets in the current load cycle. */
@@ -521,6 +523,8 @@ export class Pane extends EventEmitter {
   get state() {
     var state = pick(this, STATE_VARS);
     if (this.loadingURL) state.url = this.loadingURL;
+    // { ids, title } while a download this page's Stop button ends is running (lib/download-stop.ts)
+    state.downloadStop = this.webContents ? downloadStopFor(this.webContents, this.url) : null;
     return state;
   }
 
@@ -1215,6 +1219,10 @@ export class Pane extends EventEmitter {
     // not sure why, but 'dom-ready' indicates that loading is done
     // if still isLoading or isReceivingAssets, run the did-stop-loading handler
     // -prf
+    // Not while the page is still loading, though: dom-ready comes as soon as the HTML is read,
+    // and a big image or file on the page can take minutes more, with the top bar's Stop button
+    // turned back into Reload all that time. 'did-stop-loading' comes when it ends.
+    if (this.webContents && !this.webContents.isDestroyed() && this.webContents.isLoading()) return;
     if (this.isLoading || this.isReceivingAssets) {
       this.onDidStopLoading();
     }
