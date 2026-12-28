@@ -72,10 +72,10 @@ jobs:
             done
           done
 
-      # Dictation (mobile/modules/nomad-dictation) is a Rust library over TinyASR that Gradle builds
-      # with the NDK for each ABI; the runner has rustup, this adds the Android targets.
-      - name: Add Rust's Android targets
-        run: rustup target add aarch64-linux-android
+      # Dictation's library (mobile/modules/nomad-dictation/rust) isn't in the APK; the release job
+      # builds it for every ABI. Building it for one here shows the Rust compiles before a release.
+      - name: Build the dictation library
+        run: node tools/build-dictation-library.mjs --abis arm64-v8a --out dist/dictation
 
       # One ABI is enough to know the native code compiles, and much faster than four.
       - name: Build debug APK

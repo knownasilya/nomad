@@ -1,9 +1,9 @@
 import { useMemo, useState } from 'react'
 import { Alert, Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native'
 import { useTheme, space, type Theme } from '../lib/theme'
-import { LANGUAGES, VAD, dictationLanguage, languageByCode, megabytes, packById, packFile, packFor } from '../lib/dictation'
+import { LANGUAGES, dictationLanguage, languageByCode, megabytes, packById, packFor } from '../lib/dictation'
 import {
-  currentLanguage, dictationUnavailable, installedPacks, packLanguages, phoneLocales, removePack, setDictationLanguage,
+  currentLanguage, dictationUnavailable, downloadBytes, packInstalled, installedPacks, packLanguages, phoneLocales, removePack, setDictationLanguage,
   stopDownload, useDictationStore
 } from '../lib/useDictation'
 import { ListSection, ListRow } from './List'
@@ -40,7 +40,7 @@ export default function DictationSettings () {
   // The phone's own choice first, then the languages a model on the phone already types, then the rest.
   const ready = (code: string) => {
     const p = packFor(code, installedPacks(store))
-    return !!p && store.installed.includes(packFile(p).name) && store.installed.includes(VAD.name)
+    return !!p && packInstalled(p, store)
   }
   const langs = [...LANGUAGES].sort((a, b) => Number(ready(b.code)) - Number(ready(a.code)))
   const rows = [{ code: null as string | null, name: `Same as the phone (${name(phoneLang)})` }, ...langs.map(l => ({ code: l.code as string | null, name: l.name }))]
@@ -107,7 +107,7 @@ export default function DictationSettings () {
               >
                 <View style={s.rowText}>
                   <Text style={[s.rowTitle, on && { color: t.accent }]}>{item.name}</Text>
-                  {item.code ? <Text style={s.rowSub}>{onPhone ? 'On this phone' : p ? `${megabytes(p.bytes + VAD.bytes)} download` : ''}</Text> : null}
+                  {item.code ? <Text style={s.rowSub}>{onPhone ? 'On this phone' : p ? `${megabytes(downloadBytes(p, store))} download` : ''}</Text> : null}
                 </View>
                 {on ? <Icon name='check' size={14} color={t.accent} /> : null}
               </Pressable>

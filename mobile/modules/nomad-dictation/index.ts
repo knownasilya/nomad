@@ -1,6 +1,7 @@
 import { requireOptionalNativeModule, type NativeModule } from 'expo'
 
-// Dictation on the phone with TinyASR (android/…/NomadDictationModule.kt over ../rust). The rules
+// Dictation on the phone with TinyASR (android/…/NomadDictationModule.kt over ../rust, which the
+// phone downloads: lib/dictationLibrary.ts). The rules
 // (which model holds a language, its file and checksum, words to text) are lib/dictation.ts, the
 // hook the UI uses lib/useDictation.ts. null on iOS and in Expo Go.
 
@@ -15,13 +16,17 @@ type Events = {
 }
 
 declare class NomadDictationModule extends NativeModule<Events> {
-  // Why the native library didn't load, or null when it did.
-  unavailable (): string | null
+  // The ABI whose dictation library this phone needs ("arm64-v8a"), or null.
+  abi (): string | null
+  // Loads the downloaded library file `name` (lib/dictationLibrary.ts): null once it is loaded,
+  // else why not. Once a process has loaded one, it keeps it.
+  loadLibrary (name: string): string | null
+  libraryLoaded (): boolean
   // The phone's languages, most preferred first ("en-US").
   locales (): string[]
   // The model files on the phone, by name ("en-es-it-pt.tzf", "silero_vad.onnx").
   installed (): string[]
-  // Downloads a gzipped model to `name`, checked against `sha256` (of the gzipped bytes).
+  // Downloads a gzipped model (or the library) to `name`, checked against `sha256` (of the gzipped bytes).
   // Rejects with code ERR_CANCELLED after stopDownload(name).
   download (name: string, url: string, sha256: string, bytes: number): Promise<void>
   stopDownload (name: string): void

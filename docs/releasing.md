@@ -104,6 +104,11 @@ releases — another reason to use `npm run release-version`.
 The AAB is what the Play Store accepts; the APK is what users can sideload directly from the
 GitHub release (AABs are not installable).
 
+The Android job also attaches `nomad-dictation-<version>-<abi>.so.gz`, one per ABI: the dictation
+library (GPL-3.0 TinyASR), which the APK leaves out and the phone downloads from this release the
+first time someone dictates. The app built with the release knows those files' checksums, so keep
+them on the release, and don't delete a release that phones may still run.
+
 **Publishing the draft is what ships the phone update.** The Android app checks GitHub's
 `releases/latest` (which skips drafts and prereleases) on launch and hourly, and installs the
 `nomad-<version>-android.apk` asset when its version is newer than its own (see

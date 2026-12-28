@@ -189,10 +189,12 @@ jobs:
             done
           done
 
-      # Dictation (mobile/modules/nomad-dictation) is a Rust library over TinyASR that Gradle builds
-      # with the NDK for each ABI; the runner has rustup, this adds the Android targets.
-      - name: Add Rust's Android targets
-        run: rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-android i686-linux-android
+      # Dictation's library (mobile/modules/nomad-dictation/rust, over TinyASR, GPL-3.0) isn't in the
+      # APK: it is built here for each ABI and attached to the release, and the phone downloads it on
+      # the user's yes. Its checksums go into lib/dictationLibrary.json before the app is built, so
+      # this build knows what to download. The runner has rustup; the script adds the targets.
+      - name: Build the dictation library
+        run: node tools/build-dictation-library.mjs --out dist/dictation --tag "$GITHUB_REF_NAME" --manifest lib/dictationLibrary.json
 
       - name: Build release AAB and APK
         env:
@@ -249,5 +251,6 @@ jobs:
           gh release upload "$GITHUB_REF_NAME" \
             "nomad-$VERSION-android.aab" \
             "nomad-$VERSION-android.apk" \
+            dist/dictation/nomad-dictation-"$VERSION"-*.so.gz \
             --clobber
           if [ -n "$PRERELEASE" ]; then gh release edit "$GITHUB_REF_NAME" --prerelease; fi
