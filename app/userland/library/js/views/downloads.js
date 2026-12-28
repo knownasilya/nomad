@@ -142,19 +142,22 @@ export class DownloadsView extends LitElement {
           </button>
         `;
 
-        actions = [
-          html`
-            <span
-              class="link show"
-              @click=${(e) => {
-                e.stopPropagation();
-                this.onShowDownload(download);
-              }}
-            >
-              Show in folder
-            </span>
-          `,
-        ];
+        actions = download.toAssets
+          ? []
+          : [
+              html`
+                <span
+                  class="link show"
+                  @click=${(e) => {
+                    e.stopPropagation();
+                    this.onShowDownload(download);
+                  }}
+                >
+                  Show in folder
+                </span>
+              `,
+            ];
+        if (download.state === 'completed') actions.push(this.renderAssetAction(download));
       } else {
         actions = [html`<span>File not found (moved or deleted)</span>`];
       }
@@ -171,7 +174,7 @@ export class DownloadsView extends LitElement {
     return html`
       <div
         class="download ${cls}"
-        @dblclick=${(e) => this.onOpenDownload(download)}
+        @dblclick=${(e) => (download.toAssets ? null : this.onOpenDownload(download))}
       >
         <div class="title">
           <strong>${download.name}</strong>
@@ -180,6 +183,32 @@ export class DownloadsView extends LitElement {
         ${metadataEl}
         <div class="controls">${controls} ${removeBtn}</div>
       </div>
+    `;
+  }
+
+  // A finished download can go into the Space's Assets (bg/ui/downloads.ts addToAssets); one saved
+  // there from the page menu ("Save Link to Assets") only says so.
+  renderAssetAction(download) {
+    const asset = download.asset;
+    if (asset?.state === 'adding') return html`<span>Adding to Assets…</span>`;
+    if (asset?.state === 'added') {
+      return html`
+        <a class="link" href="nomad://assets/?id=${encodeURIComponent(asset.id)}" @click=${(e) => e.stopPropagation()}>
+          ${download.toAssets ? 'Saved to Assets' : 'Added to Assets'}
+        </a>
+      `;
+    }
+    return html`
+      ${asset?.state === 'failed' ? html`<span class="error">${asset.error}</span>` : ''}
+      <span
+        class="link"
+        @click=${(e) => {
+          e.stopPropagation();
+          nomad.downloads.addToAssets(download.id).catch(() => {});
+        }}
+      >
+        ${asset?.state === 'failed' ? 'Try again' : 'Add to Assets'}
+      </span>
     `;
   }
 

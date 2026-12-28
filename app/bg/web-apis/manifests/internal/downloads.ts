@@ -6,5 +6,7 @@ export default {
   remove: 'promise',
   open: 'promise',
   showInFolder: 'promise',
+  dismiss: 'promise',
+  addToAssets: 'promise',
   createEventsStream: 'readable',
 };

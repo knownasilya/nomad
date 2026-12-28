@@ -14,6 +14,7 @@ import * as saveToReader from './save-to-reader';
 import * as terminal from './terminal';
 import { parseItemLink } from '../../../shared/item-links.mjs';
 import { defaultEngine } from '../../lib/search-engines';
+import { canSaveToAssets } from '../../lib/download-card';
 
 // NOTE
 // subtle but important!!
@@ -98,6 +99,12 @@ export default function registerContextMenu() {
             ? (item, win) => download(win, webContents, linkURL, {})
             : downloadPrompt('linkURL', '.html'),
         });
+        if (!isShell && canSaveToAssets(linkURL)) {
+          menuItems.push({
+            label: 'Save Link to Assets',
+            click: (item, win) => download(win, webContents, linkURL, { toAssets: true }),
+          });
+        }
         if (saveToReader.canSave(linkURL) && saveToReader.canSave(props.pageURL)) {
           menuItems.push({
             label: 'Save Link to Reader',
@@ -156,6 +163,12 @@ export default function registerContextMenu() {
           label: 'Save Image As...',
           click: downloadPrompt('srcURL'),
         });
+        if (canSaveToAssets(props.srcURL)) {
+          menuItems.push({
+            label: 'Save Image to Assets',
+            click: (item, win) => download(win, webContents, props.srcURL, { toAssets: true }),
+          });
+        }
         menuItems.push({
           label: 'Copy Image',
           click: () => webContents.copyImageAt(props.x, props.y),
@@ -233,6 +246,12 @@ export default function registerContextMenu() {
           label: 'Save Video As...',
           click: downloadPrompt('srcURL'),
         });
+        if (canSaveToAssets(props.srcURL)) {
+          menuItems.push({
+            label: 'Save Video to Assets',
+            click: (item, win) => download(win, webContents, props.srcURL, { toAssets: true }),
+          });
+        }
         menuItems.push({
           label: 'Copy Video URL',
           click: () => clipboard.writeText(props.srcURL),
@@ -250,6 +269,12 @@ export default function registerContextMenu() {
           label: 'Save Audio As...',
           click: downloadPrompt('srcURL'),
         });
+        if (canSaveToAssets(props.srcURL)) {
+          menuItems.push({
+            label: 'Save Audio to Assets',
+            click: (item, win) => download(win, webContents, props.srcURL, { toAssets: true }),
+          });
+        }
         menuItems.push({
           label: 'Copy Audio URL',
           click: () => clipboard.writeText(props.srcURL),

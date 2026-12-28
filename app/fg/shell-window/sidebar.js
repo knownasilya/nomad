@@ -9,6 +9,7 @@ import { pinTiles, pinTooltipUrl } from '../../../shared/pins.mjs';
 import { folderView, folderName, parentFolder } from '../../../shared/bookmark-folders.mjs';
 import { devicesInSpace } from '../../../shared/open-tabs.mjs';
 import { personaAvatar, personaAvatarCSS } from './spaces-dropdown';
+import './download-card';
 import {
   startTabDrag,
   endTabDrag,
@@ -120,6 +121,7 @@ class ShellWindowSidebar extends LitElement {
       spaces: { type: Array },
       activeSpace: { type: Object },
       activePersona: { type: Object }, // the Space's Persona (ADR-0031), on the Spaces button
+      downloads: { type: Array }, // every download, for the card above the Spaces button (download-card.js)
       groups: { type: Array },
       // The sidebar's view mode: a SIDEBAR_VIEWS id, persisted as the `sidebar_view` setting.
       view: { type: String },
@@ -309,6 +311,7 @@ class ShellWindowSidebar extends LitElement {
             `
           : html`<div class="sidebar-view">${this._renderViewBody()}</div>`}
         ${this._renderUndoClose()}
+        <shell-window-download-card .downloads=${this.downloads || []}></shell-window-download-card>
         ${this._renderSpacesDropdown()
           ? html` <div class="sidebar-footer">${this._renderSpacesDropdown()}</div> `
           : ''}

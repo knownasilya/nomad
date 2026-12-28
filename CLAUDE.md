@@ -994,6 +994,19 @@ open running Job shows its steps and text live (`nomad.vault.watchJobProgress`, 
 `progress()`, pure rules `applyJobProgress` in `job-chat-messages.mjs`). A run the user stopped, from
 there, the sidebar or its page, is saved `stopped: true` with status `ok` and notifies no one.
 
+### Downloads stay on the page
+
+A download never takes the user to nomad://library/downloads: the save prompt opens over their page,
+and the shell window shows how it goes. In the tab sidebar that's a card above the Space switcher
+(`fg/shell-window/download-card.js`): a click opens a finished file, its folder and Add to Assets
+buttons show on hover, and × dismisses a row (`nomad.downloads.dismiss`; it stays on the Downloads
+page). In the top-bar layout, or with the sidebar collapsed, it's a ring button left of the AI button
+(`navbar.js` `downloadsBtn`) that opens the Downloads page and counts finished ones as seen. Rules:
+`app/lib/download-card.ts` (tests `tests/unit/download-card.test.js`). A finished download goes into
+the Assets of the Space it was downloaded in with `nomad.downloads.addToAssets` (`downloads.ts`, then
+`assets.ts` `addDownloadToAssets`), and the page menu's Save Link/Image/Video/Audio to Assets downloads
+to a temporary file that goes once it's in (`toAssets`).
+
 ### Desktop notifications
 
 The desktop shows OS notifications for three things, each with a switch in Settings → Notifications

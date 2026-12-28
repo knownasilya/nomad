@@ -4,6 +4,7 @@ import * as bg from './bg-process-rpc';
 import buttonResetCSS from './navbar/button-reset.css';
 import './navbar/location';
 import './navbar/inpage-find';
+import { navButton, seenOnOpen } from '../../lib/download-card';
 
 class ShellWindowNavbar extends LitElement {
   static get properties() {
@@ -21,6 +22,7 @@ class ShellWindowNavbar extends LitElement {
       tabLayout: { type: String, attribute: 'tab-layout' },
       sidebarCollapsed: { type: Boolean, attribute: 'sidebar-collapsed' },
       aiOpen: { type: Boolean, attribute: 'ai-open' },
+      downloads: { type: Array },
     };
   }
 
@@ -36,6 +38,7 @@ class ShellWindowNavbar extends LitElement {
     this.tabLayout = 'top-bar';
     this.sidebarCollapsed = false;
     this.aiOpen = false;
+    this.downloads = [];
   }
 
   get canGoBack() {
@@ -119,7 +122,8 @@ class ShellWindowNavbar extends LitElement {
         num-matches="${this.activeTab?.currentInpageFindResults?.matches ?? '0'}"
       ></shell-window-navbar-inpage-find>
       <div class="buttons">
-        ${this.watchlistBtn} ${this.daemonInactiveBtn} ${this.aiBtn} ${this.browserMenuBtn}
+        ${this.watchlistBtn} ${this.daemonInactiveBtn} ${this.downloadsBtn}
+        ${this.aiBtn} ${this.browserMenuBtn}
       </div>
     `;
   }
@@ -304,6 +308,45 @@ class ShellWindowNavbar extends LitElement {
     `;
   }
 
+  // How the downloads go, when the tab sidebar (and its download card) isn't showing: a ring that
+  // fills while files download, blue once one finished that the user hasn't seen. A click opens
+  // the Downloads page and counts the finished ones as seen (app/lib/download-card.ts).
+  get downloadsBtn() {
+    if (this.tabLayout === 'sidebar' && !this.sidebarCollapsed) return '';
+    const state = navButton(this.downloads);
+    if (!state.show) return '';
+    const R = 10.5;
+    const C = 2 * Math.PI * R;
+    const cls = classMap({
+      'downloads-btn': true,
+      running: state.running > 0,
+      done: !state.running && !state.failed,
+      failed: state.failed,
+      indeterminate: state.running > 0 && state.fraction === null,
+    });
+    const dash =
+      state.running > 0
+        ? state.fraction === null
+          ? `${C * 0.28} ${C}`
+          : `${C * Math.max(0.02, state.fraction)} ${C}`
+        : `${C} ${C}`;
+    return html`
+      <button
+        class=${cls}
+        @click=${this.onClickDownloads}
+        style="margin: 0px 2px"
+        title=${state.title}
+        aria-label=${state.title}
+      >
+        <svg class="ring" width="24" height="24" viewBox="0 0 24 24" aria-hidden="true">
+          <circle class="track" cx="12" cy="12" r=${R} />
+          <circle class="fill" cx="12" cy="12" r=${R} stroke-dasharray=${dash} />
+        </svg>
+        <span class="fas fa-arrow-down"></span>
+      </button>
+    `;
+  }
+
   // Toggles the shell-level AI sidebar (app/fg/shell-window/ai-sidebar.js), on every page.
   get aiBtn() {
     const cls = classMap({ 'ai-btn': true, pressed: this.aiOpen });
@@ -376,6 +419,12 @@ class ShellWindowNavbar extends LitElement {
     } catch (e) {
       // ignore
     }
+  }
+
+  onClickDownloads() {
+    const seen = seenOnOpen(this.downloads);
+    if (seen.length) bg.downloads.dismiss(seen).catch(() => {});
+    bg.views.openDownloadsPage();
   }
 
   onClickAiSidebar() {
@@ -499,6 +548,81 @@ ShellWindowNavbar.styles = css`
 
   .browser-menu-btn {
     position: relative;
+  }
+
+  .downloads-btn {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .downloads-btn .ring {
+    position: absolute;
+    left: 2px;
+    top: 2px;
+    transform: rotate(-90deg);
+  }
+
+  .downloads-btn .ring circle {
+    fill: none;
+    stroke-width: 2;
+  }
+
+  .downloads-btn .ring .track {
+    stroke: var(--border-color--navbar, rgba(127, 127, 127, 0.3));
+  }
+
+  .downloads-btn .ring .fill {
+    stroke: #2864dc;
+    stroke-linecap: round;
+    transition: stroke-dasharray 0.3s;
+  }
+
+  .downloads-btn.indeterminate .ring {
+    animation: downloads-spin 1s linear infinite;
+  }
+
+  @keyframes downloads-spin {
+    from {
+      transform: rotate(-90deg);
+    }
+    to {
+      transform: rotate(270deg);
+    }
+  }
+
+  .downloads-btn .fas.fa-arrow-down {
+    font-size: 11px;
+    position: relative;
+  }
+
+  .downloads-btn.running .fas,
+  .downloads-btn.done .fas {
+    color: #2864dc;
+  }
+
+  .downloads-btn.failed .ring .fill {
+    stroke: #d64545;
+  }
+
+  .downloads-btn.failed .fas {
+    color: #d64545;
+  }
+
+  @media (prefers-color-scheme: dark) {
+    .downloads-btn .ring .fill {
+      stroke: #6b9bff;
+    }
+    .downloads-btn.running .fas,
+    .downloads-btn.done .fas {
+      color: #6b9bff;
+    }
+    .downloads-btn.failed .ring .fill {
+      stroke: #f87171;
+    }
+    .downloads-btn.failed .fas {
+      color: #f87171;
+    }
   }
 
   .browser-menu-btn .fa-circle {

@@ -7,14 +7,19 @@ import emitStream from 'emit-stream';
 import EventEmitter from 'events';
 import parseDataURL from 'data-urls';
 import {
-  openOrFocusDownloadsPage,
   findTab,
+  getWindowActiveSpaceId,
   remove as removeTab,
   getAllAcrossWindows,
 } from './tabs/manager';
 import { findWebContentsParentWindow } from '../lib/electron';
 import { progressBarValue, sizeOf } from '../../lib/download-progress';
 import { downloadsToStop, type DownloadStop } from '../../lib/download-stop';
+import * as filesystem from '../filesystem/index';
+import { addDownloadToAssets } from '../web-apis/bg/assets';
+import * as logLib from '../logger';
+
+const logger = logLib.get().child({ category: 'browser', subcategory: 'downloads' });
 
 // globals
 // =
@@ -52,11 +57,16 @@ export const WEBAPI = {
   remove,
   open,
   showInFolder,
+  dismiss,
+  addToAssets,
 };
 
 interface ListenerOpts {
   saveAs?: string;
   suppressNewDownloadEvent?: boolean;
+  // Save it straight into the Space's Assets (the menu's "Save Link to Assets"): it downloads to a
+  // temporary file, which goes once it's in.
+  toAssets?: boolean;
 }
 
 /** Handle the downloads of `sess` (idempotent). A tab's pane calls it for its Space's session. */
@@ -79,20 +89,30 @@ function onWillDownload(item, wc: WebContents) {
 
   // track as an active download
   item.id = '' + Date.now() + ('' + Math.random());
-  if (opts.saveAs) item.setSavePath(opts.saveAs);
+  if (opts.toAssets) {
+    item.toAssets = true;
+    item.setSavePath(tempPathFor(item));
+    item.name = item.getFilename();
+  } else if (opts.saveAs) item.setSavePath(opts.saveAs);
   item.isHandled = true;
   item.downloadSpeed = speedometer();
   // the page it came from, whose Stop button ends it (lib/download-stop.ts)
   item.sourceId = wc && !wc.isDestroyed() ? wc.id : null;
+  item.sourceUrl = wc && !wc.isDestroyed() ? wc.getURL() : '';
+  // the Space it was downloaded in, whose Assets "Add to Assets" puts it in
+  item.spaceId =
+    (wc && !wc.isDestroyed() && filesystem.getSpaceIdForWebContents(wc.id)) ||
+    (win ? getWindowActiveSpaceId(win) : null);
+  item.dismissed = false;
+  item.asset = null;
 
   downloads.push(item);
   refreshStopButtons();
 
-  // This is to prevent the browser-dropdown-menu from opening
-  // For now it is being used when downloading `.html` pages
+  // The user stays on their page: the save prompt (when Electron shows one) opens over it, and the
+  // shell window shows how it goes (fg/shell-window/download-card.js, the navbar's download button).
   if (!opts.suppressNewDownloadEvent) {
     downloadsEvents.emit('new-download', toJSON(item));
-    if (win) openOrFocusDownloadsPage(win);
   }
 
   if (wc && !wc.isDestroyed() && !wc.getURL()) {
@@ -167,13 +187,26 @@ function onWillDownload(item, wc: WebContents) {
       setProgressBar(-1);
     }
 
-    if (state === 'completed') {
-      // flash the dock on osx
-      if (process.platform === 'darwin') {
+    if ((overrides ? overrides.state : state) === 'completed') {
+      const saved = downloads.find((d) => d.id === item.id);
+      if (item.toAssets && saved) {
+        addToAssets(saved.id).catch(() => {});
+      } else if (process.platform === 'darwin') {
+        // flash the dock on osx
         app.dock.downloadFinished(item.getSavePath());
       }
+    } else if (item.toAssets) {
+      fs.promises.rm(item.getSavePath(), { force: true }).catch(() => {});
     }
   });
+}
+
+// Where a download saved straight to Assets waits until it's in.
+function tempPathFor(item) {
+  const dir = path.join(app.getPath('temp'), 'nomad-downloads-to-assets');
+  fs.mkdirSync(dir, { recursive: true });
+  const name = path.basename(item.getFilename() || 'download').replace(/[\\/]/g, '_');
+  return path.join(dir, `${item.id}-${name}`);
 }
 
 /** Download `url` through `wc`'s session, to `opts.saveAs` when given. */
@@ -304,6 +337,47 @@ function showInFolder(id) {
   });
 }
 
+// The user dismissed these from the shell window's card (or saw them from its download button):
+// they stay on the Downloads page, but the card and button leave them out.
+function dismiss(ids) {
+  const list = Array.isArray(ids) ? ids : [ids];
+  for (const id of list) {
+    const d = downloads.find((x) => x.id == id);
+    if (!d || d.dismissed) continue;
+    d.dismissed = true;
+    downloadsEvents.emit('updated', toJSON(d, d.overrides));
+  }
+  return Promise.resolve();
+}
+
+// Put a finished download into its Space's Assets (ADR-0044). A file saved straight to Assets
+// leaves its temporary copy once it's in. The card and the Downloads page follow `asset` on the
+// download: adding, added (with the Asset's id) or failed (with why).
+async function addToAssets(id) {
+  const d = downloads.find((x) => x.id == id);
+  if (!d || d.getState() !== 'completed') throw new Error('That download hasn’t finished');
+  if (d.asset?.state === 'adding' || d.asset?.state === 'added') return d.asset;
+  const setAsset = (asset) => {
+    d.asset = asset;
+    downloadsEvents.emit('updated', toJSON(d, d.overrides));
+  };
+  setAsset({ state: 'adding' });
+  try {
+    const rec = await addDownloadToAssets(d.spaceId, {
+      file: d.getSavePath(),
+      name: d.name,
+      sourceUrl: d.sourceUrl || d.getURL(),
+    });
+    setAsset({ state: 'added', id: rec.id });
+    if (d.toAssets) await fs.promises.rm(d.getSavePath(), { force: true }).catch(() => {});
+    return d.asset;
+  } catch (e: any) {
+    logger.warn('Adding a download to Assets failed', { error: e?.message || String(e) });
+    setAsset({ state: 'failed', error: e?.message || 'Couldn’t add it to Assets' });
+    throw e;
+  }
+}
+
 // internal helpers
 // =
 
@@ -322,6 +396,10 @@ function toJSON(item, overrides?: any) {
     // 0 while the size isn't known (a server that compresses the file, as Google's does)
     totalBytes: sizeOf({ state, receivedBytes, totalBytes }).totalBytes,
     downloadSpeed: item.downloadSpeed(),
+    startTime: item.startTime ?? item.getStartTime?.() ?? 0,
+    dismissed: !!item.dismissed,
+    toAssets: !!item.toAssets,
+    asset: item.asset || null,
   };
 }
 
@@ -337,7 +415,14 @@ function sizeOfItem(item) {
 function capture(item, overrides?: any) {
   var savePath = item.getSavePath();
   var dlspeed = item.download;
+  const kept = {
+    sourceId: item.sourceId,
+    sourceUrl: item.sourceUrl,
+    spaceId: item.spaceId,
+    overrides,
+  };
   item = toJSON(item, overrides);
+  Object.assign(item, kept);
   item.getURL = () => item.url;
   item.getState = () => (overrides === true ? 'completed' : item.state);
   item.isPaused = () => false;

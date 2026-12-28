@@ -64,6 +64,7 @@ export default {
   setSidebarWidth: 'promise',
   toggleSidebarCollapsed: 'promise',
   toggleAiSidebarOpen: 'promise',
+  openDownloadsPage: 'promise',
   setAiSidebarWidth: 'promise',
   setSidebarCollapsedGroups: 'promise',
   showMenu: 'promise',

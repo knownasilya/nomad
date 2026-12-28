@@ -98,6 +98,10 @@ const cssStr = css`
     text-decoration: underline;
   }
 
+  .download .error {
+    color: var(--text-color--error, #d64545);
+  }
+
   .download .controls {
     flex: 0 0 60px;
     display: flex;
