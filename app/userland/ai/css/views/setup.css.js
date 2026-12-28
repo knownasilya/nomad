@@ -63,6 +63,24 @@ const cssStr = css`
     margin-bottom: 4px;
   }
 
+  :host > ai-dictation-settings {
+    display: block;
+    max-width: 706px;
+  }
+
+  .dictation-pack .size {
+    color: var(--text-color--light, var(--text-color--default));
+    opacity: 0.7;
+  }
+
+  .dictation-pack {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 6px 0;
+  }
+
   p.description {
     margin: 4px 0 8px;
     color: var(--text-color--light);

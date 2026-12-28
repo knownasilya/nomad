@@ -2,6 +2,7 @@ import { LitElement, html, css } from 'lit';
 import { unsafeHTML } from 'lit/directives/unsafe-html.js';
 import * as bg from './bg-process-rpc';
 import { fromEventStream } from '../../bg/web-apis/fg/event-target';
+import { Dictation } from './dictation';
 import { streamToAsyncIterator } from '../../bg/web-apis/fg/ai-stream';
 import { splitGenUi } from '../../lib/genui/segments.mjs';
 import { mergeUserTurns } from '../../bg/ai/steering.mjs';
@@ -1441,6 +1442,66 @@ class ShellWindowAiSidebar extends LitElement {
     .file-input {
       display: none;
     }
+    .mic-btn {
+      flex: none;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 30px;
+      height: 30px;
+      padding: 0;
+      border: 0;
+      border-radius: 50%;
+      background: transparent;
+      color: var(--ai-text-muted);
+      font-size: 13px;
+      cursor: pointer;
+    }
+    .mic-btn:hover:not(:disabled) {
+      background: var(--ai-hover);
+      color: var(--ai-text);
+    }
+    .mic-btn:disabled {
+      opacity: 0.6;
+      cursor: default;
+    }
+    .mic-btn.listening,
+    .mic-btn.finishing,
+    .mic-btn.downloading {
+      color: var(--ai-accent);
+    }
+    .mic-btn.listening {
+      background: color-mix(in srgb, var(--ai-accent) 14%, transparent);
+      box-shadow: 0 0 0 calc(var(--mic-level, 0) * 4px) color-mix(in srgb, var(--ai-accent) 30%, transparent);
+      transition: box-shadow 80ms linear;
+    }
+    .dictation-offer {
+      color: var(--ai-text);
+    }
+    .dictation-offer .offer-actions {
+      display: flex;
+      gap: 6px;
+      margin-top: 6px;
+    }
+    .btn-small {
+      height: 24px;
+      padding: 0 10px;
+      border: 1px solid var(--ai-border);
+      border-radius: 6px;
+      background: transparent;
+      color: var(--ai-text);
+      font: inherit;
+      font-size: 12px;
+      cursor: pointer;
+    }
+    .btn-small:hover {
+      background: var(--ai-hover);
+    }
+    .btn-small.primary {
+      border-color: var(--ai-accent);
+      background: var(--ai-accent);
+      color: #fff;
+    }
     .drop-overlay {
       position: absolute;
       inset: 0;
@@ -1492,6 +1553,18 @@ class ShellWindowAiSidebar extends LitElement {
     }
     .input::placeholder {
       color: var(--ai-text-muted);
+    }
+    /* The microphone sits in the input's top right corner (dictation.ts). */
+    .input-row {
+      position: relative;
+    }
+    .input-row .input {
+      padding-right: 42px;
+    }
+    .input-row .mic-btn {
+      position: absolute;
+      top: 7px;
+      right: 7px;
     }
     .input:disabled {
       opacity: 0.6;
@@ -1691,6 +1764,36 @@ class ShellWindowAiSidebar extends LitElement {
     this._loadPrefs();
     // Resolves once the last chat is loaded, so openChat() from the AI page lands after it.
     this._sessionReady = this._loadSession();
+    // The microphone button (dictation.ts): words go into the message box at the cursor.
+    // _dictNote says why it stopped or didn't start.
+    this._dictNote = '';
+    this._dictation = new Dictation({
+      field: () => {
+        const el = this.renderRoot?.querySelector('.input');
+        const n = this.draft.length;
+        return {
+          value: this.draft,
+          start: el ? el.selectionStart : n,
+          end: el ? el.selectionEnd : n,
+        };
+      },
+      write: async (value, cursor) => {
+        this.draft = value;
+        await this.updateComplete;
+        const el = this.renderRoot?.querySelector('.input');
+        if (el) {
+          el.value = value;
+          el.setSelectionRange(cursor, cursor);
+        }
+        this._autosize();
+      },
+      changed: () => this.requestUpdate(),
+      toast: (text) => {
+        this._dictNote = text;
+        this.requestUpdate();
+      },
+    });
+    this._dictation.refresh();
   }
 
   // The AI page (nomad://ai/chats) opened a chat here: switch to it, or to a new chat for null.
@@ -2242,20 +2345,43 @@ class ShellWindowAiSidebar extends LitElement {
           </div>`}
       ${this._toolsOpen ? this._renderTools() : ''}
       <div class="composer">
-        ${this._renderAttachments()}
-        <textarea
-          class="input"
-          rows="1"
-          .value=${this.draft}
-          placeholder=${this._followingJob
-            ? 'Ask about this run. It’s sent when the Job is done…'
-            : this.streaming
-              ? 'Steer the assistant while it works…'
-              : 'Ask about this tab, or anything…'}
-          @input=${this._onInput}
-          @keydown=${this._onKeydown}
-          @paste=${this._onPaste}
-        ></textarea>
+        ${this._renderAttachments()} ${this._renderDictation()}
+        <div class="input-row">
+          <textarea
+            class="input"
+            rows="1"
+            .value=${this.draft}
+            placeholder=${this._dictation.hint() ||
+            (this._followingJob
+              ? 'Ask about this run. It’s sent when the Job is done…'
+              : this.streaming
+                ? 'Steer the assistant while it works…'
+                : 'Ask about this tab, or anything…')}
+            @input=${this._onInput}
+            @keydown=${this._onKeydown}
+            @paste=${this._onPaste}
+          ></textarea>
+          <button
+            class="mic-btn ${this._dictation.state}"
+            style=${this._dictation.state === 'listening'
+              ? `--mic-level: ${this._dictation.level.toFixed(2)}`
+              : ''}
+            title=${this._dictation.label()}
+            aria-label=${this._dictation.label()}
+            aria-pressed=${this._dictation.state === 'listening' ? 'true' : 'false'}
+            @click=${this._onDictate}
+            ?disabled=${this._dictation.state === 'finishing' ||
+            this._dictation.state === 'preparing' ||
+            this._dictation.state === 'offer'}
+          >
+            ${this._dictation.state === 'downloading' || this._dictation.state === 'preparing' ||
+            this._dictation.state === 'finishing'
+              ? html`<span class="fas fa-fw fa-circle-notch fa-spin"></span>`
+              : html`<span
+                  class="fas fa-fw ${this._dictation.state === 'listening' ? 'fa-stop' : 'fa-microphone'}"
+                ></span>`}
+          </button>
+        </div>
         <div class="composer-bar">
           <div class="options">
             <button
@@ -3134,7 +3260,46 @@ class ShellWindowAiSidebar extends LitElement {
 
   _onInput(e) {
     this.draft = e.target.value;
+    this._dictation.edited(this.draft);
     this._autosize();
+  }
+
+  _onDictate() {
+    this._dictNote = '';
+    this._dictation.toggle();
+    this.renderRoot?.querySelector('.input')?.focus();
+  }
+
+  _renderDictation() {
+    const d = this._dictation;
+    if (d.state === 'offer') {
+      return html`<div class="attach-note dictation-offer" role="group" aria-label="Download speech recognition">
+        <span class="fas fa-fw fa-microphone"></span>
+        <span>
+          ${d.offerText()}
+          <span class="offer-actions">
+            <button class="btn-small primary" @click=${() => d.answerOffer(true)}>Download</button>
+            <button class="btn-small" @click=${() => d.answerOffer(false)}>Not now</button>
+          </span>
+        </span>
+      </div>`;
+    }
+    if (!this._dictNote) return '';
+    return html`<div class="attach-note warn">
+      <span class="fas fa-fw fa-microphone-slash"></span>
+      <span>${this._dictNote}</span>
+      <button
+        class="link-btn"
+        title="Hide this note"
+        aria-label="Hide this note"
+        @click=${() => {
+          this._dictNote = '';
+          this.requestUpdate();
+        }}
+      >
+        <span class="fas fa-times"></span>
+      </button>
+    </div>`;
   }
 
   // The input grows with its text, up to its CSS max-height, then scrolls.
@@ -3161,6 +3326,8 @@ class ShellWindowAiSidebar extends LitElement {
   }
 
   async _send() {
+    // Sending while dictating sends what was said, once its last words are in.
+    if (this._dictation.active) await this._dictation.stop();
     const text = this.draft.trim();
     const images = this._attachments;
     if ((!text && !images.length) || !this.activeTab || this._attaching) return;

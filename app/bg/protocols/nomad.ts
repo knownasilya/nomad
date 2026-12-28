@@ -227,6 +227,15 @@ async function nomadProtocol(request: Request): Promise<Response> {
         path.join(__dirname, 'fg', 'shell-window', 'index.build.js')
       );
     }
+    // The AI Sidebar's dictation recorder, an AudioWorklet module (fg/shell-window/dictation.ts).
+    if (requestUrl === 'nomad://shell-window/dictation-capture.js') {
+      return cb(
+        200,
+        'OK',
+        'application/javascript; charset=utf-8',
+        path.join(__dirname, 'fg', 'shell-window', 'dictation-capture.js')
+      );
+    }
     if (requestUrl === 'nomad://location-bar/') {
       return cb(
         200,

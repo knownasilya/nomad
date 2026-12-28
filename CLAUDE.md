@@ -1608,6 +1608,26 @@ Settings → Dictation (`DictationSettings.tsx`). One language per session (tiny
 tap asks for the microphone and to download the model (about 34 MB). Bump `MODEL_COMMIT` and the
 hashes together with the crate, since a model file must match the library's version.
 
+## Desktop: dictation
+
+The AI Sidebar's microphone (top right of the message box) does the same on the computer, with the
+same rules: `app/lib/dictation.ts` is a byte-for-byte copy of `mobile/lib/dictation.ts`
+(`tests/unit/dictation-desktop.test.js` checks it), so change both together. The engine is TinyASR's
+own WebAssembly build from the models' commit (`web/tinyasr-relaxed.wasm`, or `tinyasr.wasm` where
+relaxed SIMD doesn't validate; hashes in `app/lib/dictation-engine.ts`), **downloaded with the model on
+the user's yes**, never shipped, so the desktop app carries no GPL code (like unkernel). Files go to
+`<userData>/dictation/` (`app/bg/dictation/files.ts`: SHA-256 of the bytes as they come, `.part` until
+checked). `app/bg/dictation/index.ts` is the host: language (`dictation_language` setting, else the
+computer's), downloads, and one session at a time in a utility process (`worker.ts`, bundled to
+`worker.build.js`; `engine.ts` wraps the C API), stopped after 3 idle minutes. Internal
+`nomad.dictation` (`bg/web-apis/bg/dictation.ts`): `start` is a stream of `started`/`words`/`error`/`end`,
+`push` takes 100 ms of 16 kHz floats **as an ArrayBuffer** (pauls-electron-rpc turns a typed array
+into a Buffer one element at a time, cutting every float to a byte). The shell window records with
+an AudioWorklet (`fg/shell-window/dictation-capture.js`, served as
+`nomad://shell-window/dictation-capture.js`) driven by `fg/shell-window/dictation.ts`; the language
+and models are a section of nomad://ai/setup (`userland/ai/js/views/dictation.js`). The Mac build
+needs `com.apple.security.device.audio-input` (hardened runtime) in `build/entitlements.plist`.
+
 ## Mobile: the home screen search widget
 
 `mobile/modules/nomad-search-widget` is an Android home screen widget: the browser's address bar

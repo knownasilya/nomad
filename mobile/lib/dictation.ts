@@ -1,8 +1,10 @@
-// Dictation: the phone types what you say, on the phone itself, with TinyASR
+// Dictation: Nomad types what you say, on the device itself, with TinyASR
 // (https://github.com/dkaraush/tinyasr, Telegram's on-device speech recognizer, GPL-3.0).
-// modules/nomad-dictation records and recognizes (Kotlin + a Rust library over tinyasr); this file
-// is the pure part: which speech model holds a language, where it downloads from, and how the
-// recognizer's words become text in a field. Tests: tests/unit/mobile-dictation.test.js.
+// The phone records and recognizes in modules/nomad-dictation (Kotlin + a Rust library over tinyasr),
+// desktop in app/bg/dictation (TinyASR's WebAssembly). This file is the pure part both use: which
+// speech model holds a language, where it downloads from, and how the recognizer's words become text
+// in a field. It is in mobile/lib/dictation.ts and app/lib/dictation.ts, byte for byte (the phone's
+// bundle can't reach app/). Tests: tests/unit/mobile-dictation.test.js.
 
 // One speech model ("pack") recognizes a few languages. The files come from TinyASR's repository at
 // one commit, checked against these hashes, gzipped as they are there.
