@@ -52,7 +52,7 @@ abstract class CargoAndroidBuild extends DefaultTask {
     'x86': 'i686-linux-android'
   ]
 
-  private String tool (String name) {
+  String tool (String name) {
     def home = System.getProperty('user.home')
     def cargoHome = System.getenv('CARGO_HOME') ?: "$home/.cargo"
     def win = System.getProperty('os.name').toLowerCase().contains('win')
@@ -73,6 +73,7 @@ abstract class CargoAndroidBuild extends DefaultTask {
       t
     }
     def rustup = tool('rustup')
+    def cargo = tool('cargo')
     try {
       execOps.exec { commandLine([rustup, 'target', 'add'] + triples) }
     } catch (Exception e) {
@@ -89,7 +90,7 @@ abstract class CargoAndroidBuild extends DefaultTask {
           environment "CC_${triple.replace('-', '_')}", clang
           environment "AR_${triple.replace('-', '_')}", new File(bin, "llvm-ar${win ? '.exe' : ''}").path
           environment 'CARGO_PROFILE_RELEASE_TRIM_PATHS', 'all'
-          commandLine tool('cargo'), 'build', '--release', '--locked', '--target', triple, '--target-dir', targetDir.get().asFile.path
+          commandLine cargo, 'build', '--release', '--locked', '--target', triple, '--target-dir', targetDir.get().asFile.path
         }
       } catch (Exception e) {
         throw new GradleException("Dictation: building the Rust library for $abi failed. Is Rust installed (https://rustup.rs)? ${e.message}", e)
