@@ -1,4 +1,11 @@
-import { session, type BrowserWindow, type WebContents } from 'electron';
+import {
+  app,
+  session,
+  webContents as allWebContents,
+  type BrowserWindow,
+  type Session,
+  type WebContents,
+} from 'electron';
 import { PERMS, getPermId, getPermParam, renderPermDesc } from '../../lib/permissions';
 import hyper from '../hyper/index';
 import * as sitedata from '../dbs/sitedata';
@@ -87,10 +94,24 @@ export const events = new EventEmitter();
 // exported api
 // =
 
+// Sessions whose asks come here.
+const guardedSessions = new WeakSet<Session>();
+
 export function setup() {
-  // wire up handlers
+  // Every Space but Personal has its own session (its partition), and Electron grants every ask in a
+  // session with no handler. So each session is guarded as soon as it has a page: the pages open
+  // now, and each one made from here on, before it loads anything.
+  guardSession(session.defaultSession);
+  for (const wc of allWebContents.getAllWebContents()) guardSession(wc.session);
+  app.on('web-contents-created', (_e, wc) => guardSession(wc.session));
+}
+
+/** Send what the pages of `sess` ask for through the user's prompts and stored answers (idempotent). */
+function guardSession(sess: Session) {
+  if (!sess || guardedSessions.has(sess)) return;
+  guardedSessions.add(sess);
   // Electron's own asks (media, notifications, openExternal, …): its details are the prompt's opts.
-  session.defaultSession.setPermissionRequestHandler((wc, permission, cb, details) =>
+  sess.setPermissionRequestHandler((wc, permission, cb, details) =>
     onPermissionRequestHandler(wc, permission, (decision) => cb(!!decision), details as PermOpts)
   );
 }
