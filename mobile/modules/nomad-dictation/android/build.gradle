@@ -89,7 +89,6 @@ abstract class CargoAndroidBuild extends DefaultTask {
           environment "CARGO_TARGET_${env}_LINKER", clang
           environment "CC_${triple.replace('-', '_')}", clang
           environment "AR_${triple.replace('-', '_')}", new File(bin, "llvm-ar${win ? '.exe' : ''}").path
-          environment 'CARGO_PROFILE_RELEASE_TRIM_PATHS', 'all'
           commandLine cargo, 'build', '--release', '--locked', '--target', triple, '--target-dir', targetDir.get().asFile.path
         }
       } catch (Exception e) {
