@@ -75,7 +75,7 @@ class Dictation(
     var source: AudioSource? = null
     var reason = "stopped"
     try {
-      if (!TinyAsr.loaded) throw IllegalStateException("The dictation library isn't loaded")
+      TinyAsr.loadError?.let { throw IllegalStateException("Dictation isn't built for this phone: $it") }
       if (loaded != asrPath) {
         free()
         handle = TinyAsr.nativeLoad(asrPath, vadPath)

@@ -31,13 +31,8 @@ class NomadDictationModule : Module() {
 
     Events("onDictationStart", "onDictationWords", "onDictationEnd", "onDictationError", "onModelDownload")
 
-    // The ABI whose library this phone needs ("arm64-v8a"), or null.
-    Function("abi") { TinyAsr.abi }
-
-    // Loads the downloaded library file `name`: null once it is loaded, else why not.
-    Function("loadLibrary") { name: String -> TinyAsr.load(files().file(name)) }
-
-    Function("libraryLoaded") { TinyAsr.loaded }
+    // null when the native library loaded, else why not.
+    Function("unavailable") { TinyAsr.loadError }
 
     // The phone's languages, most preferred first, as BCP 47 tags ("en-US", "ru-RU").
     Function("locales") { LocaleList.getDefault().toLanguageTags().split(",").filter { it.isNotEmpty() } }

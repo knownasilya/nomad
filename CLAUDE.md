@@ -1594,27 +1594,19 @@ A web tab never hands a web page to another browser.
 ## Mobile: dictation
 
 The AI panel's microphone types what you say, recognized on the phone by
-[TinyASR](https://github.com/dkaraush/tinyasr) (Telegram's on-device speech recognizer, **GPL-3.0**).
-The APK carries none of it, so the app stays MIT: the library that links TinyASR is **downloaded on
-the user's yes**, with the speech model, like desktop's engine.
+[TinyASR](https://github.com/dkaraush/tinyasr) (Telegram's on-device speech recognizer, **GPL-3.0**:
+the Android app as built links it, so the shipped APK is GPL-3.0; the repo's own code stays MIT).
 `mobile/modules/nomad-dictation`: `rust/` is a small JNI library over the `tinyasr` crate (pinned
-`=0.1.0`). `mobile/tools/build-dictation-library.mjs` builds it with cargo and the NDK's clang for each
-ABI (Rust and the NDK must be installed; it adds the Rust targets): the release job builds all four,
-attaches `nomad-dictation-<version>-<abi>.so.gz` to the release beside the APK, and writes their
-SHA-256s and sizes into `mobile/lib/dictationLibrary.json` before Gradle bundles the app (the
-committed copy is empty, so any other build says dictation needs a release build); the PR build
-compiles arm64 only. `lib/dictationLibrary.ts` says which file a phone downloads (by `abi()`, the
-process's, named for its checksum so an update with the same bytes keeps it; tests
-`tests/unit/mobile-dictation-library.test.js`). `TinyAsr.kt` loads it with `System.load` from
-`filesDir/dictation` (`loadLibrary`, once per process), `Dictation.kt` records 16 kHz mono
-(`VOICE_RECOGNITION`) and feeds it on one thread of its own, `ModelFiles.kt` downloads a file
-gzipped, checks its SHA-256 and unzips it there. Which model holds a language, the files' commit and
-hashes, and words to text are `mobile/lib/dictation.ts` (tests `tests/unit/mobile-dictation.test.js`);
-the field's state is `lib/useDictation.ts`, the button `components/DictationButton.tsx`, the
-language and models Settings → Dictation (`DictationSettings.tsx`). One language per session
-(tinyasr's rule); the first tap asks for the microphone and to download the library and the model
-(about 35 MB). Bump `MODEL_COMMIT` and the hashes together with the crate, since a model file must
-match the library's version. Never add the library back to the APK's `jniLibs`.
+`=0.1.0`), which the module's `build.gradle` builds with cargo for each ABI the app is built for,
+the NDK's clang as linker (Rust and its Android targets must be installed; CI adds them);
+`Dictation.kt` records 16 kHz mono (`VOICE_RECOGNITION`) and feeds it on one thread of its own,
+`ModelFiles.kt` downloads a speech model gzipped, checks its SHA-256 and unzips it into
+`filesDir/dictation`. Which model holds a language, the files' commit and hashes, and words to text
+are `mobile/lib/dictation.ts` (tests `tests/unit/mobile-dictation.test.js`); the field's state is
+`lib/useDictation.ts`, the button `components/DictationButton.tsx`, the language and models
+Settings → Dictation (`DictationSettings.tsx`). One language per session (tinyasr's rule); the first
+tap asks for the microphone and to download the model (about 34 MB). Bump `MODEL_COMMIT` and the
+hashes together with the crate, since a model file must match the library's version.
 
 ## Desktop: dictation
 

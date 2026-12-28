@@ -6,13 +6,11 @@ import {
   EMPTY_TRANSCRIPT, LANGUAGES, VAD, applyEvents, dictationLanguage, languageByCode, megabytes, packById, packFile,
   packFor, spliceDictation, transcriptText, type Pack, type Transcript
 } from './dictation'
-import { libraryFile, libraryMissing, staleLibraries, type LibraryFile } from './dictationLibrary'
 import { toast } from './toast'
 
 // Dictation for a text field: the microphone button's state, and the field's text as the words
 // come. Runs on the phone with TinyASR (lib/dictation.ts, modules/nomad-dictation): nothing said
-// leaves it. The first time, it asks for the microphone and to download the speech model, with the
-// library that runs it (lib/dictationLibrary.ts: it isn't in the APK).
+// leaves it. The first time, it asks for the microphone and to download the speech model.
 
 const LANG_KEY = 'hb:dictation-lang'
 
@@ -56,33 +54,11 @@ export const useDictationStore = () => useSyncExternalStore(subscribe, () => sto
 export function dictationUnavailable (): string | null {
   if (Platform.OS !== 'android' || !Dictation) return "Dictation isn't in this version of the app."
   try {
-    return libraryMissing(Dictation.abi())
+    const why = Dictation.unavailable()
+    return why ? "Dictation isn't built for this phone's processor." : null
   } catch {
     return "Dictation isn't in this version of the app."
   }
-}
-
-// The dictation library this phone downloads, or null.
-function library (): LibraryFile | null {
-  try { return libraryFile(Dictation?.abi()) } catch { return null }
-}
-
-// Loads the downloaded library; null once loaded, else why not. A library that won't load is
-// removed, so the next try downloads it again.
-function loadLibrary (): string | null {
-  const lib = library()
-  if (!Dictation || !lib) return dictationUnavailable() ?? "Dictation isn't ready"
-  const why = Dictation.loadLibrary(lib.name)
-  if (why) {
-    console.log('dictation: library did not load', why)
-    try { Dictation.remove(lib.name) } catch {}
-  } else {
-    for (const old of staleLibraries(store.installed, lib.name)) {
-      try { Dictation.remove(old) } catch {}
-    }
-  }
-  refreshInstalled()
-  return why
 }
 
 export function phoneLocales (): string[] {
@@ -104,17 +80,8 @@ export async function setDictationLanguage (code: string | null) {
 export const installedPacks = (s: DictationStore = store) =>
   s.installed.filter(f => f.endsWith('.tzf')).map(f => f.slice(0, -4)).filter(id => !!packById(id))
 
-// What dictation in pack `p` still has to download: the library, the VAD and the pack's model.
-export function filesMissing (p: Pack, s: DictationStore = store): { name: string; url: string; sha256: string; bytes: number }[] {
-  const lib = library()
-  const need = [...(lib ? [lib] : []), VAD, packFile(p)]
-  return need.filter(f => !s.installed.includes(f.name))
-}
-
-export const packInstalled = (p: Pack, s: DictationStore = store) => filesMissing(p, s).length === 0
-
-// How much the first dictation in pack `p` downloads, in bytes.
-export const downloadBytes = (p: Pack, s: DictationStore = store) => filesMissing(p, s).reduce((n, f) => n + f.bytes, 0)
+export const packInstalled = (p: Pack, s: DictationStore = store) =>
+  s.installed.includes(packFile(p).name) && s.installed.includes(VAD.name)
 
 // The languages a pack is offered for, by name: "English, Italian, Portuguese and Spanish" (less
 // `except`, the one being asked about).
@@ -126,21 +93,22 @@ export function packLanguages (p: Pack, except?: string): string {
   return uniq.length > 1 ? `${uniq.slice(0, -1).join(', ')} and ${uniq[uniq.length - 1]}` : (uniq[0] ?? p.id)
 }
 
-// Downloads what a pack needs: the library, the VAD and the pack. true once all are on the phone.
+// Downloads a pack and the VAD. true once both are on the phone.
 export async function downloadPack (p: Pack): Promise<boolean> {
   if (!Dictation || store.download) return false
-  const files = filesMissing(p)
-  const total = files.reduce((n, f) => n + f.bytes, 0)
+  const file = packFile(p)
+  const total = (store.installed.includes(VAD.name) ? 0 : VAD.bytes) + file.bytes
   let before = 0
   set({ download: { pack: p.id, received: 0, total } })
   const sub = Dictation.addListener('onModelDownload', (e) => {
     set({ download: { pack: p.id, received: before + e.received, total } })
   })
   try {
-    for (const f of files) {
-      await Dictation.download(f.name, f.url, f.sha256, f.bytes)
-      before += f.bytes
+    if (!store.installed.includes(VAD.name)) {
+      await Dictation.download(VAD.name, VAD.url, VAD.sha256, VAD.bytes)
+      before = VAD.bytes
     }
+    await Dictation.download(file.name, file.url, file.sha256, file.bytes)
     return true
   } catch (e: any) {
     if (e?.code !== 'ERR_CANCELLED') {
@@ -160,8 +128,6 @@ export function stopDownload () {
   if (!d || !Dictation) return
   const p = packById(d.pack)
   try {
-    const lib = library()
-    if (lib) Dictation.stopDownload(lib.name)
     Dictation.stopDownload(VAD.name)
     if (p) Dictation.stopDownload(packFile(p).name)
   } catch {}
@@ -178,7 +144,7 @@ function askDownload (p: Pack, lang: string): Promise<boolean> {
   return new Promise(resolve => {
     Alert.alert(
       `Download ${name} dictation?`,
-      `Dictation runs on this phone, so what you say stays on it. It needs a ${megabytes(downloadBytes(p))} download, once.` +
+      `Dictation runs on this phone, so what you say stays on it. It needs a ${megabytes(p.bytes + VAD.bytes)} speech model, downloaded once.` +
         (p.langs.length > 1 ? ` The same model also types ${packLanguages(p, lang)}.` : ''),
       [
         { text: 'Not now', style: 'cancel', onPress: () => resolve(false) },
@@ -292,17 +258,8 @@ export function useDictation ({ value, onChange, selection }: Options) {
     try {
       if (!(await microphoneAllowed())) return setState('idle')
       if (!packInstalled(pack)) {
-        // Only the library missing (a newer one came with an app update): the person already
-        // said yes to this language, so it downloads without asking again.
-        const modelsHere = store.installed.includes(packFile(pack).name) && store.installed.includes(VAD.name)
-        if (!modelsHere && !(await askDownload(pack, lang))) return setState('idle')
+        if (!(await askDownload(pack, lang))) return setState('idle')
         if (!(await downloadPack(pack))) return setState('idle')
-      }
-      const why = loadLibrary()
-      if (why) {
-        setState('idle')
-        toast(`Couldn't start dictation: ${why}`, true)
-        return
       }
       const sid = `d${Date.now().toString(36)}${++seq}`
       const v = latest.current

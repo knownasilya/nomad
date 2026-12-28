@@ -9,9 +9,9 @@ import java.security.DigestInputStream
 import java.security.MessageDigest
 import java.util.zip.GZIPInputStream
 
-// The speech models and the dictation library, kept in the app's own files (filesDir/dictation).
-// Each is downloaded gzipped, checked against the SHA-256 lib/dictation.ts or lib/dictationLibrary.ts
-// pins for it (of the gzipped bytes), and unzipped as it arrives. A file is only ever there whole: it is written
+// The speech models, kept in the app's own files (filesDir/dictation). Each is downloaded gzipped,
+// checked against the SHA-256 lib/dictation.ts pins for it (of the gzipped bytes, as TinyASR's
+// repository has them), and unzipped as it arrives. A file is only ever there whole: it is written
 // beside its name and renamed once its hash matches.
 class ModelFiles(private val dir: File) {
   class Cancelled : IOException("Download stopped")
@@ -46,7 +46,7 @@ class ModelFiles(private val dir: File) {
     }
     try {
       val code = conn.responseCode
-      if (code !in 200..299) throw IOException("The server answered $code")
+      if (code !in 200..299) throw IOException("The model server answered $code")
       val total = conn.contentLengthLong.takeIf { it > 0 } ?: bytes
       val digest = MessageDigest.getInstance("SHA-256")
       var received = 0L
@@ -81,8 +81,8 @@ class ModelFiles(private val dir: File) {
         while (hashed.read(rest) >= 0) { }
       }
       val hex = digest.digest().joinToString("") { "%02x".format(it) }
-      if (!hex.equals(sha256, ignoreCase = true)) throw IOException("The download didn't match its checksum")
-      if (!part.renameTo(target)) throw IOException("Couldn't save the download")
+      if (!hex.equals(sha256, ignoreCase = true)) throw IOException("The downloaded model didn't match its checksum")
+      if (!part.renameTo(target)) throw IOException("Couldn't save the model")
       progress(received, total)
     } catch (e: Throwable) {
       part.delete()
