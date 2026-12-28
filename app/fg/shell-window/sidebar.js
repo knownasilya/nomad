@@ -187,6 +187,7 @@ class ShellWindowSidebar extends LitElement {
     this._viewTimer = null;
     this._downloadsEvents = null;
     this._onDownloadUpdate = this._onDownloadUpdate.bind(this);
+    this._onDownloadsRemoved = this._onDownloadsRemoved.bind(this);
     this.sidebarSide = 'left';
     this.sidebarWidth = 220;
     this.collapsedGroups = new Set();
@@ -627,6 +628,7 @@ class ShellWindowSidebar extends LitElement {
     if (this._downloadsEvents) {
       this._downloadsEvents.removeEventListener('updated', this._onDownloadUpdate);
       this._downloadsEvents.removeEventListener('done', this._onDownloadUpdate);
+      this._downloadsEvents.removeEventListener('removed', this._onDownloadsRemoved);
       this._downloadsEvents = null;
     }
   }
@@ -1156,6 +1158,7 @@ class ShellWindowSidebar extends LitElement {
       this._downloadsEvents = fromEventStream(bg.downloads.createEventsStream());
       this._downloadsEvents.addEventListener('updated', this._onDownloadUpdate);
       this._downloadsEvents.addEventListener('done', this._onDownloadUpdate);
+      this._downloadsEvents.addEventListener('removed', this._onDownloadsRemoved);
     }
     this.requestUpdate();
   }
@@ -1171,6 +1174,13 @@ class ShellWindowSidebar extends LitElement {
       this._downloadsList = list;
     }
     this.requestUpdate();
+  }
+
+  // Downloads left the list (removed, or the Downloads page's Clear all).
+  _onDownloadsRemoved({ ids } = {}) {
+    if (!this._downloadsList) return;
+    const gone = new Set(ids || []);
+    this._downloadsList = this._downloadsList.filter((d) => !gone.has(d.id));
   }
 
   _renderDownloads() {

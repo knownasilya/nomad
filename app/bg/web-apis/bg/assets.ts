@@ -529,7 +529,7 @@ export async function addDownloadToAssets(spaceId, { file, name, sourceUrl }: { 
   const type = as.mimeOf(name, '');
   const picture =
     stat.size <= MAX_DOWNLOAD_THUMB_SOURCE ? pictureOf(await fs.promises.readFile(file), type) : { thumbFile: null, width: 0, height: 0 };
-  return addTo(place, {
+  const rec = await addTo(place, {
     stored: { file, bytes: stat.size },
     name,
     mime: type,
@@ -538,6 +538,7 @@ export async function addDownloadToAssets(spaceId, { file, name, sourceUrl }: { 
     thumbFile: picture.thumbFile,
     sourceUrl,
   });
+  return { id: rec.id, spaceName: vaultApps.spaceNameOf(space) || null };
 }
 
 // The largest picture whose thumbnail addDownloadToAssets makes itself (it reads the whole file).

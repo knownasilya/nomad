@@ -16,7 +16,8 @@ export interface DownloadView {
   dismissed?: boolean;
   // Saved straight into Assets ("Save Link to Assets"): there's no file of its own to open.
   toAssets?: boolean;
-  asset?: { state: 'adding' | 'added' | 'failed'; id?: string; error?: string } | null;
+  asset?: { state: 'adding' | 'added' | 'failed'; id?: string; error?: string; spaceName?: string | null } | null;
+  folder?: string; // the folder it was saved in, '~' for home ('' when it went straight to Assets)
 }
 
 /** How many downloads the card lists before it says "N more". */

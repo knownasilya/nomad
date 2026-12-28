@@ -1007,6 +1007,14 @@ the Assets of the Space it was downloaded in with `nomad.downloads.addToAssets` 
 `assets.ts` `addDownloadToAssets`), and the page menu's Save Link/Image/Video/Audio to Assets downloads
 to a temporary file that goes once it's in (`toAssets`).
 
+The list is kept across restarts in `<userData>/downloads.json` (newest `KEEP_DOWNLOADS`, loaded as
+dismissed so the card stays empty). My Library → Downloads (`library/js/views/downloads.js`, rules
+`library/js/lib/download-list.js`, tests `tests/unit/download-list.test.js`) groups it by day, shows
+each one's time on a 12-hour clock, and where it went: a folder chip (`folder`, the save folder with
+`~` for home) and an Assets chip with the Space's name. **Clear all** (`nomad.downloads.clearFinished`)
+takes every download that isn't running off the list and never touches a file; it and `remove` emit
+`removed`, which the shell window and the sidebar's downloads view listen to.
+
 ### Desktop notifications
 
 The desktop shows OS notifications for three things, each with a switch in Settings → Notifications

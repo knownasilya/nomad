@@ -100,7 +100,7 @@ class ShellWindowDownloadCard extends LitElement {
 
   _renderButton(action, d) {
     const label = action === 'folder' ? 'Show in folder' : 'Add to Assets';
-    const icon = action === 'folder' ? 'fa-folder-open' : 'fa-photo-video';
+    const icon = action === 'folder' ? 'fa-folder-open' : 'fa-images';
     return html`
       <button
         class="icon-btn action"
@@ -117,7 +117,7 @@ class ShellWindowDownloadCard extends LitElement {
   _iconName(d, missing) {
     if (missing) return 'fa-exclamation-circle';
     if (d.asset?.state === 'adding') return 'fa-spinner fa-spin';
-    if (d.asset?.state === 'added') return 'fa-photo-video';
+    if (d.asset?.state === 'added') return 'fa-images';
     if (d.asset?.state === 'failed') return 'fa-exclamation-circle';
     if (d.state === 'progressing') return d.isPaused ? 'fa-pause' : 'fa-arrow-down';
     if (d.state === 'completed') return 'fa-check';

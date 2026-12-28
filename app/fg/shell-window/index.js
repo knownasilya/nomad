@@ -186,6 +186,10 @@ class ShellWindowUI extends LitElement {
     events.addEventListener('new-download', onChange);
     events.addEventListener('updated', onChange);
     events.addEventListener('done', onChange);
+    events.addEventListener('removed', ({ ids } = {}) => {
+      const gone = new Set(ids || []);
+      this.downloads = this.downloads.filter((d) => !gone.has(d.id));
+    });
     try {
       const list = await bg.downloads.getDownloads();
       let merged = list.slice().reverse();

@@ -44,6 +44,7 @@ const watchedSessions = new WeakSet<Session>();
 const pendingSaves = new Map<string, ListenerOpts>();
 
 export function setup() {
+  loadList();
   watchSession(session.defaultSession);
   app.on('session-created', (sess) => watchSession(sess));
 }
@@ -59,6 +60,7 @@ export const WEBAPI = {
   showInFolder,
   dismiss,
   addToAssets,
+  clearFinished,
 };
 
 interface ListenerOpts {
@@ -179,6 +181,7 @@ function onWillDownload(item, wc: WebContents) {
 
     // replace entry with a clone that captures the final state
     downloads.splice(downloads.indexOf(item), 1, capture(item, overrides));
+    saveListSoon();
 
     refreshStopButtons();
 
@@ -290,6 +293,8 @@ function remove(id) {
   var download = downloads.find((d) => d.id == id);
   if (download && download.getState() != 'progressing') {
     downloads.splice(downloads.indexOf(download), 1);
+    downloadsEvents.emit('removed', { ids: [download.id] });
+    saveListSoon();
   }
   return Promise.resolve();
 }
@@ -337,6 +342,17 @@ function showInFolder(id) {
   });
 }
 
+// The Downloads page's Clear all: every download that isn't running leaves the list. The files stay
+// where they are (and in Assets).
+function clearFinished() {
+  const gone = downloads.filter((d) => d.getState() != 'progressing');
+  if (!gone.length) return Promise.resolve(0);
+  downloads = downloads.filter((d) => d.getState() == 'progressing');
+  downloadsEvents.emit('removed', { ids: gone.map((d) => d.id) });
+  saveListSoon();
+  return Promise.resolve(gone.length);
+}
+
 // The user dismissed these from the shell window's card (or saw them from its download button):
 // they stay on the Downloads page, but the card and button leave them out.
 function dismiss(ids) {
@@ -345,8 +361,9 @@ function dismiss(ids) {
     const d = downloads.find((x) => x.id == id);
     if (!d || d.dismissed) continue;
     d.dismissed = true;
-    downloadsEvents.emit('updated', toJSON(d, d.overrides));
+    downloadsEvents.emit('updated', toJSON(d));
   }
+  saveListSoon();
   return Promise.resolve();
 }
 
@@ -359,7 +376,8 @@ async function addToAssets(id) {
   if (d.asset?.state === 'adding' || d.asset?.state === 'added') return d.asset;
   const setAsset = (asset) => {
     d.asset = asset;
-    downloadsEvents.emit('updated', toJSON(d, d.overrides));
+    downloadsEvents.emit('updated', toJSON(d));
+    saveListSoon();
   };
   setAsset({ state: 'adding' });
   try {
@@ -368,7 +386,7 @@ async function addToAssets(id) {
       name: d.name,
       sourceUrl: d.sourceUrl || d.getURL(),
     });
-    setAsset({ state: 'added', id: rec.id });
+    setAsset({ state: 'added', id: rec.id, spaceName: rec.spaceName });
     if (d.toAssets) await fs.promises.rm(d.getSavePath(), { force: true }).catch(() => {});
     return d.asset;
   } catch (e: any) {
@@ -400,7 +418,21 @@ function toJSON(item, overrides?: any) {
     dismissed: !!item.dismissed,
     toAssets: !!item.toAssets,
     asset: item.asset || null,
+    // where the file went: its folder ('~/' for the home folder), shown on the Downloads page
+    folder: folderOf(item.getSavePath?.() || ''),
   };
+}
+
+// The folder a file was saved in, with the home folder as '~' ("~/Downloads"). Nothing for a file
+// saved straight to Assets, whose temporary copy isn't the user's.
+function folderOf(savePath: string): string {
+  if (!savePath) return '';
+  if (savePath.startsWith(path.join(app.getPath('temp'), 'nomad-downloads-to-assets'))) return '';
+  const dir = path.dirname(savePath);
+  const home = app.getPath('home');
+  if (dir === home) return '~';
+  if (dir.startsWith(home + path.sep)) return '~' + dir.slice(home.length);
+  return dir;
 }
 
 function sizeOfItem(item) {
@@ -411,26 +443,82 @@ function sizeOfItem(item) {
   });
 }
 
+// A finished download as a plain record with the getters the rest of this module reads, from a live
+// item that just ended or from the list kept on disk.
+function captured(rec) {
+  const item: any = { ...rec };
+  item.getURL = () => item.url;
+  item.getState = () => item.state;
+  item.isPaused = () => false;
+  item.getReceivedBytes = () => item.receivedBytes;
+  item.getTotalBytes = () => item.totalBytes;
+  item.getSavePath = () => item.savePath || '';
+  item.downloadSpeed = () => 0;
+  return item;
+}
+
 // create a capture of the final state of an item
 function capture(item, overrides?: any) {
-  var savePath = item.getSavePath();
-  var dlspeed = item.download;
-  const kept = {
+  return captured({
+    ...toJSON(item, overrides),
+    savePath: item.getSavePath(),
     sourceId: item.sourceId,
     sourceUrl: item.sourceUrl,
     spaceId: item.spaceId,
-    overrides,
+  });
+}
+
+// The finished downloads are kept in <userData>/downloads.json, so the Downloads page still lists them
+// (with their dates and where they went) after a restart. Only on this computer; the newest
+// KEEP_DOWNLOADS. The card and the navbar button never bring back one from before.
+const KEEP_DOWNLOADS = 300;
+let saveTimer: NodeJS.Timeout | null = null;
+
+function listFile() {
+  return path.join(app.getPath('userData'), 'downloads.json');
+}
+
+function recordOf(d) {
+  const asset = d.asset?.state === 'adding' ? null : d.asset || null;
+  return {
+    id: d.id,
+    name: d.name,
+    url: d.url,
+    state: d.state,
+    receivedBytes: d.receivedBytes,
+    totalBytes: d.totalBytes,
+    startTime: d.startTime,
+    toAssets: !!d.toAssets,
+    asset,
+    savePath: d.toAssets ? '' : d.savePath || '',
+    sourceUrl: d.sourceUrl || '',
+    spaceId: d.spaceId ?? null,
   };
-  item = toJSON(item, overrides);
-  Object.assign(item, kept);
-  item.getURL = () => item.url;
-  item.getState = () => (overrides === true ? 'completed' : item.state);
-  item.isPaused = () => false;
-  item.getReceivedBytes = () => (overrides ? overrides.receivedBytes : item.receivedBytes);
-  item.getTotalBytes = () => (overrides ? overrides.totalBytes : item.totalBytes);
-  item.getSavePath = () => savePath;
-  item.downloadSpeed = () => dlspeed;
-  return item;
+}
+
+function saveListSoon() {
+  if (saveTimer) clearTimeout(saveTimer);
+  saveTimer = setTimeout(() => {
+    saveTimer = null;
+    const done = downloads.filter((d) => d.getState() !== 'progressing' && d.name).map(recordOf);
+    fs.promises
+      .writeFile(listFile(), JSON.stringify(done.slice(-KEEP_DOWNLOADS)))
+      .catch((e) => logger.warn('Saving the downloads list failed', { error: e?.message }));
+  }, 500);
+}
+
+function loadList() {
+  try {
+    const recs = JSON.parse(fs.readFileSync(listFile(), 'utf8'));
+    if (!Array.isArray(recs)) return;
+    const known = new Set(downloads.map((d) => d.id));
+    const old = recs
+      .filter((r) => r && typeof r.id === 'string' && typeof r.name === 'string' && !known.has(r.id))
+      .map((r) => captured({ ...r, isPaused: false, downloadSpeed: 0, dismissed: true }));
+    downloads.unshift(...old);
+  } catch {
+    // no list yet
+  }
 }
 
 // sum of received bytes
