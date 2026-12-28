@@ -11,6 +11,7 @@ import crypto from 'crypto';
 import { getDomain } from 'tldts';
 import * as store from '../passwords/store';
 import * as unlock from '../passwords/unlock';
+import * as passwordSync from '../lib/sealed-sync';
 import * as P from '../../lib/passwords';
 import * as modals from './subwindows/modals';
 import * as tabManager from './tabs/manager';
@@ -26,6 +27,7 @@ const siteOf = (host: string) => getDomain(host, { allowPrivateDomains: true }) 
 export function setup() {
   store.load().catch(() => {});
   unlock.setup();
+  passwordSync.setup();
   ipcMain.on('nomad-passwords:submitted', (e, login) => {
     onSubmitted(e, login).catch((err) => logger.warn('Couldn’t offer to save a password', { error: err?.message }));
   });

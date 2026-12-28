@@ -6,9 +6,11 @@ import { repeat } from 'nomad://app-stdlib/vendor/lit-element/lit-html/directive
 import * as toast from 'nomad://app-stdlib/js/com/toast.js';
 import modsCSS from '../../css/views/mods.css.js';
 import secretsCSS from '../../css/views/secrets.css.js';
+import '../com/sealed-sync.js';
 import passkeysCSS from '../../css/views/passkeys.css.js';
 
-// The passkeys Nomad keeps for websites on this computer (bg/passkeys/store.js, ADR-0049). Sites make
+// The passkeys Nomad keeps for websites (bg/passkeys/store.js, ADR-0049), synced with the user's
+// other computers (com/sealed-sync.js). Sites make
 // them in Nomad's own prompt when you sign up or add a passkey to your account; this page lists them
 // by site and deletes them. A key never leaves the keychain, and nothing here can show one.
 //
@@ -72,10 +74,12 @@ export class PasskeysView extends LitElement {
       <link rel="stylesheet" href="nomad://app-stdlib/css/fontawesome.css" />
       <div class="intro">
         A passkey signs you in to a website without a password. When a site offers to make one, Nomad
-        saves it here, and asks you before any site uses it. Passkeys stay on this computer, encrypted
-        with its keychain: they don’t sync to your other devices or go into shared spaces. To sign in
-        with a passkey you keep somewhere else, pick “Use a phone or security key” in the prompt.
+        saves it here, and asks you before any site uses it. Passkeys are encrypted with this
+        computer’s keychain, and with sync on they reach your other computers sealed with a key only
+        those computers hold. They never go into shared spaces. To sign in with a passkey you keep
+        somewhere else, pick “Use a phone or security key” in the prompt.
       </div>
+      ${this.status.ok ? html`<sealed-sync-switch class="sync"></sealed-sync-switch>` : ''}
       ${this.status.ok ? '' : html`<div class="notice">${this.status.reason}</div>`}
       ${this.site
         ? html`<div class="toolbar">

@@ -1,4 +1,5 @@
-// Websites' passwords that Nomad keeps on this computer (bg/passwords/store.ts, #303, ADR-0056),
+// Websites' passwords that Nomad keeps (bg/passwords/store.ts, #303, ADR-0056) and syncs with the
+// user's other computers (bg/lib/sealed-sync.ts),
 // for My Library → Passwords. list() never carries a password; reveal() and copy() are My Library's Show
 // and Copy, and only nomad://library may call them.
 export default {
@@ -13,5 +14,7 @@ export default {
   setOfferSave: 'promise', // (on)
   getTouchId: 'promise', // -> { mac, available, on }
   setTouchId: 'promise', // (on): turning it off asks for Touch ID
-  watch: 'readable', // 'changed'
+  getSync: 'promise', // -> { on, state, computers, at }: passwords, passkeys and Secrets synced with the user's other computers
+  setSync: 'promise', // (on) -> the same (nomad://library only)
+  watch: 'readable', // 'changed': a password, a Never site or the sync's status
 };

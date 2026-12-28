@@ -1,6 +1,7 @@
-// Passkeys (ADR-0049): the WebAuthn passkeys Nomad keeps for websites, on this computer only. Each
-// private key is a P-256 key encrypted with the OS keychain (Electron safeStorage), like Secrets
-// (ADR-0033): not in the Vault, not in a drive, never synced to the user's other Devices.
+// Passkeys (ADR-0049): the WebAuthn passkeys Nomad keeps for websites. Each private key is a P-256
+// key encrypted with the OS keychain (Electron safeStorage), like Secrets (ADR-0033). This file is
+// this computer's copy; bg/lib/sealed-sync.ts keeps it in step with the user's other computers
+// through the Vault, sealed with a key only they hold (ADR-0056 amendment, shared/sealed-sync.mjs).
 //
 //   <userData>/passkeys.json   { version: 1, passkeys: [{ ...record, key: <base64 ciphertext> }] }
 //
@@ -16,7 +17,8 @@ import * as rules from '../../../shared/passkeys.mjs';
 
 const FILE = 'passkeys.json';
 
-// Emits 'changed' when a passkey is made, used or removed.
+// Emits 'changed' when a passkey is made, used or removed; with { synced: true } when the change
+// came from another computer (applySynced).
 export const events = new EventEmitter();
 
 /** @type {Map<string, { rec: any, key: string }>} id -> record and its encrypted key (base64) */
@@ -160,6 +162,56 @@ export function remove(id) {
     if (!passkeys.delete(id)) throw new Error('No such passkey');
     await persist();
     events.emit('changed');
+  });
+}
+
+// For the sealed sync (bg/lib/sealed-sync.ts): one item per account on a site, with its key.
+const syncName = (rec) => `${rec.rpId}\n${rec.userId}`;
+
+export async function syncList() {
+  await load();
+  const out = [];
+  for (const { rec, key } of passkeys.values()) {
+    try {
+      const pkcs8 = (await safeStorage.decryptStringAsync(Buffer.from(key, 'base64'))).result;
+      out.push({ name: syncName(rec), data: { rec, pkcs8 }, stamp: rec.lastUsedAt || rec.createdAt });
+    } catch {} // a key this keychain can't open any more stays here
+  }
+  return out;
+}
+
+// Passkeys made, used or removed on another computer.
+export function applySynced({ upserts = [], removes = [] } = {}) {
+  return serial(async () => {
+    const status = await encryptionStatus();
+    if (!status.ok) throw new Error(status.reason);
+    let changed = false;
+    for (const item of upserts) {
+      const rec = item?.data?.rec;
+      const pkcs8 = item?.data?.pkcs8;
+      if (!rules.isPasskey(rec) || typeof pkcs8 !== 'string' || item.name !== syncName(rec)) continue;
+      try {
+        crypto.createPrivateKey({ key: Buffer.from(pkcs8, 'base64'), format: 'der', type: 'pkcs8' });
+      } catch {
+        continue;
+      }
+      for (const old of rules.replacedBy([...passkeys.values()].map((p) => p.rec), rec.rpId, rec.userId))
+        passkeys.delete(old.id);
+      const key = (await safeStorage.encryptStringAsync(pkcs8)).toString('base64');
+      passkeys.set(rec.id, { rec: rules.makePasskey(rec), key });
+      changed = true;
+    }
+    for (const name of removes) {
+      for (const p of [...passkeys.values()]) {
+        if (syncName(p.rec) === name) {
+          passkeys.delete(p.rec.id);
+          changed = true;
+        }
+      }
+    }
+    if (!changed) return;
+    await persist();
+    events.emit('changed', { synced: true });
   });
 }
 

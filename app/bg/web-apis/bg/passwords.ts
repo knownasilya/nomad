@@ -1,4 +1,5 @@
-// Internal web API: nomad.passwords — My Library → Passwords (#303, ADR-0056). Available only to
+// Internal web API: nomad.passwords — My Library → Passwords (#303, ADR-0056), and their sync
+// with the user's other computers (getSync/setSync, ADR-0056 amendment). Available only to
 // nomad:// pages; reading a password and every change only to nomad://library. Websites get a
 // password only when the user fills one in from the context menu (bg/ui/passwords.ts). No AI turn
 // or Job has a way to this.
@@ -7,6 +8,7 @@ import { EventEmitter } from 'events';
 import { clipboard } from 'electron';
 import * as store from '../../passwords/store';
 import * as unlock from '../../passwords/unlock';
+import * as passwordSync from '../../lib/sealed-sync';
 import * as settingsDb from '../../dbs/settings';
 import { hostOf } from '../../../lib/passwords';
 
@@ -81,11 +83,26 @@ export default {
     await unlock.setOn(!!on);
   },
 
+  // -> { on, state, computers, at }: syncing with the user's other computers (lib/sealed-sync.ts).
+  async getSync() {
+    return passwordSync.getStatus();
+  },
+
+  async setSync(on) {
+    assertLibrary(this);
+    await passwordSync.setOn(!!on);
+    return passwordSync.getStatus();
+  },
+
   watch() {
     const emitter: any = new EventEmitter();
     const changed = () => emitter.emit('changed', {});
     store.events.on('changed', changed);
-    emitter.close = () => store.events.removeListener('changed', changed);
+    passwordSync.events.on('changed', changed);
+    emitter.close = () => {
+      store.events.removeListener('changed', changed);
+      passwordSync.events.removeListener('changed', changed);
+    };
     return emitter;
   },
 };
