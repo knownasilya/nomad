@@ -1,0 +1,23 @@
+[package]
+name = "nomad-dictation"
+version = "0.1.0"
+edition = "2024"
+# Links tinyasr (GPL-3.0-or-later), so the library this builds is GPL-3.0-or-later too.
+license = "GPL-3.0-or-later"
+publish = false
+
+[lib]
+name = "nomaddictation"
+crate-type = ["cdylib"]
+
+[dependencies]
+tinyasr = "=0.1.0"
+jni = { version = "0.21", default-features = false }
+libc = "0.2"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+panic = "abort"
+strip = true

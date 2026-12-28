@@ -3,6 +3,7 @@ import { ActivityIndicator, AppState, Linking, Modal, Platform, Pressable, Scrol
 import { SafeAreaView } from 'react-native-safe-area-context'
 import ScreenHeader from './ScreenHeader'
 import { ListSection, ListRow, SwitchRow } from './List'
+import DictationSettings from './DictationSettings'
 import { useTheme, type Theme } from '../lib/theme'
 import type { Backend } from '../lib/useBackend'
 import { useDesktopUpdates } from '../lib/deviceUpdates'
@@ -76,6 +77,7 @@ export default function Settings ({ visible, onClose, onOpenDevices, onOpenHosti
               divider={defaultBrowser.supported}
             />
           </ListSection>
+          <DictationSettings />
           <ListSection title='Open tabs'>
             <SwitchRow
               icon='clone'

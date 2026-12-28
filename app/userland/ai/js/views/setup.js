@@ -1,6 +1,7 @@
 import { LitElement, html } from 'nomad://app-stdlib/vendor/lit-element/lit-element.js';
 import viewCSS from '../../css/views/setup.css.js';
 import * as toast from 'nomad://app-stdlib/js/com/toast.js';
+import './dictation.js';
 
 // The AI's setup: which runtime and model chat uses, OpenAI-compatible servers, sharing this
 // device's AI with the user's other devices, and naming sites. It was Settings → AI; Settings now
@@ -218,6 +219,7 @@ class AiSetupView extends LitElement {
           </p>
         </div>
       </div>
+      <ai-dictation-settings></ai-dictation-settings>
     `;
   }
 

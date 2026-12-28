@@ -49,6 +49,7 @@ const GLOBAL_SETTINGS = new Set([
   'ai_memory',
   'ai_reader_topics',
   'ai_note_topics',
+  'dictation_language',
   'ai_sidebar_width',
   'cert_exceptions',
   'crawler_enabled',
@@ -177,6 +178,8 @@ export const setup = async function (opts: { userDataPath: string; homePath?: st
     ai_reader_topics: 1,
     // The AI sorts Notes into topics (bg/web-apis/bg/note-topics.ts, ADR-0035).
     ai_note_topics: 1,
+    // The AI Sidebar's dictation language (bg/dictation): '' is the computer's own language.
+    dictation_language: '',
     // The drive editor is VS Code's workbench (nomad://editor/vscode/) when on, else the classic
     // editor (Settings → Experimental).
     editor_vscode: 0,

@@ -15,6 +15,7 @@ import secretsManifest from '../manifests/internal/secrets';
 import passkeysManifest from '../manifests/internal/passkeys';
 import passwordsManifest from '../manifests/internal/passwords';
 import machinesManifest from '../manifests/internal/machines';
+import dictationManifest from '../manifests/internal/dictation';
 import objectsDevtoolsManifest from '../manifests/internal/objects-devtools';
 import browserImportManifest from '../manifests/internal/browser-import';
 import webmcpDevtoolsManifest from '../manifests/internal/webmcp';
@@ -46,6 +47,7 @@ export const setup = function (rpc) {
   const passkeysRPC = rpc.importAPI('passkeys', passkeysManifest, opts);
   const passwordsRPC = rpc.importAPI('passwords', passwordsManifest, opts);
   const machinesRPC = rpc.importAPI('machines', machinesManifest, opts);
+  const dictationRPC = rpc.importAPI('dictation', dictationManifest, opts);
   const objectsDevtoolsRPC = rpc.importAPI('objects-devtools', objectsDevtoolsManifest, opts);
   const browserImportRPC = rpc.importAPI('browser-import', browserImportManifest, opts);
   const webmcpRPC = rpc.importAPI('webmcp-devtools', webmcpDevtoolsManifest, opts);
@@ -95,6 +97,9 @@ export const setup = function (rpc) {
   // run() gives an EventTarget: 'out' ({ stream, text }) while it runs, then 'done' ({ exitCode, … })
   // or 'failed' ({ message }). close() stops the program.
   internal.machines.run = (command, o) => fromEventStream(machinesRPC.run(command, o));
+  internal.dictation = Object.assign({}, dictationRPC);
+  internal.dictation.watch = () => fromEventStream(dictationRPC.watch());
+  internal.dictation.start = (id, lang) => fromEventStream(dictationRPC.start(id, lang));
   internal.browserImport = Object.assign({}, browserImportRPC);
   internal.webmcp = Object.assign({}, webmcpRPC);
   internal.webmcp.watch = () => fromEventStream(webmcpRPC.watch());
