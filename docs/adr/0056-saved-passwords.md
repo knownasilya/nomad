@@ -158,6 +158,7 @@ update to sync with it.
   no box.
 - **Passwords only.** The phone keeps saved logins and the Never list. Passkeys and secrets are left
   in the Vault as they are (when the phone makes a new key it re-seals them too, as any holder must).
+  It holds the same sync key as the computers, so it could open them: only what it keeps differs.
   The phone doesn't save new passwords or fill them in pages yet; it shows, copies and deletes them.
 - **Its copy.** `<storage>/sealed-sync.json` holds the engine's state and the logins, sealed whole
   with `crypto_secretbox` under a local key. The key lives in Android's keystore (expo-secure-store)
@@ -166,8 +167,9 @@ update to sync with it.
   was cleared) is dropped whole, state too, so the next round pulls everything again and deletes
   nothing.
 - **Switch.** "Keep my passwords on this phone" (My Library → More → Passwords), on by default.
-  Off deletes the phone's box and key records and its copy; the next computer to sync rotates the
-  key. Unlinking the phone deletes the copy.
+  Off deletes the phone's box and key records and its copy, so the computers seal nothing more to it.
+  No new key is made: the phone is still listed, and the key it had went with its copy. Removing the
+  phone in Settings → Devices does make one. Unlinking the phone deletes the copy.
 - **Reading one.** Show and Copy ask for the phone's own lock first (expo-local-authentication); one
   unlock lasts a minute. A phone with no lock set up doesn't ask.
 - **Code.** `mobile/backend/lib/sealed-sync.mjs` (`RPC_APPS` `passwords`), `mobile/lib/sealedSyncKey.ts`,
