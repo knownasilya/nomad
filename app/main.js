@@ -10,7 +10,7 @@ process.noAsar = true;
 // It doesn't have any windows which you can see on screen, but we can open
 // window from here.
 
-import { app, protocol, nativeTheme, BrowserWindow } from 'electron';
+import { app, protocol, nativeTheme } from 'electron';
 import { join } from 'path';
 import { pathToFileURL } from 'url';
 
@@ -41,7 +41,6 @@ import * as webapis from './bg/web-apis/bg';
 import * as initWindow from './bg/ui/init-window';
 import { runSetupFlow } from './bg/ui/setup-flow';
 import * as windows from './bg/ui/windows';
-import * as tabManager from './bg/ui/tabs/manager';
 import * as windowMenu from './bg/ui/window-menu';
 import registerContextMenu from './bg/ui/context-menu';
 import * as highlights from './bg/ui/highlights';
@@ -60,6 +59,7 @@ import * as inbox from './bg/hyper/inbox';
 import { createQuitTeardown } from './bg/quit-teardown.mjs';
 import * as vouches from './bg/ui/vouches';
 import * as desktopNotifications from './bg/ui/desktop-notifications';
+import * as notificationOpen from './bg/ui/notification-open';
 import * as deviceActivity from './bg/ui/device-activity';
 import * as trayIcon from './bg/ui/tray-icon';
 import * as downloads from './bg/ui/downloads';
@@ -247,11 +247,8 @@ app.on('ready', async function () {
   // a notification opens the Conversation.
   inbox.setup({
     open: (personaId, from) => {
-      const win = BrowserWindow.getFocusedWindow() || BrowserWindow.getAllWindows()[0];
-      if (!win) return;
-      win.show();
       const q = `persona=${encodeURIComponent(personaId)}&with=${encodeURIComponent(from)}`;
-      tabManager.create(win, `nomad://messages/?${q}`, { setActive: true });
+      notificationOpen.openForNotification(`nomad://messages/?${q}`);
     },
   });
   // Vouches between Personas (ADR-0045): taken in from Messages, checked, and guarded.
@@ -283,19 +280,14 @@ app.on('ready', async function () {
   // A computer that paired into a Vault merges its own Personal Space into the Vault's, once.
   personalMerge.watch();
   // OS notifications for Job results, shared-Space notices, and permission prompts nobody sees
-  // (Settings → Notifications). A click opens the Job, or brings Nomad forward.
+  // (Settings → Notifications). A click shows the tab that has its page, in that tab's Space, or
+  // opens the page, or brings Nomad forward (bg/ui/notification-open.ts).
   desktopNotifications.setup({
     reminders: remindersBetween,
-    openUrl: (url) => {
-      windows.ensureOneWindowExists();
-      const win = windows.getActiveWindow();
-      if (!win) return;
-      if (win.isMinimized()) win.restore();
-      win.show();
-      win.focus();
-      if (url) tabManager.create(win, url, { setActive: true });
-    },
+    openUrl: (url) => notificationOpen.openForNotification(url),
   });
+  // A click on a website's own notification shows its tab, in that tab's Space.
+  notificationOpen.setup();
   log.info('Starting the discovery crawler');
   crawlerHost.setup();
   log.info('Program setup complete');

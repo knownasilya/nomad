@@ -1012,6 +1012,14 @@ The desktop shows OS notifications for three things, each with a switch in Setti
   (`setPromptHook`) with the prompt's text (`renderPermDesc` with `textTag`), and the dock bounces
   (macOS) or the taskbar flashes until it's answered. A click brings the window and tab forward.
 
+A click on any of them, on a Message, or on a website's own notification shows the tab that already
+has its page, in whichever window and Space it is, switching that window to the tab's Space
+(`app/bg/ui/notification-open.ts`, `tabManager.showTab`; rules `app/lib/open-in-space.ts`, tests
+`tests/unit/open-in-space.test.js`, `notification-open.test.js`); only with no such tab does it open
+one in the Space in front. A website's notification is seen through the webview preload
+(`fg/webview-preload/notifications.ts`, which counts only a click the browser dispatched). A link from
+another app to a page pinned in another Space opens that Space too (`openPinnedLink`).
+
 A notification shows only on the Device the user is using (`shared/device-activity.mjs`, tests
 `tests/unit/device-activity.test.js`). Each Device sends how long ago it was last used (`activity:
 { idleMs }`) in its `nomad/device-presence` HELLO: a computer from the OS idle time

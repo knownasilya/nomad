@@ -53,8 +53,11 @@ vi.mock('../../app/bg/hyper/space-chat', () => ({ events: chatEvents }));
 vi.mock('../../app/bg/ui/permissions', () => ({ setPromptHook: (fn) => (hook = fn) }));
 let activeUrl = '';
 vi.mock('../../app/bg/ui/tabs/manager', () => ({
-  setActive: (win, tab) => activated.push([win.id, tab.id]),
   getActive: () => ({ url: activeUrl }),
+}));
+// A prompt's click shows its tab, in the tab's Space (tests/unit/notification-open.test.js).
+vi.mock('../../app/bg/ui/notification-open', () => ({
+  showTabForNotification: (win, tab) => activated.push([win.id, tab.id]),
 }));
 // Whether the user is on another of their Devices right now (bg/ui/device-activity.js).
 let here = true;
