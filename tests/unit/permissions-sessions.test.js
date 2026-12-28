@@ -104,4 +104,13 @@ describe('permission asks in every session', () => {
     expect(await ask(page(sess, undefined, { noTab: true }), 'media')).toBe(false);
     expect(prompts).toEqual([]);
   });
+
+  it("lets a site's Copy button write the clipboard in every Space, with no prompt", async () => {
+    const other = new FakeSession('persist:space-2');
+    open = [page(personal), page(other)];
+    await setup();
+    expect(await ask(page(personal), 'clipboard-sanitized-write')).toBe(true);
+    expect(await ask(page(other), 'clipboard-sanitized-write')).toBe(true);
+    expect(prompts).toEqual([]);
+  });
 });

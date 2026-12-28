@@ -125,6 +125,17 @@ export const PERMS = {
     requiresRefresh: false,
     experimental: false,
   },
+  // navigator.clipboard.write()/writeText(), Electron's name for it. Chrome lets a page copy with no
+  // prompt, and Chromium itself only lets it while the page has a click or key press to show for it.
+  // Left out of PERMS, it was refused with no prompt, so a site's Copy button failed with nothing shown.
+  // (Reading the clipboard, 'clipboard-read', stays refused.)
+  'clipboard-sanitized-write': {
+    persist: false,
+    idempotent: true,
+    alwaysAllow: true,
+    requiresRefresh: false,
+    experimental: false,
+  },
   openExternal: {
     persist: false,
     idempotent: false,
