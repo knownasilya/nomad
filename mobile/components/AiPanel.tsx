@@ -15,6 +15,8 @@ import ScreenHeader from './ScreenHeader'
 import IconButton from './IconButton'
 import Icon from './Icon'
 import Shimmer from './Shimmer'
+import DictationButton from './DictationButton'
+import { useDictation } from '../lib/useDictation'
 import ActionSheet, { type SheetAction } from './ActionSheet'
 import AiChats from './AiChats'
 import { newChatId, chatSuggestions, retryHistory, type AiChatData } from '../lib/aiChats'
@@ -373,6 +375,10 @@ export default function AiPanel ({ visible, onClose, url, title, space, spaceNs 
   // While the AI works, a message steers it; one with photos waits for the next turn (afterTurn).
   const canSend = !attaching && (!!input.trim() || attachments.length > 0)
 
+  // Dictation types into the message box. Send while it listens ends it, then sends what was said.
+  const dictation = useDictation({ value: input, onChange: setInput })
+  const [sendAfterDictation, setSendAfterDictation] = useState(false)
+
   const finishSteps = () => putSteps(finishedSteps(stepsRef.current))
   const endTurn = () => { settleAnswer(); settleLast(); setBusy(false); putSteps([]); handleRef.current = null }
   // Stopped or failed: what the AI never read goes back in the input, photos too, for the person to
@@ -388,6 +394,11 @@ export default function AiPanel ({ visible, onClose, url, title, space, spaceNs 
   }
 
   const send = () => {
+    if (dictation.active) {
+      setSendAfterDictation(true)
+      dictation.stop()
+      return
+    }
     const text = input.trim()
     if (!canSend) return
     if (busy && attachments.length) {
@@ -410,6 +421,12 @@ export default function AiPanel ({ visible, onClose, url, title, space, spaceNs 
     setAttachments([])
     startTurn([...messages, userMsg])
   }
+
+  useEffect(() => {
+    if (!sendAfterDictation || dictation.active) return
+    setSendAfterDictation(false)
+    send()
+  }, [sendAfterDictation, dictation.active]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // A suggestion on the empty panel goes as it is.
   const sendText = (text: string) => {
@@ -1057,8 +1074,8 @@ export default function AiPanel ({ visible, onClose, url, title, space, spaceNs 
             <TextInput
               style={s.input}
               value={input}
-              onChangeText={setInput}
-              placeholder={busy ? 'Steer the AI while it works…' : url ? 'Ask about this page, or anything…' : 'Ask anything…'}
+              onChangeText={(text) => { setInput(text); dictation.edited(text) }}
+              placeholder={dictation.hint ?? (busy ? 'Steer the AI while it works…' : url ? 'Ask about this page, or anything…' : 'Ask anything…')}
               placeholderTextColor={t.textMuted}
               multiline
               accessibilityLabel='Message the AI'
@@ -1073,6 +1090,7 @@ export default function AiPanel ({ visible, onClose, url, title, space, spaceNs 
                 size={18}
                 style={s.toolBtn}
               />
+              <DictationButton d={dictation} style={s.toolBtn} />
               {url ? (
                 // The tab the AI sees as the current one. The mark is green for a Drive.
                 <Pressable
@@ -1117,10 +1135,10 @@ export default function AiPanel ({ visible, onClose, url, title, space, spaceNs 
                 </TouchableOpacity>
               ) : (!busy || canSend) && (
                 <TouchableOpacity
-                  style={[s.sendBtn, !canSend && s.sendDisabled]}
+                  style={[s.sendBtn, !canSend && !dictation.active && s.sendDisabled]}
                   onPress={send}
                   onLongPress={() => showLabel(!busy ? 'Send' : attachments.length ? 'Send when the AI is done' : 'Send now')}
-                  disabled={!canSend}
+                  disabled={!canSend && !dictation.active}
                   accessibilityRole='button'
                   accessibilityLabel={!busy ? 'Send' : attachments.length ? 'Send when the AI is done, with its photos' : 'Send now; the AI reads it at its next step'}
                 >

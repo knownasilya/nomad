@@ -1,0 +1,116 @@
+import javax.inject.Inject
+
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+group = 'expo.modules.nomaddictation'
+version = '1.0.0'
+
+// The dictation library (../rust, a JNI bridge over tinyasr) is Rust, built here for every ABI the
+// app is built for, with the NDK's clang as the linker. It needs Rust (https://rustup.rs) on the
+// computer that builds the app; the Android targets are added on the first build.
+def rustOut = layout.buildDirectory.dir('rustJniLibs')
+
+android {
+  namespace "expo.modules.nomaddictation"
+  ndkVersion rootProject.ext.has('ndkVersion') ? rootProject.ext.ndkVersion : '27.1.12297006'
+  defaultConfig {
+    versionCode 1
+    versionName '1.0.0'
+  }
+  sourceSets {
+    main {
+      jniLibs.srcDirs += [rustOut.get().asFile]
+    }
+  }
+}
+
+abstract class CargoAndroidBuild extends DefaultTask {
+  @Inject abstract ExecOperations getExecOps()
+  @Inject abstract FileSystemOperations getFs()
+  @Input abstract ListProperty<String> getAbis()
+  @Input abstract Property<Integer> getApi()
+  @Internal abstract Property<File> getNdk()
+  @Internal abstract DirectoryProperty getCrate()
+  @InputFiles abstract ConfigurableFileCollection getSources()
+  @Internal abstract DirectoryProperty getTargetDir()
+  @OutputDirectory abstract DirectoryProperty getOut()
+
+  static final Map<String, String> TRIPLES = [
+    'arm64-v8a': 'aarch64-linux-android',
+    'armeabi-v7a': 'armv7-linux-androideabi',
+    'x86_64': 'x86_64-linux-android',
+    'x86': 'i686-linux-android'
+  ]
+  // The NDK's clang wrappers are named for the target (armv7a, not armv7) and API level.
+  static final Map<String, String> CLANG = [
+    'arm64-v8a': 'aarch64-linux-android',
+    'armeabi-v7a': 'armv7a-linux-androideabi',
+    'x86_64': 'x86_64-linux-android',
+    'x86': 'i686-linux-android'
+  ]
+
+  private String tool (String name) {
+    def home = System.getProperty('user.home')
+    def cargoHome = System.getenv('CARGO_HOME') ?: "$home/.cargo"
+    def win = System.getProperty('os.name').toLowerCase().contains('win')
+    def f = new File("$cargoHome/bin/$name${win ? '.exe' : ''}")
+    return f.exists() ? f.path : name
+  }
+
+  @TaskAction
+  void build () {
+    def os = System.getProperty('os.name').toLowerCase()
+    def win = os.contains('win')
+    def host = os.contains('mac') ? 'darwin-x86_64' : win ? 'windows-x86_64' : 'linux-x86_64'
+    def bin = new File(ndk.get(), "toolchains/llvm/prebuilt/$host/bin")
+    if (!bin.isDirectory()) throw new GradleException("Dictation: no NDK toolchain at $bin")
+    def triples = abis.get().collect { abi ->
+      def t = TRIPLES[abi]
+      if (t == null) throw new GradleException("Dictation: no Rust target for the ABI $abi")
+      t
+    }
+    def rustup = tool('rustup')
+    try {
+      execOps.exec { commandLine([rustup, 'target', 'add'] + triples) }
+    } catch (Exception e) {
+      logger.warn("Dictation: couldn't add the Rust targets with rustup (${e.message}); building with what is installed")
+    }
+    abis.get().each { abi ->
+      def triple = TRIPLES[abi]
+      def clang = new File(bin, "${CLANG[abi]}${api.get()}-clang${win ? '.cmd' : ''}").path
+      def env = triple.toUpperCase().replace('-', '_')
+      try {
+        execOps.exec {
+          workingDir crate.get().asFile
+          environment "CARGO_TARGET_${env}_LINKER", clang
+          environment "CC_${triple.replace('-', '_')}", clang
+          environment "AR_${triple.replace('-', '_')}", new File(bin, "llvm-ar${win ? '.exe' : ''}").path
+          environment 'CARGO_PROFILE_RELEASE_TRIM_PATHS', 'all'
+          commandLine tool('cargo'), 'build', '--release', '--locked', '--target', triple, '--target-dir', targetDir.get().asFile.path
+        }
+      } catch (Exception e) {
+        throw new GradleException("Dictation: building the Rust library for $abi failed. Is Rust installed (https://rustup.rs)? ${e.message}", e)
+      }
+      fs.copy {
+        from new File(targetDir.get().asFile, "$triple/release/libnomaddictation.so")
+        into new File(out.get().asFile, abi)
+      }
+    }
+  }
+}
+
+def buildDictationLibrary = tasks.register('buildDictationLibrary', CargoAndroidBuild) {
+  def archs = (findProperty('reactNativeArchitectures') ?: 'armeabi-v7a,x86,x86_64,arm64-v8a').toString()
+  abis.set(archs.split(',').collect { it.trim() }.findAll { it })
+  api.set(Math.max(24, (rootProject.ext.has('minSdkVersion') ? rootProject.ext.minSdkVersion : 24) as Integer))
+  ndk.set(provider { android.ndkDirectory })
+  crate.set(file('../rust'))
+  sources.from(fileTree('../rust') { exclude 'target/**' })
+  targetDir.set(layout.buildDirectory.dir('rustTarget'))
+  out.set(rustOut)
+}
+
+preBuild.dependsOn buildDictationLibrary
