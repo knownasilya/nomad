@@ -1552,6 +1552,13 @@ A web tab never hands a web page to another browser.
   listener that asks `RNCWebViewHooks.onLongClick`; `nomad-webview-windows` reads `hitTestResult` /
   `requestFocusNodeHref` and sends `onLinkMenu`. A drive page's loopback links show as hyper://
   (`menuLink`). Open in new tab adds a deferred tab next to this one.
+- **Download link and Save image** (rules `mobile/lib/download.ts`, tests
+  `tests/unit/mobile-download.test.js`): in the link menu, and in the tab's menu when its page is a file by
+  itself (`PAGE_FILE_JS`). Native, in `nomad-webview-windows`: `LinkDownloader.kt` asks the server for the
+  file's name and hands it to Android's DownloadManager (a drive's file, on the loopback gateway, is copied
+  into Download instead); `ImageSaver.kt` puts an image in Pictures/Nomad; both fetch with the tab's cookies
+  and user agent (`WebFetch.kt`). An inline `data:` image stays native (`heldDataImage`), and a blob: one
+  can't be saved.
 - **Pull down to reload.** A web or drive page reloads when pulled down at its top and let go past
   the line. react-native-webview has no Android pull to refresh, so `PULL_REFRESH_JS`
   (`mobile/lib/pullToRefresh.ts`, passive touch listeners) posts `pull` messages only when the page

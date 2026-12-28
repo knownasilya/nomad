@@ -12,8 +12,10 @@ import android.util.Log
 import android.webkit.WebSettings
 import android.webkit.WebView
 import com.reactnativecommunity.webview.RNCWebViewHooks
+import expo.modules.kotlin.Promise
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
+import kotlin.concurrent.thread
 
 // A page's new windows stay in Nomad. react-native-webview gave every window.open() and
 // target="_blank" link to another app (Chrome), so "Sign in with Google" left Nomad, and the page
@@ -24,6 +26,8 @@ import expo.modules.kotlin.modules.ModuleDefinition
 //   (PopupWindow). It keeps window.opener, so the popup can post its result back, and the page
 //   sees popup.closed when it goes.
 // - Touch and hold on a link or an image opens the app's link menu (onLinkMenu), as Chrome's does.
+//   Its Download link and Save image, and the tab menu's for a page that is a file or an image, are
+//   downloadLink (LinkDownloader) and saveImage (ImageSaver).
 // - A tap on a target="_blank" link opens a new tab, as in Chrome. Browsers treat such a link as
 //   noopener, so nothing waits on it.
 // - An RSS or Atom feed the page tries to download goes to Reader instead of Downloads.
@@ -33,6 +37,10 @@ import expo.modules.kotlin.modules.ModuleDefinition
 // X-Requested-With header. Popups get the same.
 class NomadWebViewWindowsModule : Module() {
   private val popups = mutableListOf<PopupWindow>()
+
+  // The last image touched and held that was a data: URL. The menu gets only "data:" (it can be
+  // megabytes), and saveImage("data:") saves this one.
+  @Volatile private var heldDataImage: String? = null
 
   private val hooks = object : RNCWebViewHooks.Hooks {
     override fun onCreateWindow (view: WebView, isDialog: Boolean, isUserGesture: Boolean, resultMsg: Message): Boolean =
@@ -68,6 +76,40 @@ class NomadWebViewWindowsModule : Module() {
 
     AsyncFunction("openExternal") { url: String ->
       openExternal(url)
+    }
+
+    // Saves an image to Pictures/Nomad: a web or loopback address (fetched with the WebView's
+    // cookies, the tab's user agent and `page` as the referrer), a data: URL, or "data:" for the one
+    // last touched and held. Resolves { name, folder, uri }; rejects with a reason to show.
+    AsyncFunction("saveImage") { src: String, page: String?, userAgent: String?, promise: Promise ->
+      val image = if (src == "data:") heldDataImage else src
+      work(promise, "Couldn’t save the image") { ImageSaver.save(it, image ?: throw Problem("This image can’t be saved"), page, userAgent) }
+    }
+
+    // Downloads a link to the Download folder (LinkDownloader), fetched the same way. Resolves
+    // { name, folder, done } once Android has it (done: false) or the file is there (done: true).
+    AsyncFunction("downloadLink") { url: String, page: String?, userAgent: String?, promise: Promise ->
+      work(promise, "Couldn’t download it") { LinkDownloader.start(it, url, page, userAgent) }
+    }
+  }
+
+  // Runs off the main thread and answers the promise. A Problem's words are for the user; anything
+  // else goes to the log, and they get `failed`.
+  private fun work (promise: Promise, failed: String, run: (Context) -> Map<String, Any>) {
+    val context = appContext.reactContext?.applicationContext
+    if (context == null) {
+      promise.reject("ERR_SAVE", failed, null)
+      return
+    }
+    thread(name = "nomad-save") {
+      try {
+        promise.resolve(run(context))
+      } catch (e: Problem) {
+        promise.reject("ERR_SAVE", e.message ?: failed, null)
+      } catch (e: Exception) {
+        Log.w(TAG, failed, e)
+        promise.reject("ERR_SAVE", failed, e)
+      }
     }
   }
 
@@ -126,8 +168,10 @@ class NomadWebViewWindowsModule : Module() {
     val event = mutableMapOf<String, Any>()
     if (url != null) event["url"] = url
     if (title != null) event["title"] = title
-    // A data: image can be megabytes; the menu has nothing to do with one but show it was an image.
-    if (image != null) event["image"] = if (image.startsWith("data:", ignoreCase = true)) "data:" else image
+    // A data: image can be megabytes: the menu gets "data:", and Save image takes it from here.
+    val data = image != null && image.startsWith("data:", ignoreCase = true)
+    heldDataImage = if (data) image else null
+    if (image != null) event["image"] = if (data) "data:" else image
     sendEvent("onLinkMenu", event)
   }
 
