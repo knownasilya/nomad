@@ -318,6 +318,17 @@ describe('who gets the key', () => {
     expect([...w.vault.recs.keys()].some((p) => p.includes(PHONE))).toBe(false);
   });
 
+  it('a box filed under another Device’s path gets no key', async () => {
+    const w = world([A, B, PHONE]);
+    w.devs[A].save(GH, 'ilya', 'p');
+    await w.settle([A]);
+    // A box naming PHONE, written where B's box goes: the key isn't sealed to it.
+    const kp = crypto.boxKeyPair();
+    await w.vault.put(S.boxPath(B), S.makeBox({ device: PHONE, box: Buffer.from(kp.publicKey).toString('hex') }));
+    await w.settle([A]);
+    expect([...w.vault.recs.keys()].some((p) => p.startsWith(S.KEYS_PREFIX + PHONE))).toBe(false);
+  });
+
   it('a removed computer gets a new key it can’t open; the rest move to it', async () => {
     const w = world([A, B, C]);
     w.devs[A].save(GH, 'ilya', 'before');

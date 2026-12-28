@@ -170,7 +170,10 @@ export function createSealedSync(deps) {
     const key = { keyId: current.keyId, key: held.get(current.keyId) };
 
     // Seal it to every other Device that has a box.
-    const boxes = (await vault.list(S.BOXES_PREFIX)).map((r) => r.value).filter(S.isBox);
+    // Only a box at its own Device's path: one that names another Device is ignored.
+    const boxes = (await vault.list(S.BOXES_PREFIX))
+      .filter((r) => S.isBox(r.value) && r.path === S.boxPath(r.value.device))
+      .map((r) => r.value);
     for (const t of S.sealTargets({ me, devices, boxes, keyRecords, keyId: key.keyId })) {
       await vault.put(
         S.keyPath(t.device, key.keyId),
