@@ -94,9 +94,9 @@ export function hint(sync) {
       return 'What you save here stays on this computer.';
     case 'on':
       return sync.computers
-        ? `In step with ${sync.computers} other computer${sync.computers === 1 ? '' : 's'}${
+        ? `In step with ${sync.computers === 1 ? 'one of your other devices' : `${sync.computers} of your other devices`}${
             sync.at ? `, checked ${ago(sync.at)}` : ''
-          }. Sealed with a key only your own computers hold.`
+          }. Sealed with a key only your own devices hold. Phones keep passwords only.`
         : html`None of your other computers syncs these yet. Each one starts once it runs this
             version of Nomad. To add a computer, go to ${devices}.`;
     case 'waiting':

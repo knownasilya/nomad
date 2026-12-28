@@ -9,6 +9,7 @@ import goodbye from 'graceful-goodbye'
 
 import DriveManager, { useFamilyGate } from './lib/drive-manager.mjs'
 import { createFamilyGateFor, createPhoneFamily, familyStatus, setFamilyDrive } from './lib/family.mjs'
+import { createPhoneSealedSync } from './lib/sealed-sync.mjs'
 import { HttpGateway } from './lib/http-gateway.mjs'
 import { parseHyperUrl } from './lib/hyper-url.mjs'
 import { listPeers, setPeerSpace, removePeer, peersForDrive, setPeerDrive } from './lib/peers.mjs'
@@ -179,6 +180,7 @@ function vaultChanged () {
     family.changed()
     liveNotes.syncSpaces().catch(() => {})
     chatRefreshSoon()
+    sealedSync.vaultChanged()
   }, 400)
 }
 
@@ -376,6 +378,25 @@ const family = createPhoneFamily({
 })
 family.install()
 const familyCtx = { gate: familyGate, getVault: () => vault, libraryOf: (space) => libraryOf(space), sync: () => family.sync() }
+// Saved passwords from the user's computers, sealed end to end (lib/sealed-sync.mjs, ADR-0056
+// amendment). Runs once the UI hands over the keystore's key (`passwords`/`setKey`).
+const sealedSyncFile = join(storagePath, 'sealed-sync.json')
+const sealedSyncOnFile = join(storagePath, 'sealed-sync-on.json')
+const readText = (p) => (fs.existsSync(p) ? b4a.toString(fs.readFileSync(p)) : null)
+const sealedSync = createPhoneSealedSync({
+  sodium,
+  getVault: () => vault,
+  file: {
+    read: () => readText(sealedSyncFile),
+    write: (text) => {
+      fs.writeFileSync(sealedSyncFile + '.tmp', b4a.from(text))
+      fs.renameSync(sealedSyncFile + '.tmp', sealedSyncFile)
+    },
+    remove: () => { if (fs.existsSync(sealedSyncFile)) fs.unlinkSync(sealedSyncFile) }
+  },
+  settings: { read: () => readText(sealedSyncOnFile), write: (text) => fs.writeFileSync(sealedSyncOnFile, b4a.from(text)) },
+  log: { info: (msg, meta) => console.log('[sealed-sync]', msg, meta ? JSON.stringify(meta) : ''), warn: (msg, meta) => console.log('[sealed-sync]', msg, meta ? JSON.stringify(meta) : '') }
+})
 // Live Notes (ADR-0041, lib/live-notes.mjs): the Note open in the editor is a session joined to the
 // same Note open on the user's computers, and on the other members' Devices in a shared Space.
 // Late-bound to the Vault like the two above.
@@ -1023,6 +1044,20 @@ async function handleDrives (action, args) {
   throw new Error(`Unknown drives action: ${action}`)
 }
 
+// --- Saved passwords (ADR-0056 amendment) -----------------------------------
+async function handlePasswords (action, args) {
+  if (action === 'newKey') return sealedSync.newKey()
+  if (action === 'setKey') return sealedSync.setKey(args.key)
+  if (action === 'status') return sealedSync.status()
+  if (action === 'list') return sealedSync.list()
+  if (action === 'reveal') return sealedSync.reveal(String(args.origin || ''), String(args.username ?? ''))
+  if (action === 'delete') return sealedSync.remove(String(args.origin || ''), String(args.username ?? ''))
+  if (action === 'forgetNever') return sealedSync.forgetNever(String(args.origin || ''))
+  if (action === 'setOn') return await sealedSync.setOn(!!args.on)
+  if (action === 'sync') return await sealedSync.runNow()
+  throw new Error('Unknown passwords action ' + action)
+}
+
 // --- Reader, Notes and Names (ADR-0017, ADR-0018) ------------------------
 // All live in the Vault, so they need this phone to be linked. Reading a Feed doesn't, but the
 // Reader only reads the Feeds the Vault lists. Replies with one RPC_APPS_RESULT keyed by reqId.
@@ -1059,6 +1094,11 @@ async function handleApps ({ reqId, app, action, ...args }) {
     if (app === 'activity' && action === 'notifyHere') {
       const value = deviceActivity.notifyHere({ self: phoneLastActive(), others: [...presence.lastActive().values()], now: Date.now() })
       send(RPC_APPS_RESULT, { reqId, ok: true, value })
+      return
+    }
+    // Saved passwords (lib/sealed-sync.mjs). The key, the switch and the list work linked or not.
+    if (app === 'passwords') {
+      send(RPC_APPS_RESULT, { reqId, ok: true, value: await handlePasswords(action, args) })
       return
     }
     if (!vault) {
@@ -1410,6 +1450,7 @@ async function handleRemoveDevice ({ reqId, deviceKey, self = false }) {
       ownDeviceSeen = false
       presence.reset()
       liveNotes.reset()
+      sealedSync.wipe()
       try { if (fs.existsSync(vaultKeyPath)) fs.unlinkSync(vaultKeyPath) } catch {}
       if (base) {
         removeDevice(base, deviceKey).catch(() => {}).then(() => base.close().catch(() => {}))
@@ -1651,6 +1692,7 @@ async function handleVaultStatus ({ reqId, spaceKeys = [], ownSpaces = null, own
       ownDeviceSeen = false
       presence.reset()
       liveNotes.reset()
+      sealedSync.wipe()
       try { if (fs.existsSync(vaultKeyPath)) fs.unlinkSync(vaultKeyPath) } catch {}
       if (base) base.close().catch(() => {})
       send(RPC_VAULT, { reqId, hasVault: false, removed: true })
