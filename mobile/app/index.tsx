@@ -87,6 +87,8 @@ import { findJs } from '../lib/findInPage'
 import { backendCall, createPageLoads, eventScript, parseConn, presentEvents, tabPrefix } from '../lib/peersocketBridge'
 import { backendObjectCall, callId, changeScript, resultScript, tabsForDrive } from '../lib/objectsBridge'
 import { showLabel } from '../lib/tooltip'
+import { toast } from '../lib/toast'
+import { imageToSave, linkToDownload, parsePageFile, PAGE_FILE_JS, savedText, failedText, type PageFile, type TabDrive } from '../lib/download'
 import { routeLink, FEED_JS } from '../lib/webLinks'
 import { PULL_REFRESH_JS, parsePullMessage } from '../lib/pullToRefresh'
 import PullIndicator, { type PullIndicatorHandle } from '../components/PullIndicator'
@@ -154,6 +156,7 @@ interface Tab extends TabHistory<Screen> {
   webCanGoForward?: boolean
   themeColor?: string | null // the site's color for the top bar (THEME_COLOR_JS), until it leaves the site
   pageBg?: string | null // the color at the bottom of the page (PAGE_BG_JS), for the navigation bar
+  pageFile?: PageFile | null // the page is a file by itself (PAGE_FILE_JS), for the menu's Download or Save image
   // The web page didn't load and PageError covers the WebView, in the app's colors; cleared when the
   // next load starts.
   failed?: boolean
@@ -167,6 +170,11 @@ interface Tab extends TabHistory<Screen> {
   // Opened from a link in another tab (target="_blank", or Open in new tab): back from its first page
   // closes it and shows that tab again, as in Chrome.
   openerId?: string
+}
+
+// The drive a tab shows through the loopback gateway.
+function driveOf (tab?: Tab | null): TabDrive | null {
+  return tab?.kind === 'hyper' && tab.render?.type === 'http' ? { port: tab.render.port, keyHex: tab.render.keyHex } : null
 }
 
 // Where the WebView is in its own history, which the react-native-webview patch adds to Android's
@@ -803,7 +811,7 @@ export default function Browser () {
       const session = newSession()
       setTabs((prev) =>
         prev.map((tb) => (tb.id === id
-          ? { ...tb, ...fields, ...(first ? startEntry(tb, entry, session) : loadEntry(tb, entry, push, session, sp)), webCanGoBack: false, webCanGoForward: false, pageBg: null, themeColor: entry.kind !== 'home' && sameSite(tb.url, entry.url) ? tb.themeColor : null }
+          ? { ...tb, ...fields, ...(first ? startEntry(tb, entry, session) : loadEntry(tb, entry, push, session, sp)), webCanGoBack: false, webCanGoForward: false, pageBg: null, pageFile: null, themeColor: entry.kind !== 'home' && sameSite(tb.url, entry.url) ? tb.themeColor : null }
           : tb))
       )
       if (entry.kind === 'hyper') backend.open(id, entry.url, entry.driveType, entry.ns, entry.detect ?? true)
@@ -1041,6 +1049,13 @@ export default function Browser () {
         const color = parseColor(msg.color) ? String(msg.color) : null
         const tab = tabsRef.current.find((tb) => tb.id === tabId)
         if (tab && tab.kind !== 'home' && (tab.pageBg ?? null) !== color) patch(tab.id, { pageBg: color })
+      }
+      // Every page says, as it loads, whether it is a file by itself (PAGE_FILE_JS).
+      else if (msg.type === 'page-file') {
+        const tab = tabsRef.current.find((tb) => tb.id === tabId)
+        if (!tab || tab.kind === 'home') return
+        const file = parsePageFile(msg, driveOf(tab))
+        if (file || tab.pageFile) patch(tab.id, { pageFile: file })
       }
       // The page entered or left fullscreen (FULLSCREEN_JS), for Android's back.
       else if (msg.type === 'page-fullscreen') {
@@ -1510,19 +1525,32 @@ export default function Browser () {
 
   // Touch and hold on a link or an image in the tab (modules/nomad-webview-windows): Chrome's link
   // menu. A drive page's links are shown as hyper:// addresses (lib/browserIntents.ts menuLink).
-  const [linkMenu, setLinkMenu] = useState<{ url: string | null; title: string; image: string | null } | null>(null)
+  // `download` and `save` are the addresses to fetch the link and the image from: a drive's are its
+  // loopback ones, and `save` is "data:" for an inline image, which the native side keeps.
+  const [linkMenu, setLinkMenu] = useState<{ url: string | null; title: string; image: string | null; download: string | null; save: string | null } | null>(null)
   useEffect(() => {
     if (!webViewWindows) return
     const sub = webViewWindows.addListener('onLinkMenu', (e) => {
-      const tab = tabsRef.current.find((tb) => tb.id === activeIdRef.current)
-      const drive = tab?.kind === 'hyper' && tab.render?.type === 'http' ? { port: tab.render.port, keyHex: tab.render.keyHex } : null
+      const drive = driveOf(tabsRef.current.find((tb) => tb.id === activeIdRef.current))
       const url = menuLink(e.url, drive)
       const image = e.image && e.image !== 'data:' ? menuLink(e.image, drive) : null
-      if (!url && !image) return
+      const save = imageToSave(e.image, drive)
+      if (!url && !image && !save) return
       Keyboard.dismiss()
-      setLinkMenu({ url, title: (e.title || '').trim(), image })
+      setLinkMenu({ url, title: (e.title || '').trim(), image, download: linkToDownload(e.url, drive), save })
     })
     return () => sub.remove()
+  }, [])
+  // Download link and Save image (lib/download.ts), fetched as the tab's page would: its user agent,
+  // the WebView's cookies, and a web page's site as the referrer.
+  const downloadFile = useCallback((src: string, image: boolean) => {
+    if (!webViewWindows) return
+    const tab = tabsRef.current.find((tb) => tb.id === activeIdRef.current)
+    const page = tab?.kind === 'web' ? tab.url : null
+    const ua = (tab?.desktop ? DESKTOP_UA : BROWSER_UA) ?? null
+    toast(image ? 'Saving image…' : 'Starting download…', true)
+    const work: Promise<{ name: string; folder: string; done?: boolean }> = image ? webViewWindows.saveImage(src, page, ua) : webViewWindows.downloadLink(src, page, ua)
+    work.then((result) => toast(savedText(result, image), true), (err) => toast(failedText(err, image), true))
   }, [])
   const shareUrl = useCallback((url: string, title?: string) => {
     Share.share({ message: url, title: title || undefined }).catch(() => {})
@@ -1752,8 +1780,8 @@ export default function Browser () {
       const histUrl = (raw as WebViewNavigation & { historyUrl?: unknown }).historyUrl
       const nav = !raw.loading && typeof histUrl === 'string' && /^https?:/i.test(histUrl) ? { ...raw, url: histUrl } : raw
       const fields: Partial<Tab> = { url: nav.url, input: nav.url, title: nav.title || nav.url, loading: nav.loading, webCanGoBack: nav.canGoBack, webCanGoForward: nav.canGoForward }
-      // A new load takes the error page away (PageError shows until then).
-      if (nav.loading) fields.failed = false
+      // A new load takes the error page away (PageError shows until then), and the last page's file.
+      if (nav.loading) { fields.failed = false; fields.pageFile = null }
       // A link to another site drops the last site's color; the new page reports its own.
       const prev = tabsRef.current.find((tb) => tb.id === id)
       if (prev && !sameSite(prev.url, nav.url)) fields.themeColor = null
@@ -1861,6 +1889,10 @@ export default function Browser () {
   const onHome = active.kind === 'home'
   // Find in page needs the page's WebView: a web page, or a drive's page or HTML file.
   const canFind = active.kind === 'web' || (active.kind === 'hyper' && (active.render?.type === 'http' || active.render?.type === 'html'))
+  // The file the tab shows by itself, for the menu's Save image or Download file: what its page says
+  // it is, or a drive's image the app draws.
+  const drawnImage = active.render?.type === 'image' ? imageToSave(active.render.uri) : null
+  const activeFile: PageFile | null = !webViewWindows || onHome ? null : drawnImage ? { src: drawnImage, image: true } : active.pageFile ?? null
   // "Desktop site" reloads the page as a computer's (user agent and width), from a fresh load of its entry.
   const toggleDesktop = useCallback(() => {
     const tab = tabsRef.current.find((tb) => tb.id === activeIdRef.current)
@@ -2191,6 +2223,7 @@ export default function Browser () {
         groups={[
           [
             { label: 'Share…', icon: 'share-alt', hidden: onHome, disabled: !active.url, onPress: () => shareUrl(active.url, active.title) },
+            { label: activeFile?.image ? 'Save image' : 'Download file', icon: 'download', hidden: !activeFile, onPress: () => activeFile && downloadFile(activeFile.src, activeFile.image) },
             { label: 'Draft…', icon: 'pen-nib', hidden: !active.hasDraft, onPress: () => setDraftSheetOpen(true) },
             { label: 'Find in page', icon: 'search', hidden: !canFind, onPress: () => { leaveAddress(); setFindResult(null); setFindOpen(true) } },
             { label: 'Desktop site', icon: 'desktop', hidden: active.kind !== 'web', active: !!active.desktop, onPress: toggleDesktop }
@@ -2247,11 +2280,13 @@ export default function Browser () {
         groups={linkMenu ? [
           [
             { label: 'Open in new tab', icon: 'external-link-alt', hidden: !linkMenu.url, onPress: () => linkMenu.url && openInBackground(linkMenu.url, linkMenu.title) },
+            { label: 'Download link', icon: 'download', hidden: !linkMenu.download, onPress: () => linkMenu.download && downloadFile(linkMenu.download, false) },
             { label: 'Copy link address', icon: 'link', hidden: !linkMenu.url, onPress: () => linkMenu.url && copyText(linkMenu.url, 'Link copied') },
             { label: 'Copy link text', icon: 'copy', regular: true, hidden: !linkMenu.url || !linkMenu.title, onPress: () => copyText(linkMenu.title, 'Text copied') },
             { label: 'Share link…', icon: 'share-alt', hidden: !linkMenu.url, onPress: () => linkMenu.url && shareUrl(linkMenu.url, linkMenu.title) }
           ],
           [
+            { label: 'Save image', icon: 'download', hidden: !linkMenu.save, onPress: () => linkMenu.save && downloadFile(linkMenu.save, true) },
             { label: 'Open image in new tab', icon: 'image', regular: true, hidden: !linkMenu.image, onPress: () => linkMenu.image && openInBackground(linkMenu.image) },
             { label: 'Copy image address', icon: 'link', hidden: !linkMenu.image, onPress: () => linkMenu.image && copyText(linkMenu.image, 'Image address copied') },
             { label: 'Share image link…', icon: 'share-alt', hidden: !linkMenu.image, onPress: () => linkMenu.image && shareUrl(linkMenu.image) }
@@ -2622,7 +2657,7 @@ function TabPane ({
       onMessage={(e) => onMessage(e.nativeEvent.data)}
       // Desktop site lays the page out at a computer's width, zoomed out to fit (lib/desktopSite.ts).
       injectedJavaScriptBeforeContentLoaded={CONSOLE_SHIM + WEB_NOMAD_SHIM + (tab.desktop ? DESKTOP_SITE_JS : '')}
-      injectedJavaScript={FEED_JS + FAVICON_JS + THEME_COLOR_JS + PAGE_BG_JS + FULLSCREEN_JS + PULL_REFRESH_JS + SWIPE_NAV_JS}
+      injectedJavaScript={FEED_JS + FAVICON_JS + THEME_COLOR_JS + PAGE_BG_JS + FULLSCREEN_JS + PULL_REFRESH_JS + SWIPE_NAV_JS + PAGE_FILE_JS}
       // A page's fullscreen (a video's button, element.requestFullscreen()) fills the screen.
       allowsFullscreenVideo
       onRenderProcessGone={onRendererGone}
