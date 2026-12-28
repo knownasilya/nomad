@@ -7,14 +7,19 @@ import emitStream from 'emit-stream';
 import EventEmitter from 'events';
 import parseDataURL from 'data-urls';
 import {
-  openOrFocusDownloadsPage,
   findTab,
+  getWindowActiveSpaceId,
   remove as removeTab,
   getAllAcrossWindows,
 } from './tabs/manager';
 import { findWebContentsParentWindow } from '../lib/electron';
 import { progressBarValue, sizeOf } from '../../lib/download-progress';
 import { downloadsToStop, type DownloadStop } from '../../lib/download-stop';
+import * as filesystem from '../filesystem/index';
+import { addDownloadToAssets } from '../web-apis/bg/assets';
+import * as logLib from '../logger';
+
+const logger = logLib.get().child({ category: 'browser', subcategory: 'downloads' });
 
 // globals
 // =
@@ -39,6 +44,7 @@ const watchedSessions = new WeakSet<Session>();
 const pendingSaves = new Map<string, ListenerOpts>();
 
 export function setup() {
+  loadList();
   watchSession(session.defaultSession);
   app.on('session-created', (sess) => watchSession(sess));
 }
@@ -52,11 +58,17 @@ export const WEBAPI = {
   remove,
   open,
   showInFolder,
+  dismiss,
+  addToAssets,
+  clearFinished,
 };
 
 interface ListenerOpts {
   saveAs?: string;
   suppressNewDownloadEvent?: boolean;
+  // Save it straight into the Space's Assets (the menu's "Save Link to Assets"): it downloads to a
+  // temporary file, which goes once it's in.
+  toAssets?: boolean;
 }
 
 /** Handle the downloads of `sess` (idempotent). A tab's pane calls it for its Space's session. */
@@ -79,20 +91,30 @@ function onWillDownload(item, wc: WebContents) {
 
   // track as an active download
   item.id = '' + Date.now() + ('' + Math.random());
-  if (opts.saveAs) item.setSavePath(opts.saveAs);
+  if (opts.toAssets) {
+    item.toAssets = true;
+    item.setSavePath(tempPathFor(item));
+    item.name = item.getFilename();
+  } else if (opts.saveAs) item.setSavePath(opts.saveAs);
   item.isHandled = true;
   item.downloadSpeed = speedometer();
   // the page it came from, whose Stop button ends it (lib/download-stop.ts)
   item.sourceId = wc && !wc.isDestroyed() ? wc.id : null;
+  item.sourceUrl = wc && !wc.isDestroyed() ? wc.getURL() : '';
+  // the Space it was downloaded in, whose Assets "Add to Assets" puts it in
+  item.spaceId =
+    (wc && !wc.isDestroyed() && filesystem.getSpaceIdForWebContents(wc.id)) ||
+    (win ? getWindowActiveSpaceId(win) : null);
+  item.dismissed = false;
+  item.asset = null;
 
   downloads.push(item);
   refreshStopButtons();
 
-  // This is to prevent the browser-dropdown-menu from opening
-  // For now it is being used when downloading `.html` pages
+  // The user stays on their page: the save prompt (when Electron shows one) opens over it, and the
+  // shell window shows how it goes (fg/shell-window/download-card.js, the navbar's download button).
   if (!opts.suppressNewDownloadEvent) {
     downloadsEvents.emit('new-download', toJSON(item));
-    if (win) openOrFocusDownloadsPage(win);
   }
 
   if (wc && !wc.isDestroyed() && !wc.getURL()) {
@@ -159,6 +181,7 @@ function onWillDownload(item, wc: WebContents) {
 
     // replace entry with a clone that captures the final state
     downloads.splice(downloads.indexOf(item), 1, capture(item, overrides));
+    saveListSoon();
 
     refreshStopButtons();
 
@@ -167,13 +190,26 @@ function onWillDownload(item, wc: WebContents) {
       setProgressBar(-1);
     }
 
-    if (state === 'completed') {
-      // flash the dock on osx
-      if (process.platform === 'darwin') {
+    if ((overrides ? overrides.state : state) === 'completed') {
+      const saved = downloads.find((d) => d.id === item.id);
+      if (item.toAssets && saved) {
+        addToAssets(saved.id).catch(() => {});
+      } else if (process.platform === 'darwin') {
+        // flash the dock on osx
         app.dock.downloadFinished(item.getSavePath());
       }
+    } else if (item.toAssets) {
+      fs.promises.rm(item.getSavePath(), { force: true }).catch(() => {});
     }
   });
+}
+
+// Where a download saved straight to Assets waits until it's in.
+function tempPathFor(item) {
+  const dir = path.join(app.getPath('temp'), 'nomad-downloads-to-assets');
+  fs.mkdirSync(dir, { recursive: true });
+  const name = path.basename(item.getFilename() || 'download').replace(/[\\/]/g, '_');
+  return path.join(dir, `${item.id}-${name}`);
 }
 
 /** Download `url` through `wc`'s session, to `opts.saveAs` when given. */
@@ -257,6 +293,8 @@ function remove(id) {
   var download = downloads.find((d) => d.id == id);
   if (download && download.getState() != 'progressing') {
     downloads.splice(downloads.indexOf(download), 1);
+    downloadsEvents.emit('removed', { ids: [download.id] });
+    saveListSoon();
   }
   return Promise.resolve();
 }
@@ -304,6 +342,60 @@ function showInFolder(id) {
   });
 }
 
+// The Downloads page's Clear all: every download that isn't running leaves the list. The files stay
+// where they are (and in Assets).
+function clearFinished() {
+  const gone = downloads.filter((d) => d.getState() != 'progressing');
+  if (!gone.length) return Promise.resolve(0);
+  downloads = downloads.filter((d) => d.getState() == 'progressing');
+  downloadsEvents.emit('removed', { ids: gone.map((d) => d.id) });
+  saveListSoon();
+  return Promise.resolve(gone.length);
+}
+
+// The user dismissed these from the shell window's card (or saw them from its download button):
+// they stay on the Downloads page, but the card and button leave them out.
+function dismiss(ids) {
+  const list = Array.isArray(ids) ? ids : [ids];
+  for (const id of list) {
+    const d = downloads.find((x) => x.id == id);
+    if (!d || d.dismissed) continue;
+    d.dismissed = true;
+    downloadsEvents.emit('updated', toJSON(d));
+  }
+  saveListSoon();
+  return Promise.resolve();
+}
+
+// Put a finished download into its Space's Assets (ADR-0044). A file saved straight to Assets
+// leaves its temporary copy once it's in. The card and the Downloads page follow `asset` on the
+// download: adding, added (with the Asset's id) or failed (with why).
+async function addToAssets(id) {
+  const d = downloads.find((x) => x.id == id);
+  if (!d || d.getState() !== 'completed') throw new Error('That download hasn’t finished');
+  if (d.asset?.state === 'adding' || d.asset?.state === 'added') return d.asset;
+  const setAsset = (asset) => {
+    d.asset = asset;
+    downloadsEvents.emit('updated', toJSON(d));
+    saveListSoon();
+  };
+  setAsset({ state: 'adding' });
+  try {
+    const rec = await addDownloadToAssets(d.spaceId, {
+      file: d.getSavePath(),
+      name: d.name,
+      sourceUrl: d.sourceUrl || d.getURL(),
+    });
+    setAsset({ state: 'added', id: rec.id, spaceName: rec.spaceName });
+    if (d.toAssets) await fs.promises.rm(d.getSavePath(), { force: true }).catch(() => {});
+    return d.asset;
+  } catch (e: any) {
+    logger.warn('Adding a download to Assets failed', { error: e?.message || String(e) });
+    setAsset({ state: 'failed', error: e?.message || 'Couldn’t add it to Assets' });
+    throw e;
+  }
+}
+
 // internal helpers
 // =
 
@@ -322,7 +414,25 @@ function toJSON(item, overrides?: any) {
     // 0 while the size isn't known (a server that compresses the file, as Google's does)
     totalBytes: sizeOf({ state, receivedBytes, totalBytes }).totalBytes,
     downloadSpeed: item.downloadSpeed(),
+    startTime: item.startTime ?? item.getStartTime?.() ?? 0,
+    dismissed: !!item.dismissed,
+    toAssets: !!item.toAssets,
+    asset: item.asset || null,
+    // where the file went: its folder ('~/' for the home folder), shown on the Downloads page
+    folder: folderOf(item.getSavePath?.() || ''),
   };
+}
+
+// The folder a file was saved in, with the home folder as '~' ("~/Downloads"). Nothing for a file
+// saved straight to Assets, whose temporary copy isn't the user's.
+function folderOf(savePath: string): string {
+  if (!savePath) return '';
+  if (savePath.startsWith(path.join(app.getPath('temp'), 'nomad-downloads-to-assets'))) return '';
+  const dir = path.dirname(savePath);
+  const home = app.getPath('home');
+  if (dir === home) return '~';
+  if (dir.startsWith(home + path.sep)) return '~' + dir.slice(home.length);
+  return dir;
 }
 
 function sizeOfItem(item) {
@@ -333,19 +443,82 @@ function sizeOfItem(item) {
   });
 }
 
+// A finished download as a plain record with the getters the rest of this module reads, from a live
+// item that just ended or from the list kept on disk.
+function captured(rec) {
+  const item: any = { ...rec };
+  item.getURL = () => item.url;
+  item.getState = () => item.state;
+  item.isPaused = () => false;
+  item.getReceivedBytes = () => item.receivedBytes;
+  item.getTotalBytes = () => item.totalBytes;
+  item.getSavePath = () => item.savePath || '';
+  item.downloadSpeed = () => 0;
+  return item;
+}
+
 // create a capture of the final state of an item
 function capture(item, overrides?: any) {
-  var savePath = item.getSavePath();
-  var dlspeed = item.download;
-  item = toJSON(item, overrides);
-  item.getURL = () => item.url;
-  item.getState = () => (overrides === true ? 'completed' : item.state);
-  item.isPaused = () => false;
-  item.getReceivedBytes = () => (overrides ? overrides.receivedBytes : item.receivedBytes);
-  item.getTotalBytes = () => (overrides ? overrides.totalBytes : item.totalBytes);
-  item.getSavePath = () => savePath;
-  item.downloadSpeed = () => dlspeed;
-  return item;
+  return captured({
+    ...toJSON(item, overrides),
+    savePath: item.getSavePath(),
+    sourceId: item.sourceId,
+    sourceUrl: item.sourceUrl,
+    spaceId: item.spaceId,
+  });
+}
+
+// The finished downloads are kept in <userData>/downloads.json, so the Downloads page still lists them
+// (with their dates and where they went) after a restart. Only on this computer; the newest
+// KEEP_DOWNLOADS. The card and the navbar button never bring back one from before.
+const KEEP_DOWNLOADS = 300;
+let saveTimer: NodeJS.Timeout | null = null;
+
+function listFile() {
+  return path.join(app.getPath('userData'), 'downloads.json');
+}
+
+function recordOf(d) {
+  const asset = d.asset?.state === 'adding' ? null : d.asset || null;
+  return {
+    id: d.id,
+    name: d.name,
+    url: d.url,
+    state: d.state,
+    receivedBytes: d.receivedBytes,
+    totalBytes: d.totalBytes,
+    startTime: d.startTime,
+    toAssets: !!d.toAssets,
+    asset,
+    savePath: d.toAssets ? '' : d.savePath || '',
+    sourceUrl: d.sourceUrl || '',
+    spaceId: d.spaceId ?? null,
+  };
+}
+
+function saveListSoon() {
+  if (saveTimer) clearTimeout(saveTimer);
+  saveTimer = setTimeout(() => {
+    saveTimer = null;
+    const done = downloads.filter((d) => d.getState() !== 'progressing' && d.name).map(recordOf);
+    fs.promises
+      .writeFile(listFile(), JSON.stringify(done.slice(-KEEP_DOWNLOADS)))
+      .catch((e) => logger.warn('Saving the downloads list failed', { error: e?.message }));
+  }, 500);
+}
+
+function loadList() {
+  try {
+    const recs = JSON.parse(fs.readFileSync(listFile(), 'utf8'));
+    if (!Array.isArray(recs)) return;
+    const known = new Set(downloads.map((d) => d.id));
+    const old = recs
+      .filter((r) => r && typeof r.id === 'string' && typeof r.name === 'string' && !known.has(r.id))
+      .map((r) => captured({ ...r, isPaused: false, downloadSpeed: 0, dismissed: true }));
+    downloads.unshift(...old);
+  } catch {
+    // no list yet
+  }
 }
 
 // sum of received bytes

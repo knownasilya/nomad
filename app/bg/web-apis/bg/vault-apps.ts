@@ -40,9 +40,14 @@ export async function spaceKey(ctx): Promise<string> {
     const win = findWebContentsParentWindow(ctx.sender);
     if (win) spaceId = tabManager.getWindowActiveSpaceId(win);
   }
+  return spaceKeyOf(spaceId, 'This page has no Space');
+}
+
+// The Root Drive key of the Space with local id `spaceId` (a tab's, a download's).
+export async function spaceKeyOf(spaceId, missing = 'That Space is gone'): Promise<string> {
   const url = spaceId ? filesystem.getSpaceRootDriveUrl(spaceId) : null;
   const key = url ? await drives.fromURLToKey(url, true) : null;
-  if (!apps.isSpaceKey(key)) throw new Error('This page has no Space');
+  if (!apps.isSpaceKey(key)) throw new Error(missing);
   return key;
 }
 

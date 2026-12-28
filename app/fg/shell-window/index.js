@@ -10,6 +10,8 @@ import './panes';
 import './resize-hackfix';
 import './spaces-dropdown';
 import './window-controls';
+import './download-card';
+import { patchList } from '../../lib/download-card';
 
 // setup
 document.addEventListener('DOMContentLoaded', () => {
@@ -39,6 +41,8 @@ class ShellWindowUI extends LitElement {
       // The AI sidebar's width and whether it's open are both window-level (ADR-0021).
       aiSidebarWidth: { type: Number },
       aiSidebarOpen: { type: Boolean },
+      // Every download, kept up to date, for the sidebar's card and the navbar's button.
+      downloads: { type: Array },
     };
   }
 
@@ -65,6 +69,7 @@ class ShellWindowUI extends LitElement {
     this.sidebarCollapsed = false;
     this.aiSidebarWidth = 380;
     this.aiSidebarOpen = false;
+    this.downloads = [];
     this.setup();
   }
 
@@ -146,6 +151,8 @@ class ShellWindowUI extends LitElement {
       this.shadowRoot.querySelector('shell-window-panes').requestUpdate();
     });
 
+    this.setupDownloads();
+
     // listen to state updates on the auto-updater
     var browserEvents = fromEventStream(bg.beakerBrowser.createEventsStream());
     browserEvents.addEventListener('updater-state-changed', this.onUpdaterStateChange.bind(this));
@@ -167,6 +174,30 @@ class ShellWindowUI extends LitElement {
     this.activeSpace = await bg.spaces.getActive();
     this.stateHasChanged();
     getDaemonStatus();
+  }
+
+  // The downloads the card and the navbar's button show (bg/ui/downloads.ts): the list once, then
+  // each change as it comes.
+  async setupDownloads() {
+    const onChange = (d) => {
+      this.downloads = patchList(this.downloads, d);
+    };
+    const events = fromEventStream(bg.downloads.createEventsStream());
+    events.addEventListener('new-download', onChange);
+    events.addEventListener('updated', onChange);
+    events.addEventListener('done', onChange);
+    events.addEventListener('removed', ({ ids } = {}) => {
+      const gone = new Set(ids || []);
+      this.downloads = this.downloads.filter((d) => !gone.has(d.id));
+    });
+    try {
+      const list = await bg.downloads.getDownloads();
+      let merged = list.slice().reverse();
+      for (const d of this.downloads) merged = patchList(merged, d);
+      this.downloads = merged;
+    } catch (e) {
+      console.warn('getDownloads failed', e);
+    }
   }
 
   get activeTab() {
@@ -261,6 +292,7 @@ class ShellWindowUI extends LitElement {
                     .activeSpace=${this.activeSpace}
                     .activePersona=${this.activePersona}
                     .groups=${this.groups}
+                    .downloads=${this.downloads}
                     sidebar-side=${this.sidebarSide}
                     sidebar-width=${this.sidebarWidth}
                   ></shell-window-sidebar>
@@ -290,6 +322,7 @@ class ShellWindowUI extends LitElement {
               tab-layout=${this.tabLayout}
               ?sidebar-collapsed=${this.sidebarCollapsed}
               ?ai-open=${aiOpen}
+              .downloads=${this.downloads}
               style=${navbarStyle}
             ></shell-window-navbar>
             ${aiOpen

@@ -3057,6 +3057,11 @@ rpc.exportAPI('background-process-views', viewsRPCManifest, {
     toggleAiSidebarOpen(getWindow(this.sender));
   },
 
+  // The navbar's download button and the download card's "N more" (fg/shell-window).
+  async openDownloadsPage() {
+    openOrFocusDownloadsPage(getWindow(this.sender));
+  },
+
   async setAiSidebarWidth(width) {
     setAiSidebarWidth(getWindow(this.sender), Number(width));
   },

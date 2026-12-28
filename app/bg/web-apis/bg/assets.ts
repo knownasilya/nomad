@@ -515,6 +515,35 @@ export async function saveForAi(space, { name, mime, bytes, caption, sourceUrl, 
   };
 }
 
+// A finished download into the Assets of the Space it was downloaded in (the shell window's
+// download card, the Downloads page, the menu's "Save Link to Assets"; bg/ui/downloads.ts). The
+// file streams in from disk; a PNG or JPEG small enough gets its thumbnail here, anything else
+// from whichever page shows it first (shared/assets.mjs needsThumb).
+export async function addDownloadToAssets(spaceId, { file, name, sourceUrl }: { file: string; name: string; sourceUrl?: string }) {
+  const space = await vaultApps.spaceKeyOf(spaceId, 'The Space this was downloaded in is gone');
+  const stat = await fs.promises.stat(file).catch(() => null);
+  if (!stat?.isFile()) throw new Error('The file isn’t there any more (moved or deleted)');
+  const err = as.sizeError({ bytes: stat.size });
+  if (err) throw new Error(err);
+  const place = await placeFor(space, { write: true });
+  const type = as.mimeOf(name, '');
+  const picture =
+    stat.size <= MAX_DOWNLOAD_THUMB_SOURCE ? pictureOf(await fs.promises.readFile(file), type) : { thumbFile: null, width: 0, height: 0 };
+  const rec = await addTo(place, {
+    stored: { file, bytes: stat.size },
+    name,
+    mime: type,
+    width: picture.width,
+    height: picture.height,
+    thumbFile: picture.thumbFile,
+    sourceUrl,
+  });
+  return { id: rec.id, spaceName: vaultApps.spaceNameOf(space) || null };
+}
+
+// The largest picture whose thumbnail addDownloadToAssets makes itself (it reads the whole file).
+const MAX_DOWNLOAD_THUMB_SOURCE = 40 * 1024 * 1024;
+
 // The AI's listAssets (asset-tools.ts listForModel): Space `space`'s Assets and folders.
 export async function listForAi(space) {
   const place = await placeFor(space);

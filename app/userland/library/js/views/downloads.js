@@ -3,11 +3,23 @@ import {
   html,
 } from 'nomad://app-stdlib/vendor/lit-element/lit-element.js';
 import { repeat } from 'nomad://app-stdlib/vendor/lit-element/lit-html/directives/repeat.js';
-import { writeToClipboard } from 'nomad://app-stdlib/js/clipboard.js';
-import bytes from 'nomad://app-stdlib/vendor/bytes/index.js';
 import { toNiceDomain } from 'nomad://app-stdlib/js/strings.js';
 import downloadsCSS from '../../css/views/downloads.css.js';
+import {
+  groupByDay,
+  fileIcon,
+  destinations,
+  metaLine,
+  clearableCount,
+  startedAt,
+  dayLabel,
+} from '../lib/download-list.js';
 
+// My Library → Downloads: every download kept on this computer, under the day it started, with when
+// it came, its size, and where it went (a folder on this computer, Assets, or both). Running ones
+// pause, resume and cancel; finished ones open, show in their folder and go into Assets. Clear all
+// takes the finished ones off the list (never the files). bg is bg/ui/downloads.ts; the rules are
+// ../lib/download-list.js.
 export class DownloadsView extends LitElement {
   static get properties() {
     return {
@@ -30,156 +42,176 @@ export class DownloadsView extends LitElement {
   async load() {
     this.downloads = await nomad.downloads.getDownloads();
     var dlEvents = nomad.downloads.createEventsStream();
+    dlEvents.addEventListener('new-download', this.onUpdateDownload.bind(this));
     dlEvents.addEventListener('updated', this.onUpdateDownload.bind(this));
     dlEvents.addEventListener('done', this.onUpdateDownload.bind(this));
+    dlEvents.addEventListener('removed', ({ ids } = {}) => {
+      const gone = new Set(ids || []);
+      this.downloads = (this.downloads || []).filter((d) => !gone.has(d.id));
+    });
   }
 
   // rendering
   // =
 
   render() {
-    var downloads = this.downloads;
-    if (downloads && this.filter) {
-      downloads = downloads.filter((download) =>
-        download.name.toLowerCase().includes(this.filter)
-      );
+    const all = this.downloads;
+    if (!all) {
+      return html`<div class="loading"><span class="spinner"></span></div>`;
     }
+    const groups = groupByDay(all, Date.now(), this.filter);
+    const clearable = clearableCount(all);
     return html`
-      <link rel="stylesheet" href="nomad://app-stdlib/css/fontawesome.css" />
-      ${downloads
+      <link rel="stylesheet" href="nomad://assets/font-awesome.css" />
+      <div class="toolbar" ?hidden=${all.length === 0}>
+        <span class="count">
+          ${all.length === 0
+            ? ''
+            : all.length === 1
+              ? '1 download'
+              : `${all.length} downloads`}
+        </span>
+        <button
+          class="clear"
+          ?disabled=${!clearable}
+          title="Take every finished download off this list. The files stay where they are."
+          @click=${this.onClearAll}
+        >
+          Clear all
+        </button>
+      </div>
+      ${all.length === 0
         ? html`
-            <div class="downloads">
-              ${repeat(downloads, (download) => this.renderDownload(download))}
-              ${downloads.length === 0
-                ? html` <div class="empty">No recent downloads</div> `
-                : ''}
+            <div class="notice">
+              <span class="fas fa-arrow-down"></span>
+              <div>No downloads yet</div>
+              <small>Files you download show here, with where each one went.</small>
             </div>
           `
-        : html` <div class="loading"><span class="spinner"></span></div> `}
+        : groups.length === 0
+          ? html`<div class="notice"><div>No downloads match “${this.filter}”</div></div>`
+          : groups.map(
+              (g) => html`
+                <section class="day">
+                  <h3>${g.label}</h3>
+                  <div class="list">
+                    ${repeat(
+                      g.items,
+                      (d) => d.id,
+                      (d) => this.renderDownload(d)
+                    )}
+                  </div>
+                </section>
+              `
+            )}
     `;
   }
 
-  renderDownload(download) {
-    var metadataEl = '';
-    var progressEl = '';
+  renderDownload(d) {
+    const running = d.state === 'progressing';
+    const failed = d.state === 'interrupted' || d.state === 'cancelled';
+    const missing = d.fileNotFound;
+    const canOpen = d.state === 'completed' && !d.toAssets && !missing;
+    const fraction = running && d.totalBytes ? Math.min(1, d.receivedBytes / d.totalBytes) : null;
+    const date = startedAt(d) ? new Date(startedAt(d)) : null;
+    return html`
+      <div class="download ${running ? 'running' : ''} ${failed ? 'failed' : ''}">
+        <span class="file-icon" aria-hidden="true">
+          <span class="fas ${fileIcon(d.name)}"></span>
+        </span>
+        <div class="body">
+          ${canOpen
+            ? html`
+                <button class="name" title="Open ${d.name}" @click=${() => this.onOpenDownload(d)}>
+                  ${d.name}
+                </button>
+              `
+            : html`<span class="name" title=${d.name}>${d.name}</span>`}
+          <div
+            class="meta"
+            title=${date ? `${dayLabel(date.getTime())}, ${date.toLocaleString()}` : ''}
+          >
+            ${metaLine(d, toNiceDomain(d.url || ''))}
+          </div>
+          ${running
+            ? html`
+                <div class="bar ${fraction === null ? 'indeterminate' : ''}">
+                  <span style="width: ${fraction === null ? 30 : Math.round(fraction * 100)}%"></span>
+                </div>
+              `
+            : ''}
+          ${missing ? html`<div class="error">The file isn’t there any more (moved or deleted)</div>` : ''}
+          ${d.asset?.state === 'failed' ? html`<div class="error">${d.asset.error}</div>` : ''}
+        </div>
+        <div class="where">${this.renderWhere(d, missing)}</div>
+        <div class="controls">${this.renderControls(d)}</div>
+      </div>
+    `;
+  }
 
-    if (download.state == 'progressing') {
-      var status = download.isPaused
-        ? 'Paused'
-        : bytes(download.downloadSpeed || 0) + '/s';
-      var controls = '';
-      var cls = 'progressing';
+  // Where it went: a chip for the folder on this computer and one for Assets, each with its icon.
+  renderWhere(d, missing) {
+    const chips = destinations(d).filter((c) => !(missing && c.kind === 'folder'));
+    const adding = d.asset?.state === 'adding';
+    return html`
+      ${chips.map(
+        (c) => html`
+          <button
+            class="chip ${c.kind}"
+            title=${c.kind === 'folder' ? `On this computer, in ${c.label}. Show it there` : `In Assets. Open it there`}
+            @click=${() => (c.kind === 'folder' ? this.onShowDownload(d) : this.onOpenAsset(c.id))}
+          >
+            <span class="fas ${c.kind === 'folder' ? 'fa-folder' : 'fa-images'}"></span>
+            <span class="label">${c.label}</span>
+          </button>
+        `
+      )}
+      ${adding
+        ? html`<span class="chip assets pending"><span class="fas fa-spinner fa-spin"></span> Adding to Assets…</span>`
+        : ''}
+    `;
+  }
 
-      var cancelBtn = html`
-        <button
-          data-tooltip="Cancel download"
-          aria-label="Cancel download"
-          @click=${() => this.onCancelDownload(download)}
-          class="transparent tooltip-left"
-        >
-          <i class="fa fa-stop"></i>
+  renderControls(d) {
+    if (d.state === 'progressing') {
+      return html`
+        ${d.isPaused
+          ? html`
+              <button class="icon" title="Resume download" aria-label="Resume download" @click=${() => this.onResumeDownload(d)}>
+                <span class="fas fa-play"></span>
+              </button>
+            `
+          : html`
+              <button class="icon" title="Pause download" aria-label="Pause download" @click=${() => this.onPauseDownload(d)}>
+                <span class="fas fa-pause"></span>
+              </button>
+            `}
+        <button class="icon danger" title="Cancel download" aria-label="Cancel download" @click=${() => this.onCancelDownload(d)}>
+          <span class="fas fa-stop"></span>
         </button>
       `;
-
-      // The total is 0 while it isn't known (a server that sends the file compressed): show a
-      // bar that moves without an end and only what has arrived, never "Infinity%".
-      const progressPercentage = download.totalBytes
-        ? Math.min(100, Math.floor((download.receivedBytes / download.totalBytes) * 100))
-        : null;
-      progressEl =
-        progressPercentage === null
-          ? html`<progress max="100"></progress>`
-          : html`
-              <progress max="100" value="${progressPercentage}">
-                ${progressPercentage}%
-              </progress>
-            `;
-
-      if (download.isPaused) {
-        controls = html`
-          ${cancelBtn}
-          <button
-            data-tooltip="Resume download"
-            aria-label="Resume download"
-            class="transparent tooltip-left"
-            @click=${() => this.onResumeDownload(download)}
-          >
-            <i class="fa fa-play"></i>
-          </button>
-        `;
-      } else {
-        controls = html`
-          ${cancelBtn}
-          <button
-            data-tooltip="Pause download"
-            aria-label="Pause download"
-            class="transparent tooltip-left"
-            @click=${() => this.onPauseDownload(download)}
-          >
-            <i class="fa fa-pause"></i>
-          </button>
-        `;
-      }
-
-      metadataEl = html`
-        <div class="metadata">
-          ${progressEl} ${bytes(download.receivedBytes || 0)}
-          ${download.totalBytes ? html`/ ${bytes(download.totalBytes)}` : ''} (${status})
-        </div>
-      `;
-    } else {
-      // actions
-      var actions;
-      if (!download.fileNotFound) {
-        var removeBtn = html`
-          <button
-            data-tooltip="Remove from downloads"
-            aria-label="Remove from downloads"
-            @click=${(e) => this.onRemoveDownload(download)}
-            class="transparent tooltip-left"
-          >
-            <i class="fa fa-times"></i>
-          </button>
-        `;
-
-        actions = [
-          html`
-            <span
-              class="link show"
-              @click=${(e) => {
-                e.stopPropagation();
-                this.onShowDownload(download);
-              }}
-            >
-              Show in folder
-            </span>
-          `,
-        ];
-      } else {
-        actions = [html`<span>File not found (moved or deleted)</span>`];
-      }
-
-      metadataEl = html`
-        <div class="metadata">
-          <span>${bytes(download.totalBytes || download.receivedBytes || 0)}</span>
-          ${actions}
-        </div>
-      `;
     }
-
-    // render download
+    const canAdd =
+      d.state === 'completed' &&
+      !d.toAssets &&
+      !d.fileNotFound &&
+      (!d.asset || d.asset.state === 'failed');
     return html`
-      <div
-        class="download ${cls}"
-        @dblclick=${(e) => this.onOpenDownload(download)}
-      >
-        <div class="title">
-          <strong>${download.name}</strong>
-          <span class="url">${toNiceDomain(download.url)}</span>
-        </div>
-        ${metadataEl}
-        <div class="controls">${controls} ${removeBtn}</div>
-      </div>
+      ${canAdd
+        ? html`
+            <button
+              class="icon"
+              title=${d.asset?.state === 'failed' ? 'Try adding to Assets again' : 'Add to Assets'}
+              aria-label="Add to Assets"
+              @click=${() => this.onAddToAssets(d)}
+            >
+              <span class="fas fa-images"></span>
+            </button>
+          `
+        : ''}
+      <button class="icon" title="Remove from this list" aria-label="Remove from this list" @click=${() => this.onRemoveDownload(d)}>
+        <span class="fas fa-times"></span>
+      </button>
     `;
   }
 
@@ -187,51 +219,57 @@ export class DownloadsView extends LitElement {
   // =
 
   onUpdateDownload(download) {
-    // patch data each time we get an update
-    var target = this.downloads.find((d) => d.id === download.id);
-    if (target) {
-      // patch item
-      for (var k in download) target[k] = download[k];
-    } else {
-      this.downloads.push(download);
-    }
-    this.requestUpdate();
+    if (!download?.id || !this.downloads) return;
+    const i = this.downloads.findIndex((d) => d.id === download.id);
+    const list = this.downloads.slice();
+    if (i === -1) list.push(download);
+    else list[i] = { ...list[i], ...download };
+    this.downloads = list;
   }
 
-  onPauseDownload(download) {
-    nomad.downloads.pause(download.id);
+  onPauseDownload(d) {
+    nomad.downloads.pause(d.id);
   }
 
-  onResumeDownload(download) {
-    nomad.downloads.resume(download.id);
+  onResumeDownload(d) {
+    nomad.downloads.resume(d.id);
   }
 
-  onCancelDownload(download) {
-    nomad.downloads.cancel(download.id);
+  onCancelDownload(d) {
+    nomad.downloads.cancel(d.id);
   }
 
-  onCopyDownloadLink(download) {
-    writeToClipboard(download.url);
+  onAddToAssets(d) {
+    nomad.downloads.addToAssets(d.id).catch(() => {});
   }
 
-  onShowDownload(download) {
-    nomad.downloads.showInFolder(download.id).catch((err) => {
-      download.fileNotFound = true;
-      this.requestUpdate();
-    });
+  onOpenAsset(id) {
+    nomad.browser.openUrl(`nomad://assets/?id=${encodeURIComponent(id)}`, { setActive: true });
   }
 
-  onOpenDownload(download) {
-    nomad.downloads.open(download.id).catch((err) => {
-      download.fileNotFound = true;
-      this.requestUpdate();
-    });
+  markMissing(d) {
+    this.onUpdateDownload({ id: d.id, fileNotFound: true });
   }
 
-  onRemoveDownload(download) {
-    nomad.downloads.remove(download.id);
-    this.downloads.splice(this.downloads.indexOf(download), 1);
-    this.requestUpdate();
+  onShowDownload(d) {
+    nomad.downloads.showInFolder(d.id).catch(() => this.markMissing(d));
+  }
+
+  onOpenDownload(d) {
+    nomad.downloads.open(d.id).catch(() => this.markMissing(d));
+  }
+
+  onRemoveDownload(d) {
+    nomad.downloads.remove(d.id);
+    this.downloads = this.downloads.filter((x) => x.id !== d.id);
+  }
+
+  async onClearAll() {
+    const n = clearableCount(this.downloads);
+    if (!n) return;
+    const what = n === 1 ? 'the finished download' : `all ${n} finished downloads`;
+    if (!confirm(`Take ${what} off this list? The files stay where they are, and in Assets.`)) return;
+    await nomad.downloads.clearFinished();
   }
 }
 
