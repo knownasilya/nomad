@@ -1620,7 +1620,11 @@ A web tab never hands a web page to another browser.
   `npm install` in `mobile/`) adds `RNCWebViewHooks`, which `mobile/modules/nomad-webview-windows`
   answers. A window a script opens (a sign-in popup) is a real WebView shown over the tab
   (`PopupWindow.kt`), so `window.opener`, `postMessage` and `popup.closed` work and the result gets
-  back to the page. A tap on a `target="_blank"` link opens a new tab (`onOpenTab`). Upgrading
+  back to the page. That WebView is ours, not react-native-webview's, so it answers its own
+  `onPermissionRequest`: a microphone or camera ask shows a prompt naming the site, then Android's
+  own permission if the app lacks it (`PagePermissions.kt`); anything else is denied. Its bar's
+  Open in a tab button reloads the page in a tab beside the opener. A tap on a `target="_blank"`
+  link opens a new tab (`onOpenTab`). Upgrading
   react-native-webview means regenerating the patch (`npx patch-package react-native-webview`).
 - **Links:** the web tab's `onShouldStartLoadWithRequest` routes every link through `routeLink`
   (`mobile/lib/webLinks.ts`, tests `tests/unit/mobile-web-links.test.js`): `feed:` links and RSS/Atom

@@ -1,9 +1,11 @@
 package expo.modules.nomadwebviewwindows
 
 import android.app.Activity
+import android.app.AlertDialog
 import android.app.Dialog
 import android.content.Intent
 import android.content.res.ColorStateList
+import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.Typeface
@@ -18,6 +20,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
 import android.webkit.CookieManager
+import android.webkit.PermissionRequest
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
@@ -27,6 +30,7 @@ import android.widget.ImageButton
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.TextView
+import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -36,6 +40,9 @@ import androidx.webkit.WebViewFeature
 // A window a page opened: a full-screen WebView over the tab, with a bar that names the site and a
 // close button. The WebView is the one Chromium asked for (WebViewTransport), so window.opener,
 // postMessage between the two, window.close() and the opener's popup.closed all work as in a browser.
+//
+// A page here that asks for the microphone or camera gets a prompt naming its site (PagePermissions),
+// and the bar's "Open in a tab" button moves the page into a tab of its own.
 //
 // When the window comes from a tap on a target="_blank" link, it waits for the first address: if
 // that is the link, the link opens in a new tab instead, and this window never shows.
@@ -62,6 +69,11 @@ internal class PopupWindow (
   private var decided = tappedLink == null
   private var closed = false
   private val main = Handler(Looper.getMainLooper())
+  // The microphone or camera request waiting on the prompt, and what the user allowed ("origin resource")
+  // while this window is open.
+  private var asking: PermissionRequest? = null
+  private var askDialog: AlertDialog? = null
+  private val allowed = mutableSetOf<String>()
 
   fun open (resultMsg: Message) {
     configure()
@@ -76,6 +88,10 @@ internal class PopupWindow (
     if (closed) return
     closed = true
     module.closed(this)
+    askDialog?.dismiss()
+    askDialog = null
+    asking?.let { answer(it, emptyList()) }
+    asking = null
     dialog?.let { if (it.isShowing) it.dismiss() }
     dialog = null
     // Not inside the WebView's own callback (window.close() lands here from onCloseWindow).
@@ -141,6 +157,17 @@ internal class PopupWindow (
         progress.progress = newProgress
         progress.visibility = if (newProgress >= 100) View.INVISIBLE else View.VISIBLE
       }
+
+      override fun onPermissionRequest (request: PermissionRequest) {
+        askPermission(request)
+      }
+
+      override fun onPermissionRequestCanceled (request: PermissionRequest) {
+        if (asking !== request) return
+        asking = null
+        askDialog?.dismiss()
+        askDialog = null
+      }
     }
 
     // A feed goes to Reader; anything else this window downloads opens in a tab, which saves it.
@@ -148,6 +175,93 @@ internal class PopupWindow (
       if (NomadWebViewWindowsModule.isFeed(url, mimetype)) module.feed(url) else module.openTab(url)
       if (web.url.isNullOrEmpty() || web.url == "about:blank") close()
     }
+  }
+
+  // The page asked for the microphone or camera. Ask the user (unless they allowed it already while
+  // this window is open), then Android for the app's permission if Nomad doesn't have it.
+  private fun askPermission (request: PermissionRequest) {
+    val asks = PagePermissions.asks(request.resources)
+    val origin = request.origin
+    val host = origin?.host
+    if (closed || asks.isEmpty() || host.isNullOrEmpty()) {
+      answer(request, emptyList())
+      return
+    }
+    val site = "${origin.scheme}://${origin.authority}"
+    if (asks.all { "$site ${it.resource}" in allowed }) {
+      withAndroid(request, asks)
+      return
+    }
+    // One prompt at a time: a newer request replaces one still waiting.
+    asking?.let { answer(it, emptyList()) }
+    askDialog?.dismiss()
+    asking = request
+    var answered = false
+    val theme = if (dark) android.R.style.Theme_Material_Dialog_Alert else android.R.style.Theme_Material_Light_Dialog_Alert
+    askDialog = AlertDialog.Builder(activity, theme)
+      .setTitle(PagePermissions.title(host, asks))
+      .setMessage("Until you close this window.")
+      .setPositiveButton("Allow") { _, _ ->
+        answered = true
+        if (asking === request) {
+          asking = null
+          asks.forEach { allowed.add("$site ${it.resource}") }
+          withAndroid(request, asks)
+        }
+      }
+      .setNegativeButton("Don’t allow") { _, _ ->
+        answered = true
+        if (asking === request) {
+          asking = null
+          answer(request, emptyList())
+        }
+      }
+      .setOnDismissListener {
+        // Back, or a tap outside: a no.
+        if (!answered && asking === request) {
+          asking = null
+          answer(request, emptyList())
+        }
+      }
+      .show()
+  }
+
+  // The user said yes: ask Android for what Nomad doesn't have yet, then grant what it does.
+  private fun withAndroid (request: PermissionRequest, asks: List<PagePermissions.Ask>) {
+    val missing = asks.filter { !hasPermission(it.permission) }.map { it.permission }
+    val permissions = module.permissions
+    if (missing.isEmpty() || permissions == null) {
+      answer(request, asks.filter { hasPermission(it.permission) })
+      return
+    }
+    try {
+      permissions.askForPermissions({ _ ->
+        main.post { answer(request, if (closed) emptyList() else asks.filter { hasPermission(it.permission) }) }
+      }, *missing.toTypedArray())
+    } catch (e: Exception) {
+      answer(request, asks.filter { hasPermission(it.permission) })
+    }
+  }
+
+  private fun hasPermission (permission: String): Boolean =
+    ContextCompat.checkSelfPermission(activity, permission) == PackageManager.PERMISSION_GRANTED
+
+  private fun answer (request: PermissionRequest, granted: List<PagePermissions.Ask>) {
+    // A request the page took back, or one in a window that has gone, can't be answered.
+    try {
+      if (granted.isEmpty()) request.deny() else request.grant(granted.map { it.resource }.toTypedArray())
+    } catch (e: IllegalStateException) {
+    }
+  }
+
+  // Opens this window's page in a tab of its own (next to the tab that opened it) and closes the
+  // window. The tab loads the address again: cookies come along, the window's link to its opener
+  // doesn't.
+  private fun openInTab () {
+    val url = web.url
+    if (url == null || !NomadWebViewWindowsModule.isWebScheme(Uri.parse(url).scheme)) return
+    module.openTab(url)
+    close()
   }
 
   // Where a link in this window goes. true when the window doesn't load it itself.
@@ -246,12 +360,13 @@ internal class PopupWindow (
     val header = LinearLayout(activity).apply {
       orientation = LinearLayout.HORIZONTAL
       gravity = Gravity.CENTER_VERTICAL
-      setPadding(dp(4), 0, dp(16), 0)
+      setPadding(dp(4), 0, dp(4), 0)
     }
     val closeBtn = ImageButton(activity).apply {
       setImageResource(R.drawable.nomad_window_close)
       imageTintList = ColorStateList.valueOf(textColor)
       contentDescription = "Close"
+      tooltipText = "Close"
       background = TypedValue().let { tv ->
         activity.theme.resolveAttribute(android.R.attr.selectableItemBackgroundBorderless, tv, true)
         activity.getDrawable(tv.resourceId)
@@ -280,6 +395,18 @@ internal class PopupWindow (
     texts.addView(titleView)
     texts.addView(hostView)
     header.addView(texts, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+    val tabBtn = ImageButton(activity).apply {
+      setImageResource(R.drawable.nomad_window_open_tab)
+      imageTintList = ColorStateList.valueOf(textColor)
+      contentDescription = "Open in a tab"
+      tooltipText = "Open in a tab"
+      background = TypedValue().let { tv ->
+        activity.theme.resolveAttribute(android.R.attr.selectableItemBackgroundBorderless, tv, true)
+        activity.getDrawable(tv.resourceId)
+      }
+      setOnClickListener { openInTab() }
+    }
+    header.addView(tabBtn, LinearLayout.LayoutParams(dp(48), dp(48)))
     root.addView(header, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(56)))
 
     progress.apply {
