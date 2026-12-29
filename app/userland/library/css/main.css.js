@@ -126,6 +126,29 @@ const cssStr = css`
     box-shadow: 0 1px 2px rgba(0, 0, 0, 0.1);
   }
 
+  header .settings-btn {
+    width: 30px;
+    height: 30px;
+    padding: 0;
+    background: var(--lib-search-bg);
+    border: 0;
+    border-radius: 6px;
+    box-shadow: none;
+    cursor: pointer;
+    color: var(--text-color--light);
+    font-size: 13px;
+    line-height: 1;
+  }
+
+  header .settings-btn:hover {
+    color: var(--text-color--default);
+  }
+
+  header .settings-btn:focus-visible {
+    outline: 2px solid var(--text-color--link);
+    outline-offset: -1px;
+  }
+
   header .new-action-btn {
     height: 30px;
     padding: 0 14px;
