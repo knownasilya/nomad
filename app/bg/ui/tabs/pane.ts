@@ -32,6 +32,7 @@ import * as bookmarks from '../../filesystem/bookmarks';
 import hyper from '../../hyper/index';
 import * as drafts from '../../hyper/drafts';
 import * as mods from '../mods';
+import * as pageAccess from '../page-access';
 import * as personas from '../personas';
 import { acceptUrlFor } from '../../hyper/invites';
 import { parseInviteUrl } from '../../../../shared/drive-invites.mjs';
@@ -123,6 +124,8 @@ const STATE_VARS = [
   'driveInvite',
   // Mods (ADR-0023): { count, on } for the page's site, or null where Mods can't apply
   'mods',
+  // What used this page (ui/page-access.ts): { now, recent } callers, or null when none did
+  'pageAccess',
   // Personas (ADR-0031): { label, title, thumbUrl } when the page's site holds a Session, else null
   'session',
 ];
@@ -345,6 +348,15 @@ export class Pane extends EventEmitter {
   get mods() {
     try {
       return mods.stateFor(this.url);
+    } catch {
+      return null;
+    }
+  }
+
+  // The AI chats, Jobs and programs that used this page (ui/page-access.ts), for the site button.
+  get pageAccess() {
+    try {
+      return pageAccess.stateFor(this.webContents);
     } catch {
       return null;
     }

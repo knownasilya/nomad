@@ -43,6 +43,7 @@ class NavbarLocation extends LitElement {
       driveInvite: { type: Boolean, attribute: 'drive-invite' },
       draftPreviewing: { type: Boolean, attribute: 'draft-previewing' },
       mods: { type: Object },
+      pageAccess: { type: Object },
       session: { type: Object }, // the site's Session (ADR-0031): { label, title, thumbUrl } or null
       isLocationFocused: { type: Boolean },
       hasExpanded: { type: Boolean },
@@ -77,6 +78,7 @@ class NavbarLocation extends LitElement {
     this.driveInvite = false;
     this.draftPreviewing = false;
     this.mods = null;
+    this.pageAccess = null;
     this.session = null;
     this.isLocationFocused = false;
     this.hasExpanded = false;
@@ -444,19 +446,27 @@ class NavbarLocation extends LitElement {
     `;
   }
 
-  // The site menu (fg/shell-menus/site.js) holds the Mods item and, on a Drive, the Drive items.
-  // Hidden when it would be empty. Blue while one of the site's Mods is on (ADR-0023).
+  // The site menu (fg/shell-menus/site.js) holds what used the page, the Mods item and, on a
+  // Drive, the Drive items. Hidden when it would be empty. Blue while one of the site's Mods is on
+  // (ADR-0023); a robot shows beside it while an AI chat, a Job or another program is at work on the
+  // page (bg/ui/page-access.ts).
   get hasSiteMenuItems() {
-    return !!this.mods || isHyperOrPearUrl(this.url);
+    return !!this.mods || !!this.pageAccess?.recent || isHyperOrPearUrl(this.url);
   }
 
   renderSiteBtn() {
     if (!this.hasSiteMenuItems) return '';
     const modsOn = this.mods?.on || 0;
-    var cls = classMap({ site: true, pressed: this.isSiteMenuOpen, active: modsOn > 0 });
-    const title = modsOn ? `Site menu (Mods: ${modsOn} of ${this.mods.count} on)` : 'Site menu';
+    const using = this.pageAccess?.now || 0;
+    var cls = classMap({ site: true, pressed: this.isSiteMenuOpen, active: modsOn > 0, using: using > 0 });
+    const notes = [];
+    if (using) notes.push('the AI is using this page');
+    else if (this.pageAccess?.recent) notes.push('the AI used this page');
+    if (modsOn) notes.push(`Mods: ${modsOn} of ${this.mods.count} on`);
+    const title = notes.length ? `Site menu (${notes.join('; ')})` : 'Site menu';
     return html`
-      <button class="${cls}" @click=${this.onClickSiteMenu} title=${title}>
+      <button class="${cls}" @click=${this.onClickSiteMenu} title=${title} aria-label=${title}>
+        ${using ? html`<i class="fas fa-robot"></i>` : ''}
         <i class="fas fa-angle-down"></i>
       </button>
     `;
@@ -700,6 +710,7 @@ class NavbarLocation extends LitElement {
       params: {
         url: this.url,
         mods: this.mods,
+        pageAccess: this.pageAccess,
       },
     });
     this.isSiteMenuOpen = false;
@@ -806,6 +817,26 @@ NavbarLocation.styles = [
 
     button.site.active .fa-angle-down {
       color: #2864dc;
+    }
+
+    button.site.using {
+      width: auto;
+      padding: 0 6px;
+      border-radius: 10px;
+      color: #2864dc;
+      background: rgba(40, 100, 220, 0.12);
+    }
+
+    button.site.using .fa-robot {
+      font-size: 11px;
+      margin-right: 4px;
+    }
+
+    @media (prefers-color-scheme: dark) {
+      button.site.using {
+        color: #8fb3ff;
+        background: rgba(120, 160, 255, 0.18);
+      }
     }
 
     button.copy-url .fa-link {

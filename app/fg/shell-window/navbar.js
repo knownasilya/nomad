@@ -112,6 +112,7 @@ class ShellWindowNavbar extends LitElement {
         ?drive-invite=${this.activeTab?.driveInvite ?? false}
         ?draft-previewing=${this.activeTab?.draftPreviewing ?? false}
         .mods=${this.activeTab?.mods ?? null}
+        .pageAccess=${this.activeTab?.pageAccess ?? null}
         .session=${this.activeTab?.session ?? null}
       ></shell-window-navbar-location>
       <shell-window-navbar-inpage-find

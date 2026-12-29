@@ -52,6 +52,7 @@ import * as drafts from '../../hyper/drafts';
 import * as spaceApps from '../../hyper/space-apps';
 import * as names from '../../hyper/names';
 import * as mods from '../mods';
+import * as pageAccess from '../page-access';
 import * as personas from '../personas';
 import * as spacePins from '../space-pins';
 import {
@@ -1028,6 +1029,12 @@ export async function setup() {
   mods.events.on('changed', () => {
     iterateTabs((tab) => {
       for (const pane of tab.panes) pane.emitUpdateState();
+    });
+  });
+  // The site button's robot follows the AI chats, Jobs and programs using the page (page-access.ts).
+  pageAccess.events.on('changed', (wcId) => {
+    iterateTabs((tab) => {
+      for (const pane of tab.panes) if (pane.webContents?.id === wcId) pane.emitUpdateState();
     });
   });
   // The location bar's Persona icon and the Spaces button's Persona follow Personas and Sessions
@@ -2965,6 +2972,29 @@ rpc.exportAPI('background-process-views', viewsRPCManifest, {
     const tab = getByIndex(getWindow(this.sender), index);
     const url = tab?.primaryPane?.url;
     if (url) await personas.endSessionFor(url, tab.spaceId);
+  },
+
+  // What used the page in the tab (page-access.ts), for the site menu's "Using this page" list.
+  async getPageAccess(index) {
+    const wc = getByIndex(getWindow(this.sender), index)?.primaryPane?.webContents;
+    return wc ? pageAccess.rowsForTab(wc, this.sender) : [];
+  },
+
+  // A row's click: its chat opens in the window's AI Sidebar, a Job in My Library.
+  async openPageAccess(index, key) {
+    const win = getWindow(this.sender);
+    const wc = getByIndex(win, index)?.primaryPane?.webContents;
+    const who = wc ? pageAccess.openTarget(wc, key) : null;
+    if (who?.kind === 'sidebar' && who.chat) openAiSidebarChat(win, who.chat);
+    else if (who?.kind === 'job' && who.job) {
+      create(win, `nomad://library/jobs?id=${encodeURIComponent(who.job)}`, { setActive: true });
+    }
+  },
+
+  // A row's Stop: ends that chat's turn or that Job's run.
+  async stopPageAccess(index, key) {
+    const wc = getByIndex(getWindow(this.sender), index)?.primaryPane?.webContents;
+    return wc ? pageAccess.stop(wc, key) : false;
   },
 
   // Mods (ADR-0023), for the location bar's Mods menu (fg/shell-menus/mods.js). Each acts
