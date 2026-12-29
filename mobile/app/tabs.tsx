@@ -11,6 +11,7 @@ import { closeQueue } from '../lib/tabGrid'
 import SiteIcon from '../components/SiteIcon'
 import Icon from '../components/Icon'
 import { ago, type DeviceTabsList } from '../lib/openTabs'
+import { devicesInSpace } from '../lib/deviceTabsInSpace'
 import { showLabel } from '../lib/tooltip'
 
 const GAP = 12
@@ -208,8 +209,9 @@ function Card ({ tab, active, width, swipeDistance, onSelect, onClose, onActiveL
   )
 }
 
-// The tabs open on the user's other Devices, by Device and then Space (this Space first), under
-// the grid. Tap one to open it here in a new tab. Nothing shows until this phone is linked.
+// The tabs open on the user's other Devices in the Space you're in, by Device, under the grid. Tap
+// one to open it here in a new tab. Nothing shows until this phone is linked. Without a Space (it
+// couldn't be told), every Space's, under their names.
 function OtherDevices ({ onOpen }: { onOpen: (url: string) => void }) {
   const t = useTheme()
   const s = useMemo(() => makeStyles(t), [t])
@@ -222,13 +224,19 @@ function OtherDevices ({ onOpen }: { onOpen: (url: string) => void }) {
   }, [])
 
   if (!list || !list.linked) return null
+  const inSpace = !!list.currentSpace
+  const devices = inSpace ? devicesInSpace(list.devices, list.currentSpace) : list.devices
   return (
     <View style={s.others}>
       <Text style={s.othersTitle}>On your other devices</Text>
-      {!list.devices.length && (
-        <Text style={s.othersEmpty}>Your other devices don't have any tabs open.</Text>
+      {!devices.length && (
+        <Text style={s.othersEmpty}>
+          {list.devices.length > 0 && inSpace
+            ? "Your other devices don't have any tabs open in this space."
+            : "Your other devices don't have any tabs open."}
+        </Text>
       )}
-      {list.devices.map((d) => (
+      {devices.map((d) => (
         <View key={d.deviceKey} style={s.deviceCard}>
           <View style={s.deviceHead}>
             <Text style={s.deviceName} numberOfLines={1}>{d.name}</Text>
@@ -236,9 +244,7 @@ function OtherDevices ({ onOpen }: { onOpen: (url: string) => void }) {
           </View>
           {d.spaces.map((sp) => (
             <View key={sp.rootDriveKey}>
-              <Text style={s.spaceLabel} numberOfLines={1}>
-                {sp.name}{sp.rootDriveKey === list.currentSpace ? '  ·  This space' : ''}
-              </Text>
+              {!inSpace && <Text style={s.spaceLabel} numberOfLines={1}>{sp.name}</Text>}
               {sp.tabs.map((tab) => (
                 <TouchableOpacity
                   key={tab.url}
