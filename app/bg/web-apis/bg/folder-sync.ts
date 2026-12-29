@@ -164,7 +164,7 @@ async function getDrive(url) {
 }
 
 async function isAutobaseKey(key) {
-  if (autobases.getCollaborativeDrive(key)) return true;
+  if (autobases.isAutobase(key)) return true;
   const cfg = filesystem.getDriveConfig(key);
   if (cfg && cfg.type === 'autobase') return true;
   try {

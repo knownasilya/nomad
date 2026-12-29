@@ -20,6 +20,7 @@ import { EventEmitter } from 'events';
 import * as logLib from '../logger';
 import * as daemon from './daemon';
 import * as autobases from './autobases';
+import * as driveKeep from './drive-keep';
 import * as vault from './vault';
 import * as pairing from './device-pairing';
 import * as settingsDb from '../dbs/settings';
@@ -391,7 +392,7 @@ export async function status(space) {
   const grants = (await listIn(lib.sess, sl.WRITERS_PREFIX)).map((r) => r.value);
   const requests = [];
   for (const r of sl.pendingRequests(grants, list)) {
-    const drive = autobases.getCollaborativeDrive(r.drive);
+    const drive = await _openToEdit(r.drive);
     requests.push({
       ...r,
       name: list.find((m) => m.memberId === r.memberId)?.name || 'Someone',
@@ -475,6 +476,7 @@ export async function leave(space) {
   }
   autobases.unloadCollaborativeDrive(lib.library);
   _watched.delete(lib.library);
+  _syncSoon.delete(lib.library);
   logger.info('Left a space', { space });
 }
 
@@ -882,6 +884,21 @@ export async function answerRequest(space, driveKey, writerKey, approve) {
 
 const _timers = new Map();
 
+// A drive to add or take off a writer on: opened when this Device can edit it, as far as it knows.
+async function _openToEdit(key) {
+  const open = autobases.getCollaborativeDrive(key);
+  if (open || driveKeep.knownWritable(key) === false) return open || null;
+  return autobases.getOrLoadCollaborativeDrive(key).catch(() => null);
+}
+
+const _syncSoon = new Map(); // library -> run
+
+// A drive this Device can't edit just opened: an editor of its Space asks for its key.
+// Listened for from the first Library on, not as this module loads: autobases.ts may load after it.
+function _onDriveLoaded(sess) {
+  if (!sess.writable) for (const run of _syncSoon.values()) run();
+}
+
 function _attach(library, sess) {
   const run = () => {
     clearTimeout(_timers.get(library));
@@ -895,6 +912,11 @@ function _attach(library, sess) {
     );
   };
   sess.base.on('update', run);
+  if (!_syncSoon.size) {
+    autobases.events.off('loaded', _onDriveLoaded);
+    autobases.events.on('loaded', _onDriveLoaded);
+  }
+  _syncSoon.set(library, run);
   _ensureControlListener();
   const swarm = daemon.getSwarm();
   if (swarm) for (const conn of swarm.connections) _openControl(conn, library);
@@ -943,14 +965,20 @@ export async function sync(library) {
     const grants = (await listIn(lib.sess, sl.WRITERS_PREFIX))
       .map((r) => r.value)
       .filter(sl.isSpaceWriter);
+    const chat = (await _chatPointer(lib.sess))?.key || null;
+    const appLevel = await appLevels(lib.sess, list);
+    // Drives aren't all open (drive-keep.ts): open the ones with a key to add or take off here.
+    const any = () => true;
+    const due = new Set([
+      ...sl.writersToGrant(grants, list, any, chat, appLevel).map((g) => g.drive),
+      ...sl.writersToRevoke(grants, list, any, appLevel).map((g) => g.drive),
+    ]);
     const writable = new Set();
-    for (const key of new Set(grants.map((g) => g.drive))) {
-      const drive = autobases.getCollaborativeDrive(key);
+    for (const key of due) {
+      const drive = await _openToEdit(key);
       if (drive?.writable) writable.add(key);
     }
     const canWrite = (d) => writable.has(d);
-    const chat = (await _chatPointer(lib.sess))?.key || null;
-    const appLevel = await appLevels(lib.sess, list);
     for (const g of sl.writersToGrant(grants, list, canWrite, chat, appLevel)) {
       try {
         const drive = autobases.getCollaborativeDrive(g.drive);

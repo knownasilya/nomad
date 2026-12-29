@@ -34,7 +34,7 @@ async function accessOf(lib, drive) {
 }
 
 async function driveTitle(driveKey) {
-  const drive = autobases.getCollaborativeDrive(driveKey);
+  const drive = await autobases.openWithin(driveKey);
   if (!drive) return null;
   return (await autobases.readJson(drive, '/index.json').catch(() => null))?.title || null;
 }
@@ -55,7 +55,7 @@ export async function levelOf(driveKey) {
 // Whether this Device can't write `driveKey` and the person's changes to it need approval: then a
 // Publish sends the Draft for approval (fs.ts publishDraft, the tab's Draft menu).
 export async function needsApproval(driveKey) {
-  const drive = autobases.getCollaborativeDrive(driveKey);
+  const drive = await autobases.openWithin(driveKey);
   if (!drive || drive.writable) return false;
   return (await levelOf(driveKey).catch(() => null)) === 'approve';
 }
@@ -185,7 +185,7 @@ export async function list(space) {
     if (p.memberId === lib.memberId) continue;
     const access = await accessOf(lib, p.drive);
     if (sa.levelFor(access, me) !== 'edit') continue;
-    const drive = autobases.getCollaborativeDrive(p.drive);
+    const drive = await autobases.openWithin(p.drive);
     incoming.push({ ...p, canAnswer: sa.canAnswer(access, me, p) && !!drive?.writable && lib.writable });
   }
   const mine = all

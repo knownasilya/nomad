@@ -91,7 +91,7 @@ export function makeFormWatchObserver(win: any): typeof MutationObserver {
         job.waiting = false;
         const records = [...job.changed].map((target) => ({ target }));
         job.changed.clear();
-        for (const o of [...job.observers]) {
+        for (const o of job.observers) {
           const full = o.hasForm();
           if (full === o.full) continue;
           o.full = full;

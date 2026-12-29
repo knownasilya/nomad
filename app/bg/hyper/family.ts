@@ -166,7 +166,7 @@ export function sync() {
 // The blobs cores a drive's files are in, from its view, for a drive just switched on: its ops from
 // earlier runs aren't applied again.
 async function noteFiles(drive) {
-  const sess = autobases.getCollaborativeDrive(drive);
+  const sess = await autobases.getOrLoadCollaborativeDrive(drive);
   if (!sess) return;
   const seen = new Set<string>();
   for (const { record } of await autobases.listRecords(sess, '/')) {
@@ -225,7 +225,7 @@ export async function status(
   const on = gate.isFamily(drive);
   // An Autobase drive: the registry says so, or it is open as one here. Never opened as one to
   // check: an old Hyperdrive's key never finishes opening as an Autobase.
-  const sess = where?.entry?.type === 'autobase' || autobases.getCollaborativeDrive(drive);
+  const sess = where?.entry?.type === 'autobase' || autobases.isAutobase(drive);
   const info = where ? await spaceLibrary.info(where.rootDriveKey).catch(() => null) : null;
   const shared = !!info?.shared;
   const members = shared
@@ -273,7 +273,7 @@ export async function setFamily(
 
 async function unlist(drive: string) {
   try {
-    const sess = autobases.getCollaborativeDrive(drive);
+    const sess = await autobases.getOrLoadCollaborativeDrive(drive);
     const manifest = sess ? await autobases.readJson(sess, '/index.json') : null;
     if (manifest?.indexable && sess?.writable) {
       await autobases.putInline(

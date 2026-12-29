@@ -49,6 +49,7 @@ import spacesRPCManifest from '../../rpc-manifests/spaces';
 import { registerForPartition } from '../../protocols/index';
 import hyper from '../../hyper/index';
 import * as drafts from '../../hyper/drafts';
+import * as driveKeep from '../../hyper/drive-keep';
 import * as spaceApps from '../../hyper/space-apps';
 import * as names from '../../hyper/names';
 import * as mods from '../mods';
@@ -1074,6 +1075,15 @@ export async function setup() {
 export function getAll(win) {
   win = getTopWindow(win);
   return activeTabs[win.id] || [];
+}
+
+/** The Spaces the windows show (the last one used, before any window opened). */
+export function shownSpaceIds(): number[] {
+  const ids = Object.keys(activeTabs)
+    .map((id) => BrowserWindow.fromId(Number(id)))
+    .filter((w) => w && !w.isDestroyed())
+    .map((w) => getWindowActiveSpaceId(w));
+  return ids.length ? [...new Set<number>(ids)] : [spacesDb.getCachedActiveId()];
 }
 
 export function getWindowActiveSpaceId(win) {
@@ -2368,6 +2378,7 @@ function enterSpace(win, id) {
   if (from === id) return;
   noteSpaceSwitch(win, from, id);
   windowActiveSpaceId[win.id] = id;
+  driveKeep.spaceOpened();
   spacesDb.setActive(id).catch((err) => console.error('[spaces] setActive failed', err));
   settingsDb
     .getForSpace(id, 'new_tabs_in_foreground')
@@ -2420,6 +2431,7 @@ export async function setActiveSpace(win, id) {
 
   // Track the active space per-window (not globally)
   windowActiveSpaceId[win.id] = id;
+  driveKeep.spaceOpened();
 
   // refresh the new_tabs_in_foreground cache to reflect the new space's preference
   const newTabsFg = await settingsDb.getForSpace(id, 'new_tabs_in_foreground');

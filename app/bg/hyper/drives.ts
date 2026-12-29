@@ -371,8 +371,7 @@ export async function getOrLoadDrive(
   // ADR-0010: root/space/collaborative drives are Autobase — opening one as a Hyperdrive hangs.
   // A loaded collaborative session is the right handle; return it so downstream `.base`-aware
   // code paths (filesystem helpers, getDriveCheckout) work and Hyperdrive open is never attempted.
-  const ab = autobases.getCollaborativeDrive(key);
-  if (ab) return ab;
+  if (autobases.isAutobase(String(key))) return autobases.getOrLoadCollaborativeDrive(key);
   const drive = getDrive(key);
   if (drive) return drive;
   return loadDrive(key, opts);

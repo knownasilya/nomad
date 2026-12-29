@@ -387,6 +387,11 @@ function view(p) {
   };
 }
 
+/** The Personas' own Profile Drives: they answer logins, messages and vouches, so they stay open. */
+export function profileKeys(): string[] {
+  return [...personas.values()].map((p) => P.driveKeyOf(p.profileUrl)).filter(Boolean);
+}
+
 export function get(id) {
   return personas.get(id) || null;
 }

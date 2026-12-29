@@ -578,7 +578,9 @@ export async function retire({ force = false }: { force?: boolean } = {}) {
   const writable = new Set<string>();
   for (const d of list) {
     const sess =
-      d.type === 'autobase' ? autobases.getCollaborativeDrive(d.key) : null;
+      d.type === 'autobase'
+        ? await withTimeout(autobases.getOrLoadCollaborativeDrive(d.key), LOAD_TIMEOUT)
+        : null;
     if (sess?.writable) writable.add(d.key);
   }
   const removals = rules.removalsToMake(list, {
@@ -587,7 +589,7 @@ export async function retire({ force = false }: { force?: boolean } = {}) {
   });
   for (const r of removals) {
     try {
-      const sess = autobases.getCollaborativeDrive(r.drive);
+      const sess = await autobases.getOrLoadCollaborativeDrive(r.drive);
       await sess.base.append({ removeWriter: r.writerKey });
       await sess.base.update();
     } catch (err) {
@@ -654,17 +656,23 @@ let pendingRemovals: { drive: string; writerKey: string }[] | null = null;
 async function checkRemovals(move: rules.Move) {
   if (!pendingRemovals) {
     const { list } = await driveListFor(move);
-    pendingRemovals = list
+    const mine = list
       .filter(
         (d) =>
           d.kind !== 'vault' &&
           d.type === 'autobase' &&
           rules.isKey(d.writerKey),
       )
-      .map((d) => ({ drive: d.key, writerKey: d.writerKey as string }))
-      .filter(
-        (r) => autobases.getCollaborativeDrive(r.drive)?.writable !== false,
+      .map((d) => ({ drive: d.key, writerKey: d.writerKey as string }));
+    const waiting = [];
+    for (const r of mine) {
+      const sess = await withTimeout(
+        autobases.getOrLoadCollaborativeDrive(r.drive),
+        LOAD_TIMEOUT,
       );
+      if (sess?.writable !== false) waiting.push(r);
+    }
+    pendingRemovals = waiting;
   }
   const vaultSess = await vault.getVault();
   const checks = [
@@ -890,12 +898,17 @@ export async function eraseThisComputer() {
 
 let timer: NodeJS.Timeout | null = null;
 let running = false;
+let moving = false;
+
+/** A move from or to this computer is on: it works through many drives, so none may close. */
+export const isMoving = () => running || moving;
 
 async function tick() {
   if (running) return;
   running = true;
   try {
     const { me, found } = await current();
+    moving = !!(me && found);
     if (!me || !found) return;
     const { move, role } = found;
     if (role === 'from') {
