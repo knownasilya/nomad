@@ -2,6 +2,29 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+## [1.87.0](https://github.com/knownasilya/nomad/compare/v1.86.0...v1.87.0) (2026-12-29)
+
+
+### Features
+
+* **menu:** put developer tools in a Developer submenu of the main menu ([4d4fb1e](https://github.com/knownasilya/nomad/commit/4d4fb1e458d1e3614b0174de24da0c37f13ab235))
+* **mobile:** tab grid shows only this Space's tabs from other Devices ([a5d0ad0](https://github.com/knownasilya/nomad/commit/a5d0ad0db256ca7fd4a5d4b0f096701529cc462f)), closes [#361](https://github.com/knownasilya/nomad/issues/361)
+* **passwords:** hide a shown password after 30 s or when the page goes; settings in a modal ([63f7a8a](https://github.com/knownasilya/nomad/commit/63f7a8a61afb95712b111445f6d87cbe9e2c894e))
+* pin drive widgets to the sidebar, under the pinned tabs ([8ddc28f](https://github.com/knownasilya/nomad/commit/8ddc28fde2e8bf91ef9ee22921cb69967cbc6f38))
+* show what's using the page in the site menu ([3b8712c](https://github.com/knownasilya/nomad/commit/3b8712c6b5846050b7da5d6b3a847d333826ea3c))
+
+
+### Performance
+
+* **desktop:** keep scrolling and typing smooth while drives sync ([b671722](https://github.com/knownasilya/nomad/commit/b6717227790142d3571c512c2140f8afa732f6cf))
+* **sync:** keep only the open Space's drives and hosted ones in step ([0118ce5](https://github.com/knownasilya/nomad/commit/0118ce5c623e76e9b1e7fb48ee440f510378141a))
+
+
+### Bug Fixes
+
+* **mobile:** ask before a popup page uses the microphone or camera, and open a popup in a tab ([84c7668](https://github.com/knownasilya/nomad/commit/84c76680231e6c532dcce20d5580130ba1a14ce5))
+* **phone:** a widget search with the tab grid open no longer opens a second browser screen ([f778daa](https://github.com/knownasilya/nomad/commit/f778daacdb639b84eaca10e2027e87fa4a0a04ca))
+
 ## [1.86.0](https://github.com/knownasilya/nomad/compare/v1.85.1...v1.86.0) (2026-12-29)
 
 
