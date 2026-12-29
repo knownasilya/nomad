@@ -254,10 +254,6 @@ export async function setup() {
 
   // Nomad objects this Device keeps (bg/objects): open them so their alarms run with no page open.
   objects.setup().catch((e) => logger.warn('Objects startup failed', { error: String(e) }));
-
-  // Re-announce already-listed drives for public discovery (ADR-0016). Background so it never
-  // blocks boot; discovery.setListed queues correctly if the swarm isn't up yet.
-  reconcileListedDrives().catch(() => {});
 }
 
 export function getDriveIdent(url: string): DriveIdent {
@@ -274,12 +270,12 @@ export async function getDriveIdentFull(url) {
     if (HYPERDRIVE_HASH_REGEX.test(hostname)) {
       if (
         getDriveConfig(hostname)?.type === 'autobase' ||
-        autobases.getCollaborativeDrive(hostname)
+        autobases.isAutobase(hostname)
       ) {
-        // Autobase drive: getOrLoadDrive would hang, so read the manifest from the
-        // already-loaded collaborative session (if present) to recognize feeds.
+        // Autobase drive: getOrLoadDrive would hang as a Hyperdrive, so read the manifest from
+        // its own session to recognize feeds.
         try {
-          const sess = autobases.getCollaborativeDrive(hostname);
+          const sess = await autobases.openWithin(hostname);
           if (sess) {
             const manifest = await autobases.readJson(sess, '/index.json');
             if (manifest) {
@@ -330,45 +326,26 @@ function _applyListingIdent(ident, manifest) {
   };
 }
 
-// Eager re-announce at boot (ADR-0016): walk the user's own writable drives across all Spaces and
-// (re-)list any whose manifest says `indexable`. Announce state is otherwise reconciled only lazily
-// (when a manifest is read via getDriveIdentFull), so without this a listed drive would sit
-// unannounced after a restart until it happened to be visited. Only Autobase drives are listable
-// (the Hyperdrive backend's configure doesn't carry listing fields), and only writable ones — a
-// device announces its own listing intent, not drives it merely hosts. Background + fully guarded:
-// a single drive that won't load must never hold up the others.
-export async function reconcileListedDrives() {
-  try {
-    const spaces = await spacesDb.list().catch(() => []);
-    const spaceIds = [1, ...spaces.map((s) => s.id).filter((id) => id !== 1)];
-    const seen = new Set();
-    for (const spaceId of spaceIds) {
-      const list = spaceId === 1 ? listDrives() : await listDrivesForSpace(spaceId).catch(() => []);
-      for (const d of list) {
-        if (!d.key || d.key === 'private' || seen.has(d.key)) continue;
-        seen.add(d.key);
-        if (d.type && d.type !== 'autobase') continue; // only Autobase drives are listable
-        try {
-          const sess = await autobases.getOrLoadCollaborativeDrive(d.key);
-          if (!sess || !sess.writable) continue; // announce only our own drives
-          const manifest = await autobases.readJson(sess, '/index.json');
-          if (!manifest || !manifest.indexable) continue;
-          await hyper.discovery
-            .setListed(sess.key, {
-              indexable: true,
-              title: manifest.title,
-              description: manifest.description,
-              topics: Array.isArray(manifest.topics) ? manifest.topics : [],
-              keywords: Array.isArray(manifest.keywords) ? manifest.keywords : [],
-              type: manifest.type,
-            })
-            .catch(() => {});
-        } catch {}
-      }
-    }
-  } catch (e) {
-    logger.warn('reconcileListedDrives failed', { error: e.toString() });
+// Every Autobase drive in each Space's list, by Space id (hyper/drive-keep.ts announces them and
+// keeps the open Space's open).
+export async function autobaseDrivesBySpace(): Promise<Map<number, string[]>> {
+  const out = new Map<number, string[]>();
+  const spaces = await spacesDb.list().catch(() => []);
+  for (const id of new Set<number>([1, ...spaces.map((s) => s.id)])) {
+    const list = id === 1 ? listDrives() : await listDrivesForSpace(id).catch(() => []);
+    out.set(
+      id,
+      list
+        .filter((d) => /^[0-9a-f]{64}$/.test(d.key) && (!d.type || d.type === 'autobase'))
+        .map((d) => d.key)
+    );
   }
+  return out;
+}
+
+// The Root Drives, open for as long as Nomad runs.
+export function rootDriveKeys(): string[] {
+  return [rootDrive, ...Object.values(spaceRootDrives)].map((d: any) => d?.keyStr).filter(Boolean);
 }
 
 export function setPrivateAlias(url) {
@@ -552,7 +529,7 @@ export async function configDriveForSpace(
       const driveCfg: DriveConfig = { key };
       // Record the type for Autobase drives — a typeless entry is treated as a Hyperdrive
       // by fs routing and hosting, which decode-errors on an Autobase core.
-      if (autobases.getCollaborativeDrive(key)) driveCfg.type = 'autobase';
+      if (autobases.isAutobase(key)) driveCfg.type = 'autobase';
       if (opts.tags) driveCfg.tags = opts.tags;
       if (opts.forkOf) driveCfg.forkOf = opts.forkOf;
       spaceDrives.push(driveCfg);
@@ -627,7 +604,7 @@ export async function configDrive(
   {
     const k = await hyper.drives.fromURLToKey(url, true);
     if (
-      autobases.getCollaborativeDrive(k) ||
+      autobases.isAutobase(k) ||
       drives.find((d) => d.key === k)?.type === 'autobase'
     ) {
       return configAutobaseDrive(url, { tags, forkOf });

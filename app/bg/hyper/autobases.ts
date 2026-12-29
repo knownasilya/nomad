@@ -117,7 +117,8 @@ export async function createCollaborativeDrive(
     await putInline(sess, '/index.json', JSON.stringify(meta, null, 2));
   }
 
-  _joinSwarm(base); // opens the writer-request channel only if sess.collaborative (see _openControlChannel)
+  sess.topic = _joinSwarm(base); // opens the writer-request channel only if sess.collaborative (see _openControlChannel)
+  knownKeys.add(keyStr);
   logger.info('Created collaborative drive', { key: keyStr });
   return sess;
 }
@@ -187,9 +188,9 @@ async function _loadCollaborativeDriveInner(keyStr: string, opts: LoadOpts = {})
   // bootstrap from peers, so a connection has to be in place first — createHyperdriveSession
   // joins during setup for the same reason. `lookupOnly` (a stranger's Profile Drive the Inbox
   // reads to check a sender, ADR-0036 §6.3) finds peers without announcing that this Device has it.
-  _joinSwarm(base, { lookupOnly: !!opts.lookupOnly });
+  const topic = _joinSwarm(base, { lookupOnly: !!opts.lookupOnly });
 
-  const sess = _makeSession(keyStr, base);
+  const sess = _makeSession(keyStr, base, topic);
   sessions[keyStr] = sess;
 
   // base.update() returns immediately with an EMPTY view if no peer has delivered the
@@ -214,6 +215,10 @@ async function _loadCollaborativeDriveInner(keyStr: string, opts: LoadOpts = {})
     synced: !_viewEmpty(base),
     collaborative: sess.collaborative,
   });
+  sess._lastUsed = Date.now();
+  if (!_viewEmpty(base)) knownKeys.add(keyStr);
+  events.emit('loaded', sess);
+  events.emit('noted', keyStr);
   return sess;
 }
 
@@ -232,12 +237,31 @@ export function getCollaborativeDrive(key) {
   return sessions[keyStr];
 }
 
+// Keys known to be Autobases: every one opened here, and what drive-keep.ts remembers from earlier
+// runs and the Spaces' lists. Not every drive is open, so "is it open?" can't tell the backend.
+const knownKeys = new Set<string>();
+export function noteAutobases(keys: Iterable<string>) {
+  for (const k of keys) knownKeys.add(k);
+}
+export function isAutobase(keyStr: string): boolean {
+  return !!sessions[keyStr] || knownKeys.has(keyStr);
+}
+
+/** The drive, opened if need be; null when it can't be opened within `ms`. */
+export function openWithin(key: string, ms = 4000): Promise<any> {
+  if (sessions[key]) return getOrLoadCollaborativeDrive(key);
+  return Promise.race([
+    getOrLoadCollaborativeDrive(key).catch(() => null),
+    new Promise((r) => setTimeout(() => r(null), ms)),
+  ]);
+}
+
 // True when this key is already open, or archives metadata recorded it as an Autobase
 // at create time. The drive registry (/drives.json) can lose its type marker; this is
 // the other local signal, and it does not open the core.
 export async function isKnownAutobase(key) {
   const keyStr = typeof key === 'string' ? key : b4a.toString(key, 'hex');
-  if (sessions[keyStr]) return true;
+  if (isAutobase(keyStr)) return true;
   try {
     const meta = await archivesDb.getMeta(keyStr, { noDefault: true });
     return !!(meta && meta.type === 'autobase');
@@ -248,8 +272,34 @@ export async function isKnownAutobase(key) {
 
 export async function getOrLoadCollaborativeDrive(key, opts: LoadOpts = {}) {
   const sess = getCollaborativeDrive(key);
-  if (sess) return sess;
+  if (sess) {
+    sess._lastUsed = Date.now();
+    return sess;
+  }
   return loadCollaborativeDrive(key, opts);
+}
+
+/** The sessions of every open drive. */
+export function openDrives(): any[] {
+  return Object.values(sessions);
+}
+
+// Close a drive nothing uses (drive-keep.ts). It can be opened again at once: Autobase opens its own
+// sessions on the cores. Its files are still served to peers from disk.
+export function closeIdle(sess) {
+  if (sessions[sess.keyStr] !== sess) return;
+  delete sessions[sess.keyStr];
+  for (const { channel } of controlChannels[sess.keyStr]?.values() || []) {
+    try {
+      channel.close();
+    } catch {}
+  }
+  delete controlChannels[sess.keyStr];
+  sess.topic?.destroy().catch(() => {});
+  sess.base
+    .close()
+    .catch((e) => logger.warn('Could not close an idle drive', { key: sess.keyStr, error: String(e) }));
+  logger.debug('Closed an idle drive', { key: sess.keyStr });
 }
 
 export function unloadCollaborativeDrive(key) {
@@ -328,6 +378,8 @@ export async function writeFile(sess, path, buf, opts = {}) {
 export async function putInline(sess, path, data, opts = {}) {
   await sess.base.append(await buildPutInlineOp(sess, path, data, opts));
   await sess.base.update();
+  // drive-keep.ts remembers what these say.
+  if (path === '/index.json' || path.startsWith(INVITES_PREFIX)) events.emit('noted', sess.keyStr);
 }
 export async function deletePath(sess, path) {
   await sess.base.append({ op: 'del', path });
@@ -574,8 +626,9 @@ export function requestWriterAccess(bootstrapKey, { writerKey, profileUrl, invit
 // internal
 // =
 
-function _makeSession(keyStr, base) {
+function _makeSession(keyStr, base, topic = null) {
   return {
+    topic, // its swarm topic (a PeerDiscoverySession), given back when an idle drive closes
     key: base.key,
     keyStr,
     discoveryKey: base.discoveryKey,
@@ -601,11 +654,11 @@ function _makeSession(keyStr, base) {
 
 function _joinSwarm(base, { lookupOnly = false } = {}) {
   const swarm = daemon.getSwarm();
-  if (!swarm) return;
+  if (!swarm) return null;
   const discKeyStr = b4a.toString(base.discoveryKey, 'hex');
   // Use store-level replication — swarm connection handler in daemon.js already calls store.replicate(conn)
   // so just join the discovery key for the autobase
-  swarm.join(base.discoveryKey, lookupOnly ? { server: false, client: true } : undefined);
+  const topic = swarm.join(base.discoveryKey, lookupOnly ? { server: false, client: true } : undefined);
 
   // Open the writer-request control channel on this base's peers (existing + future).
   const keyStr = b4a.toString(base.key, 'hex');
@@ -613,6 +666,7 @@ function _joinSwarm(base, { lookupOnly = false } = {}) {
   for (const conn of swarm.connections) _openControlChannel(conn, keyStr);
 
   logger.debug('Joined swarm for collaborative drive', { discoveryKey: discKeyStr });
+  return topic;
 }
 
 // Start receiving writer-requests for a (now-collaborative) drive: open the control channel on

@@ -248,6 +248,20 @@ applies synced changes as one long run of promise continuations. Every `new Auto
 turn every 8 ms, one drive a turn. Keep it on any new `new Autobase` in the main process
 (`tests/unit/sync-yield.test.js`).
 
+### Which drives stay open
+
+Desktop doesn't open every drive at start: an open Autobase takes in every change other Devices make.
+`bg/hyper/drive-keep.ts` (rules `app/lib/drive-keep.ts`, tests `tests/unit/drive-keep.test.js`) keeps open
+the shown Spaces' drives, the hosted ones (listed, taking edit requests, or with an open invite link),
+Root Drives, Profile Drives, and anything with an `update` listener (the Vault, Space Libraries and chats,
+watched pages) or shown in a page. The rest open on use and close after `IDLE_MS`. Every drive is still
+announced, and Corestore serves a closed one from disk (`tests/unit/drive-closed-serves.test.js`).
+`<userData>/drive-keep.json` remembers what each manifest says, so a listed drive is listed again without
+opening it. So **`getCollaborativeDrive(key)` only says whether a drive is open now**: use
+`getOrLoadCollaborativeDrive` or `openWithin` to work on one, and `isAutobase(key)` to tell the backend.
+Code that keeps a session for longer than one job needs an `update` listener or a place in `kept`
+(`main.js`).
+
 ### Internal backend dispatch (bg only — userland never sees this)
 
 `bg/fs.js` picks between two **internal** backend impls per URL; these are NOT public APIs:

@@ -226,7 +226,7 @@ const autobaseAPI = {
     // when the page was viewed. Covers drives opened by URL that aren't registered in
     // this profile (the reason a forum that worked in dev failed in a fresh packaged
     // profile: getDriveConfig was empty, so the editor read it as a Hyperdrive and hung).
-    if (autobases.getCollaborativeDrive(key)) return true;
+    if (autobases.isAutobase(key)) return true;
     // Persisted metadata (set when the drive was created locally).
     try {
       const meta = await archivesDb.getMeta(key);
