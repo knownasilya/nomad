@@ -12,6 +12,7 @@
 // The rules (names, hosts, injection) are secrets.mjs.
 
 import { app, safeStorage } from 'electron';
+import * as keychain from '../lib/keychain';
 import { EventEmitter } from 'events';
 import fs from 'fs';
 import path from 'path';
@@ -34,25 +35,9 @@ function filePath() {
   return path.join(app.getPath('userData'), FILE);
 }
 
-// Whether values can be kept encrypted here. Linux's 'basic_text' backend is a fixed key, not a
-// keychain, so it counts as no. Uses safeStorage's async methods: the sync ones are deprecated in
-// Electron 45 and go in 46. Values the sync encryptString wrote decrypt with decryptStringAsync.
-export async function encryptionStatus() {
-  let available = false;
-  let backend = null;
-  try {
-    available = await safeStorage.isAsyncEncryptionAvailable();
-    if (process.platform === 'linux' && typeof safeStorage.getSelectedStorageBackend === 'function') {
-      backend = safeStorage.getSelectedStorageBackend();
-    }
-  } catch {}
-  const ok = available && backend !== 'basic_text' && backend !== 'unknown';
-  return {
-    ok,
-    reason: ok
-      ? null
-      : 'This computer has no keychain Nomad can use, so secrets can’t be saved here. On Linux, install and unlock a keyring (GNOME Keyring or KWallet).',
-  };
+// Whether secrets can be kept encrypted here: a keychain that gives Nomad its key (lib/keychain.ts).
+export function encryptionStatus() {
+  return keychain.status('secrets');
 }
 
 export function load() {
