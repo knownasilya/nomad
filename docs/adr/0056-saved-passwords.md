@@ -92,7 +92,58 @@ reads a saved one.
   switch says so when it's on and Touch ID can't ask right now. Electron has no API for the Mac's
   login password as a fallback.
 - **Copy** is done in bg (`nomad.passwords.copy`, Electron's clipboard), not by the page: the page
-  can lose focus to the Touch ID sheet, and then it can't write the clipboard.
+  can lose focus to the Touch ID sheet, and then it can't write the clipboard. A minute later the
+  clipboard is cleared if it still holds the password (`app/bg/passwords/clipboard.ts`, security
+  pass 2026-12-29).
 - Code: `app/bg/passwords/unlock.ts` (asks with `systemPreferences.promptTouchID`, the same call
   passkeys make, ADR-0049); rules `needsUnlock`/`unlockReason` in `app/lib/passwords.ts` (tests
   `tests/unit/passwords-unlock.test.js`).
+
+## Amendment: sync between the user's computers, sealed (2026-12-28)
+
+Ilya asked for saved passwords, then passkeys and AI Secrets, to sync across his devices. This
+replaces "on this computer only" (point 3 above, ADR-0049 point 2, ADR-0033 point 1) for the user's
+own **computers**, without waiting for the encrypted Vault (ADR-0039): every record is sealed with a
+key only those computers hold, so the Vault, a Peer, a phone, or a computer that was removed carries
+only ciphertext. The phone joins later with the same records and no migration.
+
+- **The sync keys.** Each computer makes an X25519 key pair (its **box**); the secret half is kept in
+  `<userData>/sealed-sync.json`, wrapped by `safeStorage`, and the public half is a Vault record,
+  `/.vault/sealed/boxes/<deviceKey>.json`. Two 32-byte keys are made together: the **logins key**
+  (logins and the Never list) and the **full key** (passkeys and secrets). Each is sealed
+  (`crypto_box_seal`) to the listed Devices that may hold it:
+  `/.vault/sealed/keys/<deviceKey>/<keyId>.json`, with its `scope`. The full key goes only to a box
+  that asks for it (`scope: 'all'`) on a Device whose Vault record isn't a phone's, so a phone, when
+  it joins, never holds passkeys or secrets (security pass, 2026-12-29). A computer that has seen a
+  Device listed as a phone keeps treating it as one, since any Vault writer can rewrite a record. `/.vault/sealed/current.json`
+  names both keys in use. The first computer makes them; a computer that sees a holder online but no
+  keys for itself waits. Two computers that make them at the same moment converge: the last `current`
+  wins and items under the other keys are moved to it. A box is only read at its own Device's path.
+- **Items.** One record per login, passkey or secret, `/.vault/sealed/items/<id>.json`, sealed with
+  `crypto_secretbox` (XSalsa20-Poly1305) under the key of its scope; an item under a key of the
+  other scope is refused. The id is a keyed BLAKE2b hash of the
+  kind and name, so the Vault shows no site, username or secret name; an item that opens to a
+  different name than its path is refused. A deletion is a sealed tombstone. The Never list is one
+  item.
+- **Merging.** Each computer keeps the last state it agreed on (the base) and merges three ways: a
+  change on one side wins; when both changed, the later `updatedAt` (logins) or `stamp` (passkeys,
+  secrets) wins, and a tie between two different passwords goes the same way on both computers. Only
+  a tombstone deletes: an item missing from the Vault is pushed again. Passkeys keep their key and
+  sign-in count 0, as synced passkeys do; the BE and BS flags stay 0 for now. A secret carries its
+  Job and package grants with it.
+- **A removed computer.** When a computer that held the key is no longer in `/.vault/devices/`, the
+  next computer to sync makes new keys, seals them to the others, deletes the removed one's box and
+  key records and re-seals every item. What the removed computer already had stays on it (it can't be
+  taken back); it gets nothing new, and its switch says it was removed.
+- **Who gets the key.** Any Device listed in `/.vault/devices/` that published a box. Phones and Peers
+  publish none, so they get nothing. Any Vault writer could publish or replace a box, but only the
+  user's own Devices write the Vault (the same trust as everything else in it).
+- **The switch.** `sealed_sync`, on by default, on My Library's Passwords, Passkeys and Secrets
+  (`<sealed-sync-switch>`, internal `nomad.passwords.getSync`/`setSync`). A computer with no keychain
+  doesn't sync. Nothing changes about who can read them: no page, AI, Job or the loopback MCP.
+- **Code.** Records, crypto and merge rules `shared/sealed-sync.mjs`; the round (box, key plan,
+  rotation, merge, apply) `shared/sealed-sync-engine.mjs`; both run on Bare too (sodium passed in).
+  Desktop wiring `app/bg/lib/sealed-sync.ts` (runs on Vault changes, local changes, and every 15 s
+  while the Vault isn't writable yet); stores' `syncList`/`applySynced`. Tests
+  `tests/unit/sealed-sync.test.js` (two and three computers on one in-memory Vault).
+- **Next.** The phone: a keystore-backed store and a box of its own, then the same engine.

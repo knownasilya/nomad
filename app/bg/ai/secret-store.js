@@ -1,7 +1,8 @@
-// Secrets (ADR-0033): the user's API keys and tokens, kept on this computer only, each value
-// encrypted with the OS keychain (Electron safeStorage: Keychain on macOS, DPAPI on Windows,
-// libsecret/kwallet on Linux). Not in the Vault, not in a drive, not in hyper://private/: those
-// replicate to the user's other Devices and into shared Spaces as plain data.
+// Secrets (ADR-0033): the user's API keys and tokens, each value encrypted with the OS keychain
+// (Electron safeStorage: Keychain on macOS, DPAPI on Windows, libsecret/kwallet on Linux). Never
+// plain in the Vault, a drive or hyper://private/: those replicate to the user's other Devices and
+// into shared Spaces as plain data. This file is this computer's copy; bg/lib/sealed-sync.ts keeps
+// it in step with the user's other computers, sealed with a key only they hold (ADR-0056 amendment).
 //
 //   <userData>/ai-secrets.json   { version: 1, secrets: [{ ...record, value: <base64 ciphertext> | null }] }
 //
@@ -18,7 +19,8 @@ import * as rules from './secrets.mjs';
 
 const FILE = 'ai-secrets.json';
 
-// Emits 'changed' when a secret is added, changed, used or removed.
+// Emits 'changed' when a secret is added, changed, used or removed; with { synced: true } when the
+// change came from another computer (applySynced).
 export const events = new EventEmitter();
 
 /** @type {Map<string, { rec: any, value: string | null }>} */
@@ -259,6 +261,37 @@ export function importFromMove(list) {
       events.emit('changed');
     }
     return added;
+  });
+}
+
+// For the sealed sync (bg/lib/sealed-sync.ts): one item per secret, with its value.
+export async function syncList() {
+  await load();
+  const at = (r) =>
+    [r.updatedAt, r.valueSetAt, r.lastUsedAt].filter((x) => typeof x === 'string').sort().pop() ||
+    new Date(0).toISOString();
+  return [...secrets.values()].map(({ rec, value }) => ({ name: rec.name, data: { rec, value }, stamp: at(rec) }));
+}
+
+// Secrets added, changed or removed on another computer.
+export function applySynced({ upserts = [], removes = [] } = {}) {
+  return serial(async () => {
+    const status = await encryptionStatus();
+    if (!status.ok) throw new Error(status.reason);
+    let changed = false;
+    for (const item of upserts) {
+      const rec = item?.data?.rec;
+      const value = item?.data?.value;
+      if (!rec || typeof rec !== 'object' || !rules.isSecretName(rec.name) || item.name !== rec.name) continue;
+      if (value !== null && typeof value !== 'string') continue;
+      const { hasValue, ...clean } = rec;
+      secrets.set(rec.name, { rec: clean, value: value || null });
+      changed = true;
+    }
+    for (const name of removes) if (secrets.delete(name)) changed = true;
+    if (!changed) return;
+    await persist();
+    events.emit('changed', { synced: true });
   });
 }
 

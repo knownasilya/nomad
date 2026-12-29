@@ -77,6 +77,8 @@ and the UI is My Library → Secrets (`app/userland/library/js/views/secrets.js`
   computer instead") leaves its secrets behind; the user adds them there. Syncing them would need
   values encrypted to each Device's key, plus a way to revoke a lost Device. That can come later without
   changing how the AI uses them.
+  *(2026-12-28: built for the user's computers, ADR-0056 amendment: secrets and their Job grants sync
+  sealed, and a removed computer gets a new key it can't open.)*
 - **Misuse on an allowed host is still possible.** A page's text can talk the sidebar's AI into calling
   the GitHub API with the user's token, for example to delete a repo. The per-turn prompt, naming the
   secret, is the check there. Scoping a secret to read-only methods or paths would narrow it further.

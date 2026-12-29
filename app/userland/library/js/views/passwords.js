@@ -8,8 +8,10 @@ import * as toast from 'nomad://app-stdlib/js/com/toast.js';
 import modsCSS from '../../css/views/mods.css.js';
 import secretsCSS from '../../css/views/secrets.css.js';
 import passkeysCSS from '../../css/views/passkeys.css.js';
+import '../com/sealed-sync.js';
 
-// The passwords Nomad keeps for websites on this computer (bg/passwords/store.ts, #303, ADR-0056).
+// The passwords Nomad keeps for websites (bg/passwords/store.ts, #303, ADR-0056), synced with the
+// user's other computers (bg/lib/sealed-sync.ts, com/sealed-sync.js) unless they turn that off.
 // Nomad offers to save one when you sign in to a site, and fills it in when you right-click the
 // field. On a Mac with Touch ID, filling, showing and copying one asks for it first
 // (bg/passwords/unlock.ts). This page lists them by site, shows or copies one, deletes them, and lists the sites you
@@ -105,9 +107,9 @@ export class PasswordsView extends LitElement {
       <link rel="stylesheet" href="nomad://app-stdlib/css/fontawesome.css" />
       <div class="intro">
         When you sign in to a site, Nomad offers to save the password. To fill one in, or to make a
-        strong new one, right-click the password field. Passwords stay on this computer, encrypted
-        with its keychain: they don’t sync to your other devices or go into shared spaces, and the
-        AI can’t read them.${this.touchId.mac && this.touchId.on
+        strong new one, right-click the password field. Passwords are encrypted with this computer’s
+        keychain, and with sync on they reach your other computers sealed with a key only those
+        computers hold. They never go into shared spaces, and the AI can’t read them.${this.touchId.mac && this.touchId.on
           ? ' On a Mac with Touch ID, Nomad asks for your fingerprint before it fills, shows or copies one.'
           : ''}
         To bring passwords in from Arc or a CSV file, go to
@@ -120,6 +122,7 @@ export class PasswordsView extends LitElement {
             <input type="checkbox" .checked=${this.offerSave} @change=${this.onOfferSave} />
             Offer to save passwords when I sign in
           </label>
+          <sealed-sync-switch></sealed-sync-switch>
           ${this.touchId.mac
             ? html`
                 <label class="switch-row">

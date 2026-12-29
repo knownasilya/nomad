@@ -8,11 +8,12 @@ import { setItemTitle } from '../lib/page-title.js';
 import modsCSS from '../../css/views/mods.css.js';
 import jobsCSS from '../../css/views/jobs.css.js';
 import secretsCSS from '../../css/views/secrets.css.js';
+import '../com/sealed-sync.js';
 
 // The user's secrets (bg/ai/secret-store.js, ADR-0033): API keys and tokens the AI and Jobs use by
 // name, without seeing them. A value is typed once and never shown again, here or anywhere: this
 // page can replace it, not read it. Each secret goes only to the hosts listed, in the place set
-// here (a header, the query, a body field, or the whole URL), and only on this computer.
+// here (a header, the query, a body field, or the whole URL), and only on the user's own computers.
 //
 // ?name=<NAME> opens one, and ?new=1 starts a new one (named by ?name= if given). The rules (names, hosts, formats) live in
 // bg/ai/secrets.mjs; bg checks them on save.
@@ -118,9 +119,11 @@ export class SecretsView extends LitElement {
         Secrets are API keys and tokens the AI and your Jobs can use without seeing them, like
         <code>GITHUB_TOKEN</code>. The AI asks for one by name, and Nomad adds it to the request, only
         for the sites you list here. Once saved, a value can’t be shown again, here or anywhere; you
-        can replace it. Secrets stay on this computer, encrypted with its keychain: they don’t sync to
-        your other devices or go into shared spaces. Never paste a key into the chat.
+        can replace it. Secrets are encrypted with this computer’s keychain, and with sync on they
+        reach your other computers sealed with a key only those computers hold. They never go into
+        shared spaces. Never paste a key into the chat.
       </div>
+      ${this.status.ok ? html`<sealed-sync-switch class="sync"></sealed-sync-switch>` : ''}
       ${this.status.ok ? '' : html`<div class="notice">${this.status.reason}</div>`}
       <div class="toolbar">
         <span></span>

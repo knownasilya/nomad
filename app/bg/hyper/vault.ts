@@ -364,6 +364,21 @@ export async function listAppRecordPaths(prefix) {
   return (await _readPrefixEntries(sess, prefix)).map((r) => r.path);
 }
 
+// The records under `prefix` with their paths: [{ path, value }].
+export async function listAppRecordEntries(prefix: string): Promise<Array<{ path: string; value: any }>> {
+  const sess = await getVault();
+  if (!sess) return [];
+  return _readPrefixEntries(sess, prefix);
+}
+
+// This Device's key in the Vault (its writer core), when the Vault is open and writable here.
+export async function writableDeviceKey(): Promise<string | null> {
+  const sess = await getVault();
+  const localKey = sess?.base?.local?.key;
+  if (!sess || !sess.writable || !localKey) return null;
+  return b4a.toString(localKey, 'hex');
+}
+
 // Set a Space's sharing fields on its Vault record (ADR-0029): `library`, `role`, `memberId`,
 // `confirmed`, `removed`. The user's other Devices read the Space's library from there.
 export async function putSpaceShare(rootDriveKey, fields) {

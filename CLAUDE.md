@@ -1182,9 +1182,9 @@ allowed, `codeHash`; ADR-0058 amendment 1). Every personal turn also names the S
 
 ### Secrets (ADR-0033)
 
-API keys and tokens the user's AI and Jobs use by name, without seeing them. They live on this
-computer only, encrypted with `safeStorage` (`app/bg/ai/secret-store.js`, `<userData>/ai-secrets.json`),
-never in the Vault, a drive or a Space. Rules are `app/bg/ai/secrets.mjs` (tests
+API keys and tokens the user's AI and Jobs use by name, without seeing them. They are encrypted
+with `safeStorage` (`app/bg/ai/secret-store.js`, `<userData>/ai-secrets.json`), never in a drive or a
+Space, and reach the user's other computers only through sealed sync (Saved passwords, below). Rules are `app/bg/ai/secrets.mjs` (tests
 `tests/unit/secrets.test.js`). The model calls `httpRequest` with `secrets: ['NAME']`, and
 `app/bg/ai/http-request.mjs` adds each value where the user set it (a header, the query, a body field,
 or the whole URL), only for the secret's hosts. It never connects to loopback, and reaches private
@@ -1207,9 +1207,9 @@ and macOS system passkeys need an Apple browser entitlement Nomad can't get. The
 WebAuthn), opens the `passkey` modal (`fg/modals/passkey.js`; Touch ID after the yes where the Mac has
 it), and runs `bg/passkeys/ceremony.mjs`. The bytes and rules (RP ID against the Public Suffix List
 via `tldts`, CBOR, authenticator data, "none" attestation) are `shared/passkeys.mjs`, with no Buffer or
-TextEncoder so the phone can use it later. Keys are P-256, on this computer only, encrypted with
-`safeStorage` in `<userData>/passkeys.json` (`bg/passkeys/store.js`), never in the Vault; no API
-returns one. My Library → Passkeys lists and deletes them (internal `nomad.passkeys`). Tests:
+TextEncoder so the phone can use it later. Keys are P-256, encrypted with `safeStorage` in
+`<userData>/passkeys.json` (`bg/passkeys/store.js`), and reach the user's other computers only through
+sealed sync (Saved passwords, below); no API returns one. My Library → Passkeys lists and deletes them (internal `nomad.passkeys`). Tests:
 `tests/unit/passkeys.test.js`. Keep the AI and Jobs away from them.
 
 ### Saved passwords (ADR-0056)
@@ -1217,8 +1217,8 @@ returns one. My Library → Passkeys lists and deletes them (internal `nomad.pas
 Nomad offers to save a password when a sign-in form is sent and fills or suggests one from the
 password field's right-click menu. Rules (origins, which login fits, `passwordrules`/`minlength`/
 `pattern`, the generator) are `app/lib/passwords.ts` (tests `tests/unit/passwords.test.js`); the store is
-`app/bg/passwords/store.ts` (`safeStorage`, `<userData>/passwords.json`, this computer only, never the
-Vault); `app/bg/ui/passwords.ts` takes the origin from the IPC's `senderFrame`, opens the
+`app/bg/passwords/store.ts` (`safeStorage`, `<userData>/passwords.json`; other computers only through
+sealed sync, below); `app/bg/ui/passwords.ts` takes the origin from the IPC's `senderFrame`, opens the
 `save-password` modal and builds the menu items; the preload is `app/fg/webview-preload/passwords.ts`
 (isolated world, `window.__nomadPasswords`). My Library → Passwords lists them (internal
 `nomad.passwords`, writes only from nomad://library); `passwords_offer_save` turns the offer off. No API
@@ -1226,6 +1226,21 @@ returns a password to a page, the AI or Jobs. On a Mac that can ask, filling, sh
 Touch ID first (`app/bg/passwords/unlock.ts`, one Touch ID lasts `UNLOCK_MS`, the `passwords_touch_id`
 setting, whose Off asks too; ADR-0056 amendment). Any new way to read a saved password goes through
 `unlock.ensure`.
+
+**Sealed sync between computers** (ADR-0056 amendment, 2026-12-28): saved passwords (and the Never
+list), passkeys and AI Secrets sync between the user's own computers as `/.vault/sealed/` records that
+only those computers can open. Each computer publishes an X25519 box (`boxes/<deviceKey>.json`, its
+secret half wrapped by `safeStorage` in `<userData>/sealed-sync.json`); two keys, the logins key and
+the full key (passkeys, Secrets), are sealed to each box that may hold them (`keys/<deviceKey>/<keyId>.json`
+with its `scope`, `current.json` names both): never the full key to a phone (`mayHold`, a box's `scope`
+and the Device record's platform, remembered once seen). Every item is a secretbox under the key of its scope and a
+keyed-hash id (`items/<id>.json`). A Device gone from `/.vault/devices/` makes the next computer
+rotate both keys. My Library's Copy clears the clipboard after a minute (`app/bg/passwords/clipboard.ts`). Rules, crypto and three-way merge `shared/sealed-sync.mjs`; the round
+`shared/sealed-sync-engine.mjs` (both Bare-safe, sodium passed in, so the phone can join with no
+migration); desktop wiring `app/bg/lib/sealed-sync.ts` over each store's `syncList`/`applySynced`;
+switch `sealed_sync` (`library/js/com/sealed-sync.js`). Tests `tests/unit/sealed-sync.test.js`. Phones
+and Peers publish no box and get nothing. A new kind of item is a `COLLECTIONS` entry plus a store's
+`syncList`/`applySynced`; never put one of these values in the Vault any other way.
 
 ### Sending private data to a site asks first (ADR-0037)
 

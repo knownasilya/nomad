@@ -69,6 +69,7 @@ const GLOBAL_SETTINGS = new Set([
   'notify_jobs',
   'passwords_offer_save',
   'passwords_touch_id',
+  'sealed_sync',
   'notify_space_notices',
   'notify_prompts',
   'notify_calendar',
@@ -122,6 +123,9 @@ export const setup = async function (opts: { userDataPath: string; homePath?: st
     // Touch ID before a saved password is filled, shown or copied, on a Mac that can ask
     // (bg/passwords/unlock.ts). Turning it off asks for Touch ID too.
     passwords_touch_id: 1,
+    // Sync saved passwords, passkeys and Secrets with the user's other computers, sealed with a
+    // key only they hold (bg/lib/sealed-sync.ts, ADR-0056 amendment).
+    sealed_sync: 1,
     notify_space_notices: 1,
     notify_prompts: 1,
     // Reminders for calendar events that have one (shared/calendar.mjs remindersBetween).

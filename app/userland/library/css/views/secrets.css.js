@@ -111,5 +111,10 @@ const cssStr = css`
     font-size: 12px;
     color: var(--text-color--pretty-light);
   }
+
+  /* The sync switch on Passkeys and Secrets (js/com/sealed-sync.js). */
+  sealed-sync-switch.sync {
+    margin: 0 0 14px;
+  }
 `;
 export default cssStr;

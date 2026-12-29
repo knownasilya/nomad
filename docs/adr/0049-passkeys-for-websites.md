@@ -29,7 +29,8 @@ Nomad can't hand passkeys to the OS. It can be the authenticator itself, as pass
    drive or a Space; the user chose this over syncing while the Vault is plain bytes (ADR-0039 is
    still proposed). The authenticator data says so: BE and BS are 0, a single-device credential.
    Linux's `basic_text` backend counts as no keychain, and the prompt says so instead of saving.
-   Revisit syncing once the Vault is encrypted.
+   Revisit syncing once the Vault is encrypted. *(2026-12-28: they now sync between the user's
+   computers, sealed with a key only those computers hold; ADR-0056 amendment.)*
 3. **bg decides, the page only asks.** bg takes the origin from `event.senderFrame`, never from the
    page. A frame from another origin than the tab's top page gets the browser's own WebAuthn, so an
    embedded site can't sign for the page around it. The RP ID must be the host or a registrable domain

@@ -1,6 +1,7 @@
-// Saved passwords for websites (#303, ADR-0056), on this computer only. Each password is encrypted
-// with the OS keychain (Electron safeStorage), like passkeys (ADR-0049) and Secrets (ADR-0033): not
-// in the Vault, not in a drive, never synced to the user's other Devices.
+// Saved passwords for websites (#303, ADR-0056). Each password is encrypted with the OS keychain
+// (Electron safeStorage), like passkeys (ADR-0049) and Secrets (ADR-0033). This file is this
+// computer's copy; bg/lib/sealed-sync.ts keeps it in step with the user's other computers through
+// the Vault, sealed with a key only they hold (ADR-0056 amendment, shared/sealed-sync.mjs).
 //
 //   <userData>/passwords.json   { version: 1, logins: [{ ...record, secret: <base64 ciphertext> }],
 //                                 never: [origin, …] }
@@ -19,7 +20,8 @@ import type { IncomingLogin, ImportResult } from '../../lib/password-import';
 
 const FILE = 'passwords.json';
 
-// Emits 'changed' when a login is saved, used or removed, or a site is (un)blocked.
+// Emits 'changed' when a login is saved, used or removed, or a site is (un)blocked. A change that
+// came from another computer (applySynced) emits it with { synced: true }.
 export const events = new EventEmitter();
 
 let logins = new Map<string, { rec: Login; secret: string }>();
@@ -252,6 +254,90 @@ export async function exportForMove(): Promise<{ logins: IncomingLogin[]; never:
     } catch {} // a password this keychain can't open any more stays behind
   }
   return { logins: out, never: [...never] };
+}
+
+/** A login's password by origin and username, or null when there is none or the keychain can't open it. */
+export async function passwordOf(origin: string, username: string): Promise<string | null> {
+  await load();
+  const l = [...logins.values()].find((x) => x.rec.origin === origin && x.rec.username === username);
+  if (!l) return null;
+  try {
+    return await decrypt(l.secret);
+  } catch {
+    return null;
+  }
+}
+
+export interface SyncedLogin {
+  origin: string;
+  username: string;
+  password: string;
+  createdAt: string;
+  updatedAt: string;
+  lastUsedAt?: string | null;
+}
+
+/**
+ * Changes from the user's other computers (bg/lib/sealed-sync.ts), in one write: logins saved or
+ * changed there keep their dates, deleted ones go, a later "last filled" is kept, and Never sites
+ * come and go.
+ */
+export function applySynced({
+  upserts = [],
+  removes = [],
+  used = [],
+  neverAdd = [],
+  neverRemove = [],
+}: {
+  upserts?: SyncedLogin[];
+  removes?: Array<{ origin: string; username: string }>;
+  used?: Array<{ origin: string; username: string; lastUsedAt: string }>;
+  neverAdd?: string[];
+  neverRemove?: string[];
+}): Promise<void> {
+  return serial(async () => {
+    const status = await encryptionStatus();
+    if (!status.ok) throw new Error(status.reason || 'No keychain');
+    const find = (origin: string, username: string) =>
+      [...logins.values()].find((l) => l.rec.origin === origin && l.rec.username === username);
+    let changed = false;
+    for (const u of upserts) {
+      if (originOf(u.origin + '/') !== u.origin || !u.password || u.password.length > MAX_PASSWORD) continue;
+      const old = find(u.origin, u.username);
+      const secret = (await safeStorage.encryptStringAsync(u.password)).toString('base64');
+      const rec = makeLogin({
+        id: old?.rec.id || crypto.randomUUID(),
+        origin: u.origin,
+        username: u.username,
+        createdAt: u.createdAt || u.updatedAt,
+        updatedAt: u.updatedAt,
+        lastUsedAt: u.lastUsedAt || null,
+      });
+      logins.set(rec.id, { rec, secret });
+      changed = true;
+    }
+    for (const r of removes) {
+      const old = find(r.origin, r.username);
+      if (old && logins.delete(old.rec.id)) changed = true;
+    }
+    for (const u of used) {
+      const old = find(u.origin, u.username);
+      if (old && (!old.rec.lastUsedAt || Date.parse(u.lastUsedAt) > Date.parse(old.rec.lastUsedAt))) {
+        old.rec = { ...old.rec, lastUsedAt: u.lastUsedAt };
+        changed = true;
+      }
+    }
+    for (const origin of neverAdd) {
+      if (originOf(origin + '/') === origin && !never.has(origin)) {
+        never.add(origin);
+        changed = true;
+      }
+    }
+    for (const origin of neverRemove) if (never.delete(origin)) changed = true;
+    if (!changed) return;
+    await persist();
+    events.emit('changed', { synced: true });
+  });
 }
 
 function touch(id: string) {
