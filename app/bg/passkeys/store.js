@@ -9,6 +9,7 @@
 // sign (sign()), and no API returns it. bg/ui/passkeys.js is the only caller that signs.
 
 import { app, safeStorage } from 'electron';
+import * as keychain from '../lib/keychain';
 import { EventEmitter } from 'events';
 import crypto from 'crypto';
 import fs from 'fs';
@@ -32,24 +33,9 @@ function filePath() {
   return path.join(app.getPath('userData'), FILE);
 }
 
-// Whether keys can be kept encrypted here. Linux's 'basic_text' backend is a fixed key, not a
-// keychain, so it counts as no (as for Secrets).
-export async function encryptionStatus() {
-  let available = false;
-  let backend = null;
-  try {
-    available = await safeStorage.isAsyncEncryptionAvailable();
-    if (process.platform === 'linux' && typeof safeStorage.getSelectedStorageBackend === 'function') {
-      backend = safeStorage.getSelectedStorageBackend();
-    }
-  } catch {}
-  const ok = available && backend !== 'basic_text' && backend !== 'unknown';
-  return {
-    ok,
-    reason: ok
-      ? null
-      : 'This computer has no keychain Nomad can use, so it can’t keep passkeys here. On Linux, install and unlock a keyring (GNOME Keyring or KWallet).',
-  };
+// Whether passkeys can be kept encrypted here: a keychain that gives Nomad its key (lib/keychain.ts).
+export function encryptionStatus() {
+  return keychain.status('passkeys');
 }
 
 export function load() {

@@ -11,6 +11,7 @@
 // My Library's Show, from nomad://library only. No page, AI turn or Job reads this store.
 
 import { app, safeStorage } from 'electron';
+import * as keychain from '../lib/keychain';
 import { EventEmitter } from 'events';
 import crypto from 'crypto';
 import fs from 'fs';
@@ -33,23 +34,9 @@ function filePath() {
   return path.join(app.getPath('userData'), FILE);
 }
 
-/** Whether passwords can be kept encrypted here (Linux's fixed-key 'basic_text' backend can't). */
-export async function encryptionStatus(): Promise<{ ok: boolean; reason: string | null }> {
-  let available = false;
-  let backend: string | null = null;
-  try {
-    available = await safeStorage.isAsyncEncryptionAvailable();
-    if (process.platform === 'linux' && typeof (safeStorage as any).getSelectedStorageBackend === 'function') {
-      backend = (safeStorage as any).getSelectedStorageBackend();
-    }
-  } catch {}
-  const ok = available && backend !== 'basic_text' && backend !== 'unknown';
-  return {
-    ok,
-    reason: ok
-      ? null
-      : 'This computer has no keychain Nomad can use, so it can’t keep passwords here. On Linux, install and unlock a keyring (GNOME Keyring or KWallet).',
-  };
+// Whether passwords can be kept encrypted here: a keychain that gives Nomad its key (lib/keychain.ts).
+export function encryptionStatus(): Promise<{ ok: boolean; reason: string | null }> {
+  return keychain.status('passwords');
 }
 
 export function load(): Promise<void> {

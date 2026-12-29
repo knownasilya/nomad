@@ -78,7 +78,7 @@ async function run(e, req, kind) {
 async function ask(wc, reqKey, page, prompt) {
   const tab = tabManager.findTab(wc);
   if (!tab) throw new R.PasskeyError('NotAllowedError', 'Passkeys work in a tab');
-  const status = prompt.kind === 'create' ? await store.encryptionStatus() : { ok: true };
+  const status = prompt.kind === 'create' ? await store.encryptionStatus() : { ok: true, reason: null };
   const params = {
     ...prompt,
     site: { host: page.host, origin: page.origin, secure: page.origin.startsWith('https:'), icon: `asset:favicon:${page.origin}/` },

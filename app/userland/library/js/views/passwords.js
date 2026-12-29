@@ -109,7 +109,7 @@ export class PasswordsView extends LitElement {
         When you sign in to a site, Nomad offers to save the password. To fill one in, or to make a
         strong new one, right-click the password field. Passwords are encrypted with this computer’s
         keychain, and with sync on they reach your other computers sealed with a key only those
-        computers hold. They never go into shared spaces, and the AI can’t read them.${this.touchId.mac && this.touchId.on
+        computers hold. They never go into shared spaces, and the AI can’t read them.${this.touchId.available && this.touchId.on
           ? ' On a Mac with Touch ID, Nomad asks for your fingerprint before it fills, shows or copies one.'
           : ''}
         To bring passwords in from Arc or a CSV file, go to
@@ -123,18 +123,12 @@ export class PasswordsView extends LitElement {
             Offer to save passwords when I sign in
           </label>
           <sealed-sync-switch></sealed-sync-switch>
-          ${this.touchId.mac
+          ${this.touchId.available
             ? html`
                 <label class="switch-row">
                   <input type="checkbox" .checked=${this.touchId.on} @change=${this.onTouchId} />
                   Ask for Touch ID before filling, showing or copying a password
                 </label>
-                ${this.touchId.on && !this.touchId.available
-                  ? html`<div class="switch-hint">
-                      Touch ID can’t ask right now (this Mac has no sensor, or its lid is closed), so
-                      Nomad uses passwords without it until it can.
-                    </div>`
-                  : ''}
               `
             : ''}
         </div>
