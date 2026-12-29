@@ -185,6 +185,53 @@ update to sync with it.
   `mobile/components/Passwords.tsx`, wording `mobile/lib/passwordsView.ts`. Tests
   `tests/unit/mobile-sealed-sync.test.js` (a phone and a computer on one Vault).
 
+## Amendment: the list of saved logins under a sign-in field (2026-12-29)
+
+Ilya: "when clicking on email/username or password fields the browser should suggest saved inputs".
+This replaces the first "Not done" line for the dropdown; nothing still fills as the page loads.
+
+- **What opens it.** A click in a sign-in field, typing in its username field, or the down arrow
+  there (trusted events only, top frame only). A sign-in field is a password field that isn't
+  `new-password` (and is the form's only one, unless it's marked `current-password`), or the
+  username of a form with one, or a field marked `autocomplete=username` (a sign-in page that asks
+  for the password on the next step). A sign-up form (its password field `new-password`) gets none.
+- **What it shows.** The same logins Fill Password offers (`loginsFor`); in a username field, those
+  whose username starts with what's typed, and none once it holds one exactly (`suggestionsFor`).
+  Usernames only, then Manage Passwords…. It is drawn by bg in a view of its own over the page
+  (`bg/ui/subwindows/login-suggestions.ts`, page `fg/login-suggestions/`), never in the page's DOM,
+  so the site can't read which logins are saved or restyle the list to trick a click. It never takes
+  focus by showing: the preload forwards the arrow keys, Enter (only after an arrow key, so Enter
+  still sends the form otherwise) and Escape while it shows.
+- **A pick** fills like Fill Password: Touch ID where the Mac asks (`unlock.ensure('fill')`), then the
+  preload sets the field and its partner. It closes on a pick, Escape, Tab, focus moving in the page,
+  a scroll, a click anywhere else in the window, the page navigating, or the window moving.
+- **Fill Password fix.** The preload kept the right-clicked field for 3 seconds; a fill that came
+  later (a submenu, then Touch ID) found no field and did nothing. The field the menu was opened on
+  is now kept until the next right-click.
+- Code: rules `suggestionsFor`/`suggestionBounds` in `app/lib/passwords.ts` (tests
+  `tests/unit/passwords.test.js`), `suggestKind` in the preload.
+
+## Amendment: ask to save once the sign-in went through (2026-12-29)
+
+Ilya: "password save should not show on field blur, but on form submit, and it shouldn't prevent the
+submit (as it's waiting for my response)". The prompt opened the moment the preload saw a form
+being sent, and it counted a click on any button in a form with a password: a Show password toggle
+opened it before the user signed in, and the prompt took the page's focus while it was still
+signing in.
+
+- **Held, then asked.** The preload still tells bg the username and password when a form is sent
+  (submit, a click on one of its buttons, Enter in it), with the page's origin, which must match the
+  frame's. bg only holds them for the tab (`PENDING_MS`, two minutes, then forgotten unasked) and
+  asks once the sign-in went through (`offerAfterSignIn`): the tab went to a new address and, once
+  that page loaded, it isn't the same site's sign-in form again (a wrong password); or the form's
+  password field went away and stayed away for a second without the page loading (a sign-in done by
+  a script, which the preload watches for 30 seconds). A page that only changed its address by
+  script and still shows the form waits for the form to go. A newer send replaces the held one.
+- What it doesn't catch: a sign-in that leaves its form showing on the same page never asks.
+- Code: `onSubmitted`/`landed`/`signedIn` in `app/bg/ui/passwords.ts`, `watchGone` and
+  `loginFormShown` in the preload, `offerAfterSignIn` in `app/lib/passwords.ts` (tests
+  `tests/unit/passwords.test.js`).
+
 ## Amendment: editing a saved password (2026-12-29)
 
 Ilya: "password page should allow editing the password/username/site".
