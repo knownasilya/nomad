@@ -43,6 +43,7 @@ import { showAiOrigins } from '../../app-stdlib/js/ai-origin.js';
 import { isTopicOn, toggleTopic, keepKnownTopics, matchesTopics, topicFilterLabel } from './topic-filter.js';
 
 const SAVE_DELAY = 700;
+const LIVE_LEAVE_RELOAD_MS = 1500; // after leaving a live note with unsaved text (keepLiveText)
 const EDITOR_HINT = 'Start typing. The first line is the title. Type [[ to link a note or a file in Assets.';
 const VIEW_KEY = 'nomad-notes-view';
 
@@ -206,7 +207,8 @@ async function loadAssets() {
   editor?.setAssets(state.assets);
 }
 
-// Another Device added, edited, or deleted a note. Our own saves land here too; they change nothing.
+// Another Device added, edited, or deleted a note. This Device's own saves may not come back here
+// (a Vault no other Device writes never sends them), so the page keeps its copy as it saves.
 function watchOtherDevices() {
   let events;
   try {
@@ -214,30 +216,33 @@ function watchOtherDevices() {
   } catch {
     return;
   }
-  events.addEventListener('changed', async () => {
-    try {
-      await loadNotes();
-    } catch {
-      return;
+  events.addEventListener('changed', reloadNotes);
+}
+
+// Read the notes again and redraw what changed, keeping the open note's editor.
+async function reloadNotes() {
+  try {
+    await loadNotes();
+  } catch {
+    return;
+  }
+  if (draft && draft.id) editor?.setTicks(openTicks());
+  if (draft && draft.id && !dirty && !saving) {
+    const fresh = state.notes.find((n) => n.id === draft.id);
+    if (!fresh) {
+      // Deleted on another Device.
+      draft = null;
+      const next = state.notes[0];
+      if (next) return openNote(next.id, { push: false });
+    } else if (live && live.synced && live.id === draft.id) {
+      draft.base = fresh.updatedAt; // the live session already has the text
+    } else if (fresh.updatedAt !== draft.base) {
+      draft.body = fresh.body;
+      draft.base = fresh.updatedAt;
+      editor?.setText(fresh.body);
     }
-    if (draft && draft.id) editor?.setTicks(openTicks());
-    if (draft && draft.id && !dirty && !saving) {
-      const fresh = state.notes.find((n) => n.id === draft.id);
-      if (!fresh) {
-        // Deleted on another Device.
-        draft = null;
-        const next = state.notes[0];
-        if (next) return openNote(next.id, { push: false });
-      } else if (live && live.synced && live.id === draft.id) {
-        draft.base = fresh.updatedAt; // the live session already has the text
-      } else if (fresh.updatedAt !== draft.base) {
-        draft.body = fresh.body;
-        draft.base = fresh.updatedAt;
-        editor?.setText(fresh.body);
-      }
-    }
-    renderAll({ keepEditor: true });
-  });
+  }
+  renderAll({ keepEditor: true });
 }
 
 function scheduleSave() {
@@ -358,6 +363,8 @@ async function openNote(id, { push = true, heading = '' } = {}) {
 async function leaveNote() {
   const prev = draft;
   if (!prev) return;
+  const wasLive = !!(live && live.synced && live.id === prev.id);
+  if (wasLive) keepLiveText(prev);
   await save();
   if (!prev.id || !state.writable) return;
   if (!prev.body.trim()) {
@@ -373,7 +380,10 @@ async function leaveNote() {
   if (prev.openedTitle && title !== prev.openedTitle) {
     try {
       const changed = await nomad.vault.renameNoteLinks({ id: prev.id, from: prev.openedTitle, to: title });
-      if (changed) await loadNotes();
+      if (changed) {
+        await loadNotes();
+        if (wasLive) keepLiveText(prev); // the session may not have stored the new title yet
+      }
     } catch (e) {
       console.warn('[notes] could not update links to a renamed note', e);
     }
@@ -1028,11 +1038,34 @@ function onLiveStatus(target, st) {
   if (draft !== target || !live) return;
   live.status = st;
   if (st.updatedAt) target.base = st.updatedAt;
+  if (live.synced && st.updatedAt && !st.saving && !st.unsaved) liveSaved(target, st.updatedAt);
   if (st.error) setSaveMsg('error', 'Not saved: ' + st.error);
   else if (st.ai) setSaveMsg('ai', 'AI is editing…');
   else if (st.saving || st.unsaved) setSaveMsg('saving', 'Saving…');
   else if (saveMsg.kind === 'saving' || saveMsg.kind === 'ai') setSaveMsg('saved', 'Saved');
   renderPresence();
+}
+
+// The session saved the open note. The list keeps its own copy of every note, and this Device's
+// own saves don't come back through watchAppData, so the copy takes the text here, as save() does.
+function liveSaved(target, updatedAt) {
+  const stored = state.notes.find((n) => n.id === target.id);
+  if (!stored || stored.updatedAt === updatedAt) return;
+  upsert({ ...stored, body: target.body, updatedAt });
+  renderList();
+}
+
+// Leaving a live note: the session saves what was typed since its last save as the page leaves,
+// and the page hears no more from it. Show that text in the list now, and read the notes again
+// once it is stored, for its time and place.
+let reloadTimer = null;
+function keepLiveText(target) {
+  const stored = state.notes.find((n) => n.id === target.id);
+  if (!stored || stored.body === target.body) return;
+  state.notes = state.notes.map((n) => (n === stored ? { ...stored, body: target.body } : n));
+  editor?.setNotes(state.notes);
+  clearTimeout(reloadTimer);
+  reloadTimer = setTimeout(reloadNotes, LIVE_LEAVE_RELOAD_MS);
 }
 
 // Who else has the note open: the AI while it edits, and the user's other Devices. Each has a
