@@ -19,12 +19,16 @@ class SiteMenu extends LitElement {
     this.url = undefined;
     this.mods = null;
     this.driveInfo = undefined;
+    this.access = [];
+    clearTimeout(this.accessTimer);
   }
 
   async init(params) {
     this.url = params.url;
     this.mods = params.mods || null;
+    this.access = [];
     this.requestUpdate();
+    if (params.pageAccess?.recent) this.loadAccess();
 
     if (isHyperOrPearUrl(this.url)) {
       try {
@@ -36,10 +40,27 @@ class SiteMenu extends LitElement {
     }
   }
 
+  // What used the page (bg/ui/page-access.ts). While one of them is at work, read again every few
+  // seconds the menu stays open, so "now" turns into "just now" when it ends.
+  async loadAccess() {
+    clearTimeout(this.accessTimer);
+    try {
+      this.access = (await bg.views.getPageAccess('active')) || [];
+    } catch (e) {
+      console.debug(e);
+      this.access = [];
+    }
+    this.requestUpdate();
+    if (this.access.some((r) => r.live)) {
+      this.accessTimer = setTimeout(() => this.isConnected && this.url && this.loadAccess(), 2000);
+    }
+  }
+
   render() {
     return html`
       <link rel="stylesheet" href="nomad://assets/font-awesome.css" />
-      <div class="wrapper">
+      <div class="wrapper ${this.access.length ? 'wide' : ''}">
+        ${this.access.length ? this.renderAccess() : ''}
         ${articleUrl(this.url)
           ? html`
               <div class="section">
@@ -89,6 +110,41 @@ class SiteMenu extends LitElement {
     `;
   }
 
+  renderAccess() {
+    return html`
+      <div class="section access">
+        <div class="section-title">Using this page</div>
+        ${this.access.map(
+          (row) => html`
+            <div
+              class="menu-item access-row ${row.live ? 'live' : ''} ${row.open ? '' : 'static'}"
+              title=${row.tip}
+              @click=${() => this.onOpenAccess(row)}
+            >
+              <i class=${row.icon}></i>
+              <span class="access-text">
+                <span class="label">${row.title}</span>
+                <span class="sub">${row.live ? html`<span class="dot"></span>` : ''}${row.detail}</span>
+                ${row.doing ? html`<span class="sub doing">${row.doing}</span>` : ''}
+                ${row.via ? html`<span class="sub">${row.via}</span>` : ''}
+              </span>
+              ${row.canStop
+                ? html`<button
+                    class="stop"
+                    title="Stop it"
+                    aria-label="Stop it"
+                    @click=${(e) => this.onStopAccess(e, row)}
+                  >
+                    <i class="fas fa-stop"></i>
+                  </button>`
+                : ''}
+            </div>
+          `
+        )}
+      </div>
+    `;
+  }
+
   // Mods (ADR-0023): opens the Mods menu in this menu's place.
   renderModsItem() {
     const { count, on } = this.mods;
@@ -129,6 +185,18 @@ class SiteMenu extends LitElement {
     bg.views.saveToReader('active');
   }
 
+  onOpenAccess(row) {
+    if (!row.open) return;
+    bg.views.openPageAccess('active', row.key);
+    bg.shellMenus.close();
+  }
+
+  async onStopAccess(e, row) {
+    e.stopPropagation();
+    await bg.views.stopPageAccess('active', row.key).catch(() => false);
+    setTimeout(() => this.loadAccess(), 300);
+  }
+
   onOpenMods() {
     bg.shellMenus.switchMenu('mods', { url: this.url });
   }
@@ -153,6 +221,10 @@ SiteMenu.styles = [
   css`
     .wrapper {
       width: 230px;
+    }
+
+    .wrapper.wide {
+      width: 280px;
     }
 
     .wrapper::-webkit-scrollbar {
@@ -181,6 +253,104 @@ SiteMenu.styles = [
     .menu-item .detail + i.more {
       margin-left: 0;
       width: 20px;
+    }
+
+    .section-title {
+      padding: 2px 15px 4px;
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--text-color--menu-item-icon--light);
+    }
+
+    .menu-item.access-row {
+      white-space: normal;
+      height: auto;
+      min-height: 40px;
+      padding-top: 5px;
+      padding-bottom: 5px;
+      align-items: flex-start;
+    }
+
+    .menu-item.access-row.static:hover {
+      background: none;
+    }
+
+    .menu-item.access-row > i {
+      margin-top: 2px;
+    }
+
+    .menu-item.access-row.live > i {
+      color: #2864dc;
+    }
+
+    .access-text {
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+      flex: 1;
+    }
+
+    .access-text .label {
+      white-space: normal;
+    }
+
+    .access-text .sub {
+      font-size: 11.5px;
+      line-height: 15px;
+      color: var(--text-color--menu-item-icon--light);
+      white-space: normal;
+      overflow-wrap: anywhere;
+    }
+
+    .access-text .doing {
+      font-style: italic;
+    }
+
+    .dot {
+      display: inline-block;
+      width: 6px;
+      height: 6px;
+      margin-right: 5px;
+      border-radius: 50%;
+      background: #2864dc;
+      vertical-align: 1px;
+    }
+
+    button.stop {
+      flex: 0 0 auto;
+      margin: 2px 0 0 6px;
+      width: 24px;
+      height: 24px;
+      border: 0;
+      border-radius: 4px;
+      background: transparent;
+      cursor: pointer;
+    }
+
+    button.stop i {
+      width: auto;
+      margin: 0;
+      padding: 0;
+      font-size: 11px;
+      color: var(--text-color--menu-item-icon);
+    }
+
+    button.stop:hover {
+      background: var(--bg-color--header-btn--hover);
+    }
+
+    button.stop:hover i {
+      color: #d0342c;
+    }
+
+    @media (prefers-color-scheme: dark) {
+      .menu-item.access-row.live > i,
+      .dot {
+        color: #8fb3ff;
+      }
+      .dot {
+        background: #8fb3ff;
+      }
     }
   `,
 ];

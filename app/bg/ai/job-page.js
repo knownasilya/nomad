@@ -268,6 +268,11 @@ export function createJobPage({
       return watched;
     },
 
+    // The page's webContents, once one is open: the tab's site menu lists the Job (ui/page-access.ts).
+    get webContents() {
+      return wc && !wc.isDestroyed() ? wc : null;
+    },
+
     // openPage: the page at `url`, read. Names (hyper://<name>/) go to what the user named.
     async open(rawUrl, scratch = null) {
       if (ended) throw new Error('The run is over.');

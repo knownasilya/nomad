@@ -1,4 +1,4 @@
-import { app, BrowserWindow, powerSaveBlocker, powerMonitor } from 'electron';
+import { app, BrowserWindow, powerSaveBlocker, powerMonitor, webContents as allWebContents } from 'electron';
 import EventEmitter from 'events';
 import emitStream from 'emit-stream';
 import http from 'http';
@@ -28,6 +28,9 @@ import * as aiMemory from '../../ai/memory';
 import * as driveAi from '../../ai/drive-ai';
 import * as aiSkills from '../../ai/skills';
 import * as aiPackages from '../../ai/packages';
+import * as pageAccess from '../../ui/page-access';
+import * as jobsStore from '../../ai/jobs';
+import { accessorOf } from '../../../lib/page-access';
 import {
   createAwakeController,
   readLinuxAcState,
@@ -886,38 +889,45 @@ async function runJobModule(code, { jobId, jobTitle = '', params, space, notify,
     scratch,
     // What job.js makes links back to the Job (ADR-0047).
     origin,
+    // The Job's page, used by job.js, for the site menu (ui/page-access.ts).
+    pageAccess: openAccessTurn(origin, null),
+    jobModule: true,
   };
   // job.js loops on its own only so long (loop-guard.mjs).
   const packages = packageSources(code, catalog);
-  return guardedModule(signal, (moduleGuard, runSignal) =>
-    executeInUtilityProcess({
-      code,
-      params,
-      packages,
-      signal: runSignal,
-      invoke: async (call) => {
-        // A job.js that draws the Job's card after the user took it off goes on (job-card-skip.ts).
-        const skip = skippedJobCard(call.target, catalog, opts.job);
-        if (skip) return skip;
-        let value;
-        try {
-          // A refused call counts too: code that loops on one never stops by itself.
-          assertCallAllowed(call.target, call.name, catalog);
-          if (call.target === 'page') throw new Error('page tools are not available in a Job');
-          // `package`: a call a package's own code made (search-execute.mjs createRuntime).
-          value = await trackToolCall(emitter, { name: call.target, args: call.args }, () =>
-            executeTool(call.target, call.args || {}, sender, { ...opts, viaPackage: call.package || null })
-          );
-        } catch (err) {
-          moduleGuard.check(call.target, call.args, err);
-          throw err;
-        }
-        moduleGuard.check(call.target, call.args, value);
-        // A screenshot's image can't go anywhere from here; its text can.
-        return value && typeof value === 'object' && 'imageDataUrl' in value ? value.text : value;
-      },
-    })
-  );
+  try {
+    return await guardedModule(signal, (moduleGuard, runSignal) =>
+      executeInUtilityProcess({
+        code,
+        params,
+        packages,
+        signal: runSignal,
+        invoke: async (call) => {
+          // A job.js that draws the Job's card after the user took it off goes on (job-card-skip.ts).
+          const skip = skippedJobCard(call.target, catalog, opts.job);
+          if (skip) return skip;
+          let value;
+          try {
+            // A refused call counts too: code that loops on one never stops by itself.
+            assertCallAllowed(call.target, call.name, catalog);
+            if (call.target === 'page') throw new Error('page tools are not available in a Job');
+            // `package`: a call a package's own code made (search-execute.mjs createRuntime).
+            value = await trackToolCall(emitter, { name: call.target, args: call.args }, () =>
+              executeTool(call.target, call.args || {}, sender, { ...opts, viaPackage: call.package || null })
+            );
+          } catch (err) {
+            moduleGuard.check(call.target, call.args, err);
+            throw err;
+          }
+          moduleGuard.check(call.target, call.args, value);
+          // A screenshot's image can't go anywhere from here; its text can.
+          return value && typeof value === 'object' && 'imageDataUrl' in value ? value.text : value;
+        },
+      })
+    );
+  } finally {
+    opts.pageAccess.end();
+  }
 }
 
 // Runs a module (execute's, or a Job's job.js) that its guard can end: once the guard trips, the
@@ -1036,6 +1046,14 @@ async function turnSpaceKey(sender, opts: any = {}) {
 // The chat a turn is in, for what it makes or changes (shared/ai-origin.mjs, ADR-0047): the AI
 // Sidebar's session (ai-shell.ts passes it as `origin`), a Job (runJobWork), or just that it was the
 // phone's AI panel, whose chats aren't saved. A page's own nomad.ai.chat() is not the user's AI.
+// A turn's use of pages, for the location bar's site menu (ui/page-access.ts). The menu's Stop on a
+// Job stops its whole run, as the Jobs page's Stop does.
+function openAccessTurn(origin: any, stop: (() => void) | null) {
+  const who = accessorOf(origin);
+  if (who?.kind === 'job') return pageAccess.openTurn(who, () => jobsStore.stop(who.job));
+  return pageAccess.openTurn(who, stop);
+}
+
 function turnOrigin(opts: any, personal: boolean) {
   if (!personal) return null;
   if (opts.stage === 'sidebar' || opts.stage === 'job') {
@@ -1330,7 +1348,10 @@ async function runChat(messages, sender, emitter, opts: any = {}) {
     loopGuard: createLoopGuard(),
     // What the assistant is doing now, for its prompts (set by each execute call).
     activity,
+    // The pages this turn reads or acts on, for the location bar's site menu (ui/page-access.ts).
+    pageAccess: null as pageAccess.AccessTurn | null,
   };
+  toolOpts.pageAccess = openAccessTurn(toolOpts.origin, () => turnStop.abort());
   const loopGuard = toolOpts.loopGuard;
   const steering = toolOpts.steering;
   const mcpTurn = cli && mcpPort ? openTurn({ sender, toolOpts }) : null;
@@ -1474,6 +1495,7 @@ async function runChat(messages, sender, emitter, opts: any = {}) {
     if (mcpTurn) closeTurn(mcpTurn);
     steering?.close();
     pageSession?.end();
+    toolOpts.pageAccess?.end();
   }
 
   emitter.emit('done', { aborted: !!signal?.aborted });
@@ -1567,7 +1589,18 @@ async function executeToolInner(name, args, sender, opts: any = {}) {
     origin = null,
     terminalRun = null,
     linuxChat = null,
+    pageAccess: access = null,
   } = opts;
+  // The page in a tab this call used, for the site menu (ui/page-access.ts): who did it comes from
+  // the turn; a package's own code or a Job's job.js and the model's words for what it was doing
+  // come with the call.
+  const touch = (wc, did, tool = null) =>
+    access?.note(wc, did, {
+      tool,
+      viaPackage: opts.viaPackage || null,
+      jobModule: !!opts.jobModule,
+      doing: opts.activity?.doing || null,
+    });
   // WebMCP page tool — round-trip to the renderer that registered it. Access was already
   // consented per-origin in resolvePageTools(); running it can only do what page JS can do.
   // `remote` is re-checked here (not just where the tool LIST is built in resolvePageTools) as
@@ -1577,6 +1610,7 @@ async function executeToolInner(name, args, sender, opts: any = {}) {
   if (name.startsWith('page_')) {
     if (remote || !pageToolsWcId) throw new Error('Page tools are not available in this context');
     modelContext.trace('page tool call', { name, args });
+    touch(allWebContents.fromId(pageToolsWcId), 'tool', name.slice(5));
     const res = await modelContext.invokePageTool(pageToolsWcId, name.slice(5), args, { signal });
     modelContext.trace('page tool result', { name, result: res });
     return pageToolResultToText(res);
@@ -1641,6 +1675,7 @@ async function executeToolInner(name, args, sender, opts: any = {}) {
   // The user's Notes and Reader (ai-vault.ts): a personal turn only, each after its permission.
   if (isVaultTool(name)) {
     if (!catalog?.personal) throw new Error(`${name} is not available here`);
+    if (name === 'highlightText') touch(ctx.sender, 'highlight');
     return runVaultTool(name, args || {}, {
       ctx,
       space,
@@ -1661,7 +1696,12 @@ async function executeToolInner(name, args, sender, opts: any = {}) {
   // it use. Never the user's tab.
   if (job && (name === 'openPage' || name === 'readCurrentPage' || isPageAction(name))) {
     if (!jobPage || !hasCapability(catalog, name)) throw new Error(`${name} is not available here`);
-    if (name === 'openPage') return jobPage.open(args?.url, scratch);
+    if (name === 'openPage') {
+      const read = await jobPage.open(args?.url, scratch);
+      touch(jobPage.webContents, 'open');
+      return read;
+    }
+    touch(jobPage.webContents, name === 'readCurrentPage' || name === 'snapshotPage' ? 'read' : 'control');
     if (name === 'readCurrentPage') return jobPage.read(readOffset(args), scratch);
     return jobPage.run(name, args || {}, { emitter, id: opts.toolCallId });
   }
@@ -1672,7 +1712,10 @@ async function executeToolInner(name, args, sender, opts: any = {}) {
     if (!pageSession || !catalog?.personal || remote || !currentTab) {
       throw new Error(`${name} is not available here`);
     }
-    return pageSession.run(name, args || {}, { tab, emitter, id: opts.toolCallId });
+    // Noted once it went through: a refused click (another tab, the user's no) used nothing.
+    const done = await pageSession.run(name, args || {}, { tab, emitter, id: opts.toolCallId });
+    touch(tab?.sender, name === 'snapshotPage' ? 'read' : 'control');
+    return done;
   }
 
   switch (name) {
@@ -2307,6 +2350,7 @@ async function executeToolInner(name, args, sender, opts: any = {}) {
             'Use readDriveFile/listDriveFiles for a Drive, or ask the user to paste what you need.'
         );
       }
+      touch(sender, 'read');
       // A long page is read in parts (text-part.mjs): the note after each part says how to read on.
       // The whole text is saved in the chat's scratch space, and later parts come from it.
       const { part, saved } = await readPageText(scratch, {
@@ -2336,6 +2380,7 @@ async function executeToolInner(name, args, sender, opts: any = {}) {
       if (typeof sender.capturePage !== 'function') {
         throw new Error('Screenshots are not available for this request');
       }
+      touch(sender, 'screenshot');
       let dataUrl;
       let size;
       try {
@@ -2926,14 +2971,23 @@ export async function callLocalTool(name, args, turn = null) {
     packages: aiPackages.list(),
     names: names.list(await vaultApps.spaceKey({ sender }).catch(() => null)).filter((r) => !r.hidden),
   });
-  return executeTool(name, args || {}, sender, {
-    driveUrl: drive.url || undefined,
-    emitter,
-    pageToolsWcId: sender.id,
-    catalog,
-    // What it makes says another program did it (ADR-0047).
-    origin: { stage: 'outside' },
-  });
+  // The tab's site menu says another program used the page (ui/page-access.ts).
+  const access = openAccessTurn({ stage: 'outside' }, null);
+  try {
+    return await executeTool(name, args || {}, sender, {
+      driveUrl: drive.url || undefined,
+      emitter,
+      pageToolsWcId: sender.id,
+      catalog,
+      // What it makes says another program did it (ADR-0047).
+      origin: { stage: 'outside' },
+      pageAccess: access,
+      // execute's `doing`, for the site menu's line under the program.
+      activity: { doing: '' },
+    });
+  } finally {
+    access.end();
+  }
 }
 
 // The port the loopback MCP listens on, once it does. A CLI turn sends its calls here; with no

@@ -754,6 +754,14 @@ clicks (`similarKey`) for the rest of the sidebar chat (`chatId` from the sideba
 plan of clicks from `planPageActions` at once (`planBudget`). The model-facing text is
 `PAGE_CONTROL_PROMPT` and the `## Page control` guide in `api-reference.mjs`.
 
+**What used the page.** The location bar's site menu (the ▾, `fg/shell-menus/site.js`) lists the AI
+Sidebar's chats, Jobs and other programs (loopback MCP) that read, screenshotted, clicked on,
+highlighted or called a tool of the page in this tab, with a Stop for a running turn; the button shows
+a robot while one is at work (pane state `pageAccess`). ai.ts opens a turn on `bg/ui/page-access.ts`
+(`openTurn`, for each chat turn, Job run, job.js and outside call) and `executeToolInner`'s `touch`
+notes the tab; rules `app/lib/page-access.ts` (tests `tests/unit/page-access.test.js`). Nothing runs
+on a page change. A new capability that reads or acts on a tab's page calls `touch` too.
+
 ### Open tabs on other Devices (ADR-0024)
 
 Each Device writes the tabs it has open, grouped by Space (Root Drive key), to its own Vault record
