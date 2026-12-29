@@ -48,6 +48,8 @@ class BrowserMenu extends LitElement {
       `;
     }
 
+    if (this.submenu === 'developer') return this.renderDeveloper();
+
     return html`
       <link rel="stylesheet" href="nomad://assets/font-awesome.css" />
       <div class="wrapper">
@@ -127,15 +129,13 @@ class BrowserMenu extends LitElement {
             <img class="favicon" src="asset:favicon:nomad://settings/" />
             <span class="label">Settings</span>
           </div>
+        </div>
 
-          <div class="menu-item" @click=${(e) => this.onOpenPage(e, 'nomad://webmcp')}>
-            <i class="fas fa-fw fa-plug"></i>
-            <span class="label">WebMCP Inspector</span>
-          </div>
-
-          <div class="menu-item" @click=${(e) => this.onOpenPage(e, 'nomad://objects')}>
-            <i class="fas fa-fw fa-cubes"></i>
-            <span class="label">Objects Inspector</span>
+        <div class="section">
+          <div class="menu-item" @click=${() => this.onShowSubmenu('developer')}>
+            <i class="fas fa-fw fa-code"></i>
+            <span class="label">Developer</span>
+            <i class="fas fa-angle-right more"></i>
           </div>
         </div>
 
@@ -176,6 +176,63 @@ class BrowserMenu extends LitElement {
               </div>
             `
           : ''}
+      </div>
+    `;
+  }
+
+  // The tools for building and debugging sites, in this menu's place. The toggles run the window
+  // menu's own Developer items, so the two stay the same.
+  renderDeveloper() {
+    const mac = this.isDarwin;
+    return html`
+      <link rel="stylesheet" href="nomad://assets/font-awesome.css" />
+      <div class="wrapper">
+        <div class="header">
+          <button class="btn" title="Back" aria-label="Back" @click=${() => this.onShowSubmenu('')}>
+            <i class="fas fa-angle-left"></i>
+          </button>
+          <h2>Developer</h2>
+        </div>
+
+        <div class="section">
+          <div class="menu-item" @click=${this.onClickMenuItem('Developer', 'toggleDevTools')}>
+            <i class="fas fa-fw fa-tools"></i>
+            <span class="label">Toggle DevTools</span>
+            <span class="shortcut">${mac ? '⌥⌘I' : 'Ctrl+Shift+I'}</span>
+          </div>
+
+          <div class="menu-item" @click=${this.onClickMenuItem('Developer', 'toggleEditor')}>
+            <i class="fas fa-fw fa-edit"></i>
+            <span class="label">Toggle Editor</span>
+            <span class="shortcut">${mac ? '⌘B' : 'Ctrl+B'}</span>
+          </div>
+
+          <div class="menu-item" @click=${this.onClickMenuItem('Developer', 'toggleTerminal')}>
+            <i class="fas fa-fw fa-terminal"></i>
+            <span class="label">Toggle Terminal</span>
+            <span class="shortcut">${mac ? '⌃`' : 'Ctrl+`'}</span>
+          </div>
+
+          <div
+            class="menu-item"
+            @click=${this.onClickMenuItem('Developer', 'toggleHypercoreDevtools')}
+          >
+            <i class="fas fa-fw fa-network-wired"></i>
+            <span class="label">Toggle Hypercore Devtools</span>
+          </div>
+        </div>
+
+        <div class="section">
+          <div class="menu-item" @click=${(e) => this.onOpenPage(e, 'nomad://webmcp')}>
+            <i class="fas fa-fw fa-plug"></i>
+            <span class="label">WebMCP Inspector</span>
+          </div>
+
+          <div class="menu-item" @click=${(e) => this.onOpenPage(e, 'nomad://objects')}>
+            <i class="fas fa-fw fa-cubes"></i>
+            <span class="label">Objects Inspector</span>
+          </div>
+        </div>
       </div>
     `;
   }
