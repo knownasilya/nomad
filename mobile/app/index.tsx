@@ -431,6 +431,15 @@ export default function Browser () {
   }, [])
   // Leave typing an address: the card closes (a tab switch, the tab grid, the widget's other links).
   const leaveAddress = useCallback(() => recentsRef.current?.close(), [])
+  // A link from outside the app (the search widget, a page another app opens, an invite) shows the
+  // browser screen: the tab grid, if it was left open, closes, or the new tab and its card would
+  // open behind it (lib/tabGrid.ts).
+  const navigation = useNavigation()
+  const closeOverBrowser = useCallback(() => {
+    const state = navigation.getState()
+    const over = routesOverBrowser(state)
+    if (over > 0 && state) navigation.dispatch({ type: 'POP', payload: { count: over }, target: state.key })
+  }, [navigation])
   // Open the card after `ms` (a new tab, ready to type in). Only while the app is in front: a field
   // focused in the background comes back with no keyboard. Going to the background cancels one
   // still waiting.
@@ -541,9 +550,10 @@ export default function Browser () {
     setInviteSpace({ rootDriveKey: key, name: sp?.name || spaceName || 'Space' })
   })
   const openInvite = useCallback((url: string) => {
+    closeOverBrowser()
     setOpenedInvite(url)
     setSpacesOpen(true)
-  }, [])
+  }, [closeOverBrowser])
   // A tap on the home screen search widget or the hosting notification (lib/widgetLinks.ts), run
   // once the Spaces are loaded.
   const [widgetLink, setWidgetLink] = useState<{ link: WidgetLink } | null>(null)
@@ -1427,7 +1437,6 @@ export default function Browser () {
   // card shows what was just on screen; a slow one lands in the grid when it finishes. A grid the
   // router still holds over this screen when the tab count is tapped never showed or went away on
   // screen; it is dropped first, or the new grid would open behind it (lib/tabGrid.ts).
-  const navigation = useNavigation()
   const gridOpeningSince = useRef(0)
   const gridPushedAt = useRef(0)
   const openTabGrid = useCallback(async () => {
@@ -1499,6 +1508,7 @@ export default function Browser () {
   // A page another app handed Nomad opens in a new tab in the active Space (or in a new tab nobody
   // has used yet), over whatever was open, as in Chrome. Back from its first page returns to that app.
   const openIncoming = useCallback((address: string) => {
+    closeOverBrowser()
     setScreens([])
     setMenuOpen(false)
     recentsRef.current?.close()
@@ -1519,7 +1529,7 @@ export default function Browser () {
     patch(id, { fromApp: true })
     // The page is the tab's first: back from it returns to the app, never to an empty new tab.
     navigate(id, address, true)
-  }, [navigate, patch, closeFind])
+  }, [navigate, patch, closeFind, closeOverBrowser])
   useEffect(() => {
     if (!tabsRestored || !incoming.length) return
     const [next, ...rest] = incoming
@@ -1710,6 +1720,7 @@ export default function Browser () {
     if (!widgetLink || !spacesApi.ready || !tabsRestored) return
     const { link } = widgetLink
     setWidgetLink(null)
+    closeOverBrowser()
     setScreens([])
     setMenuOpen(false)
     recentsRef.current?.close()
@@ -1737,7 +1748,7 @@ export default function Browser () {
     if (link.space && spacesApi.spaces.some((sp) => sp.id === link.space)) switchSpace(link.space)
     // After the switch renders, so the tab check below sees that Space's tabs.
     setWidgetTyping((n) => n + 1)
-  }, [widgetLink, spacesApi, switchSpace, leaveAddress, tabsRestored, openScreen])
+  }, [widgetLink, spacesApi, switchSpace, leaveAddress, tabsRestored, openScreen, closeOverBrowser])
   useEffect(() => {
     if (!widgetTyping) return
     // A new tab nobody has used yet is reused, so each tap on the widget doesn't add another.

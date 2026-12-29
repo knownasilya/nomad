@@ -4,7 +4,7 @@ import {
   StyleSheet, useWindowDimensions
 } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
-import { Redirect, router } from 'expo-router'
+import { router } from 'expo-router'
 import { useTheme, radius, type Theme } from '../lib/theme'
 import { useTabSnapshot, tabActions, type TabCard } from '../lib/tabSwitcher'
 import { closeQueue } from '../lib/tabGrid'
@@ -66,7 +66,11 @@ export default function TabGrid () {
     tabActions()?.reopen()
   }
 
-  if (!tabs.length || !tabActions()) return <Redirect href='/' />
+  // Nothing to show (a cold start straight onto /tabs): back to the browser screen. Back, not a
+  // redirect: replacing this route with `/` would add a second browser screen over the first.
+  const empty = !tabs.length || !tabActions()
+  useEffect(() => { if (empty) go() }, [empty])
+  if (empty) return null
 
   const shown = tabs.filter((tb) => !gone.has(tb.id))
   const cardWidth = Math.floor((width - GAP * 3) / 2)
