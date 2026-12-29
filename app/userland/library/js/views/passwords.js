@@ -14,8 +14,9 @@ import '../com/sealed-sync.js';
 // user's other computers (bg/lib/sealed-sync.ts, com/sealed-sync.js) unless they turn that off.
 // Nomad offers to save one when you sign in to a site, and fills it in when you right-click the
 // field. On a Mac with Touch ID, filling, showing and copying one asks for it first
-// (bg/passwords/unlock.ts). This page lists them by site, shows or copies one, deletes them, and lists the sites you
-// said Never for. ?site=<host> shows one site's.
+// (bg/passwords/unlock.ts). This page lists them by site, shows or copies one, edits its site,
+// username or password (lib/password-edit.ts), deletes them, and lists the sites you said Never
+// for. ?site=<host> shows one site's.
 
 export class PasswordsView extends LitElement {
   static get properties() {
@@ -26,6 +27,7 @@ export class PasswordsView extends LitElement {
       offerSave: { type: Boolean },
       touchId: { type: Object }, // { mac, available, on }
       shown: { type: Object }, // id -> the password being shown
+      editing: { type: Object }, // { id, site, username, password, showPassword, error, saving } or null
       filter: { type: String },
     };
   }
@@ -46,6 +48,34 @@ export class PasswordsView extends LitElement {
           height: auto;
           margin: 0;
         }
+          .card.editing {
+          padding-bottom: 14px;
+        }
+        .editor .fields label {
+          flex: 1 1 200px;
+        }
+        .editor .fields input {
+          width: 100%;
+        }
+        .password-input {
+          display: flex;
+          gap: 4px;
+        }
+        .password-input input {
+          flex: 1;
+          font-family: var(--code-font);
+        }
+        .password-input input::placeholder {
+          font-family: var(--system-font);
+        }
+        button.icon[aria-expanded='true'] {
+          background: var(--mods-accent-soft);
+          color: var(--mods-accent);
+        }
+        .editor .moved {
+          font-size: 12px;
+          color: var(--text-color--light);
+        }
         .switch-hint {
           margin-left: 21px;
           margin-top: -6px;
@@ -64,6 +94,7 @@ export class PasswordsView extends LitElement {
     this.offerSave = true;
     this.touchId = { mac: false, available: false, on: false };
     this.shown = {};
+    this.editing = null;
     this.filter = undefined;
     this.site = new URLSearchParams(location.search).get('site') || null;
     this.load();
@@ -183,8 +214,9 @@ export class PasswordsView extends LitElement {
   renderLogin(l) {
     const name = l.username || 'No username';
     const shown = this.shown[l.id];
+    const e = this.editing?.id === l.id ? this.editing : null;
     return html`
-      <div class="card">
+      <div class="card ${e ? 'editing' : ''}">
         <div class="row-head">
           <span class="key"><span class="fas fa-fw fa-key" aria-hidden="true"></span></span>
           <div class="meta">
@@ -212,6 +244,15 @@ export class PasswordsView extends LitElement {
               <span class="far fa-fw fa-copy"></span>
             </button>
             <button
+              class="icon"
+              title="Edit site, username or password"
+              aria-label="Edit the password for ${name} on ${l.host}"
+              aria-expanded=${e ? 'true' : 'false'}
+              @click=${() => this.onEdit(l)}
+            >
+              <span class="fas fa-fw fa-pen"></span>
+            </button>
+            <button
               class="icon danger"
               title="Delete password"
               aria-label="Delete the password for ${name} on ${l.host}"
@@ -221,7 +262,73 @@ export class PasswordsView extends LitElement {
             </button>
           </div>
         </div>
+        ${e ? this.renderEditor(l, e) : ''}
       </div>
+    `;
+  }
+
+  renderEditor(l, e) {
+    const set = (patch) => (this.editing = { ...this.editing, ...patch, error: '' });
+    const typed = siteHost(e.site);
+    const moved = typed && typed !== l.host;
+    return html`
+      <form class="editor" autocomplete="off" @submit=${(ev) => this.onSaveEdit(ev, l)} @keydown=${this.onEditorKey}>
+        <div class="fields">
+          <label>
+            <span>Site</span>
+            <input
+              class="edit-site"
+              spellcheck="false"
+              placeholder="example.com"
+              .value=${e.site}
+              @input=${(ev) => set({ site: ev.target.value })}
+            />
+          </label>
+          <label>
+            <span>Username</span>
+            <input
+              class="edit-username"
+              spellcheck="false"
+              autocomplete="off"
+              placeholder="No username"
+              .value=${e.username}
+              @input=${(ev) => set({ username: ev.target.value })}
+            />
+          </label>
+          <label>
+            <span>Password</span>
+            <span class="password-input">
+              <input
+                class="edit-password"
+                type=${e.showPassword ? 'text' : 'password'}
+                autocomplete="new-password"
+                spellcheck="false"
+                placeholder="Leave empty to keep it"
+                .value=${e.password}
+                ?disabled=${!this.status.ok}
+                @input=${(ev) => set({ password: ev.target.value })}
+              />
+              <button
+                type="button"
+                class="icon"
+                title=${e.showPassword ? 'Hide what you typed' : 'Show what you typed'}
+                aria-label=${e.showPassword ? 'Hide the new password' : 'Show the new password'}
+                @click=${() => set({ showPassword: !e.showPassword })}
+              >
+                <span class="fas fa-fw ${e.showPassword ? 'fa-eye-slash' : 'fa-eye'}"></span>
+              </button>
+            </span>
+          </label>
+        </div>
+        ${moved
+          ? html`<div class="moved">Nomad will offer this password on ${typed} instead of ${l.host}.</div>`
+          : ''}
+        ${e.error ? html`<div class="error" role="alert">${e.error}</div>` : ''}
+        <div class="buttons">
+          <button type="submit" class="primary" ?disabled=${e.saving}>Save</button>
+          <button type="button" @click=${() => (this.editing = null)}>Cancel</button>
+        </div>
+      </form>
     `;
   }
 
@@ -268,6 +375,57 @@ export class PasswordsView extends LitElement {
     }
   }
 
+  onEdit(l) {
+    if (this.editing?.id === l.id) {
+      this.editing = null;
+      return;
+    }
+    // A password already shown on the card goes in the field; otherwise it stays empty, so editing
+    // never asks for Touch ID.
+    const shown = this.shown[l.id];
+    this.editing = {
+      id: l.id,
+      site: l.origin.startsWith('https://') ? l.host : l.origin,
+      username: l.username,
+      password: shown !== undefined ? shown : '',
+      showPassword: shown !== undefined,
+      error: '',
+      saving: false,
+    };
+    this.updateComplete.then(() => this.shadowRoot.querySelector('.edit-site')?.focus());
+  }
+
+  onEditorKey(ev) {
+    if (ev.key === 'Escape') {
+      ev.preventDefault();
+      this.editing = null;
+    }
+  }
+
+  async onSaveEdit(ev, l) {
+    ev.preventDefault();
+    const e = this.editing;
+    if (!e || e.saving) return;
+    this.editing = { ...e, saving: true, error: '' };
+    try {
+      const rec = await nomad.passwords.update(l.id, { site: e.site, username: e.username, password: e.password || null });
+      // The card shows the password again only after Show.
+      const { [l.id]: _, ...rest } = this.shown;
+      this.shown = rest;
+      this.editing = null;
+      if (this.site && rec.host !== this.site) {
+        this.site = rec.host;
+        history.replaceState({}, '', `${location.pathname}?site=${encodeURIComponent(rec.host)}`);
+      }
+      await this.load();
+      toast.create('Password saved', 'success');
+    } catch (err) {
+      if (this.editing?.id === l.id) {
+        this.editing = { ...this.editing, saving: false, error: String(err?.message || err).replace(/^.*?Error: /, '') };
+      }
+    }
+  }
+
   async onCopy(l) {
     try {
       await nomad.passwords.copy(l.id);
@@ -295,6 +453,19 @@ export class PasswordsView extends LitElement {
     } catch (err) {
       toast.create(String(err?.message || err), 'error');
     }
+  }
+}
+
+// The host a typed site is kept for, as the list shows it (lib/password-edit.ts siteOrigin decides
+// for real when it's saved): a bare host is https, localhost http.
+function siteHost(text) {
+  const t = String(text || '').trim();
+  if (!t) return '';
+  try {
+    const u = new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(t) ? t : `${/^(localhost|127\.0\.0\.1)(:|\/|$)/i.test(t) ? 'http' : 'https'}://${t}`);
+    return u.host.toLowerCase();
+  } catch {
+    return '';
   }
 }
 

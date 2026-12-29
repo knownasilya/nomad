@@ -49,6 +49,20 @@ export default {
     await copyForAMinute(await store.reveal(login.id));
   },
 
+  // My Library's Edit: { site, username, password } (an empty password keeps the saved one). It
+  // shows no password, so it doesn't ask for Touch ID; a moved one asks when it's filled, naming
+  // its new site.
+  async update(id, edit) {
+    assertLibrary(this);
+    const e = edit && typeof edit === 'object' ? edit : {};
+    const rec = await store.update(String(id || ''), {
+      site: String(e.site ?? ''),
+      username: String(e.username ?? ''),
+      password: typeof e.password === 'string' ? e.password : null,
+    });
+    return { ...rec, host: hostOf(rec.origin) };
+  },
+
   async remove(id) {
     assertLibrary(this);
     await store.remove(String(id || ''));

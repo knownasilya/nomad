@@ -7,7 +7,7 @@
 //                                 never: [origin, …] }
 //
 // The record (app/lib/passwords.ts makeLogin) says whose login it is. A password is decrypted only
-// to fill a page the user right-clicked (reveal), to compare a submitted one (matches) and for
+// to fill a page the user right-clicked (reveal), to compare a submitted one (matches) or an edited one (update), and for
 // My Library's Show, from nomad://library only. No page, AI turn or Job reads this store.
 
 import { app, safeStorage } from 'electron';
@@ -18,6 +18,7 @@ import fs from 'fs';
 import path from 'path';
 import { isLogin, makeLogin, originOf, MAX_PASSWORD, type Login } from '../../lib/passwords';
 import type { IncomingLogin, ImportResult } from '../../lib/password-import';
+import { editPlan, type LoginEdit } from '../../lib/password-edit';
 
 const FILE = 'passwords.json';
 
@@ -140,6 +141,40 @@ export function save({ origin, username, password }: { origin: string; username:
       : makeLogin({ id: crypto.randomUUID(), origin, username, createdAt: now, updatedAt: now });
     logins.set(rec.id, { rec, secret });
     never.delete(origin);
+    await persist();
+    events.emit('changed');
+    return rec;
+  });
+}
+
+/**
+ * My Library's Edit: a login's site, username or password (lib/password-edit.ts editPlan). It keeps
+ * its id and when it was saved; a new password is encrypted here, and an empty one keeps the saved
+ * one (even one this keychain can no longer open). The sync sees a new site or username as the old
+ * login deleted and a new one saved. Nothing changes when nothing would.
+ */
+export function update(id: string, edit: LoginEdit): Promise<Login> {
+  return serial(async () => {
+    const old = logins.get(id);
+    if (!old) throw new Error('That password is gone');
+    const plan = editPlan(old.rec, [...logins.values()].map((l) => l.rec), edit);
+    if ('error' in plan) throw new Error(plan.error);
+    let secret = old.secret;
+    let samePassword = !plan.password;
+    if (plan.password) {
+      try {
+        samePassword = (await decrypt(old.secret)) === plan.password;
+      } catch {}
+      if (!samePassword) {
+        const status = await encryptionStatus();
+        if (!status.ok) throw new Error(status.reason || 'No keychain');
+        secret = (await safeStorage.encryptStringAsync(plan.password)).toString('base64');
+      }
+    }
+    if (!plan.moved && samePassword) return old.rec;
+    const rec = makeLogin({ ...old.rec, origin: plan.origin, username: plan.username, updatedAt: new Date().toISOString() });
+    logins.set(rec.id, { rec, secret });
+    never.delete(rec.origin);
     await persist();
     events.emit('changed');
     return rec;
