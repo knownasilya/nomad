@@ -122,6 +122,9 @@ class NomadWebViewWindowsModule : Module() {
     return true
   }
 
+  // Asks Android for the app's own permissions (a popup page's microphone or camera).
+  internal val permissions get() = appContext.permissions
+
   internal fun closed (popup: PopupWindow) {
     popups.remove(popup)
   }
