@@ -2,6 +2,35 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+## [1.85.0](https://github.com/knownasilya/nomad/compare/v1.84.0...v1.85.0) (2026-12-29)
+
+
+### Features
+
+* **dictation:** dictation in the desktop AI Sidebar ([43b79dd](https://github.com/knownasilya/nomad/commit/43b79dda2197c4705a01fbc57850a1397c8e987d))
+* **downloads:** Downloads page by day, where each went, Clear all ([a5961a8](https://github.com/knownasilya/nomad/commit/a5961a8921b0c6b828a32f24f3cb3200842b8fb9))
+* **downloads:** show download status without leaving the page ([153c37c](https://github.com/knownasilya/nomad/commit/153c37ce1f0940d341929777ed01a79e8f6211f0))
+* **mobile:** dictation in the AI panel, recognized on the phone with TinyASR ([179aabd](https://github.com/knownasilya/nomad/commit/179aabdcc05392b4405eca51544c6830e988f281))
+* **mobile:** download links and save images ([abb2d31](https://github.com/knownasilya/nomad/commit/abb2d3172814b612e58ae883536856bb446280b2))
+* **passwords:** sync passwords, passkeys and secrets between your computers, sealed ([b3a9cae](https://github.com/knownasilya/nomad/commit/b3a9cae0a9df8eaf04d5f10f566f8aba42be828a))
+* **phone:** logins key only, passwords kept off screenshots and cleared from the clipboard ([05216e8](https://github.com/knownasilya/nomad/commit/05216e89617d1e93faf363172767997c60994800))
+* **phone:** your saved passwords on the phone, sealed ([2821642](https://github.com/knownasilya/nomad/commit/282164213fcda56138246df1254d06a7b60277d9))
+* **pins:** Pin This Page Instead on a pinned tab that moved on ([dd43ea4](https://github.com/knownasilya/nomad/commit/dd43ea4d556091220908cfb4fc3af52d20ff6e0f))
+
+
+### Bug Fixes
+
+* **mobile:** Desktop site lays the page out at a computer's width, zoomed out ([452fd7e](https://github.com/knownasilya/nomad/commit/452fd7e8d98512430dacd5b8dfc27b8ea119a57a))
+* **mobile:** drop cargo trim-paths from the dictation build ([2ca1c44](https://github.com/knownasilya/nomad/commit/2ca1c44e11d6d80f463047e765fdc5899a53784e))
+* **mobile:** find cargo before the exec closure in the dictation build ([be9ca80](https://github.com/knownasilya/nomad/commit/be9ca80d26baca78fb694f75540fa66c1d27e27a))
+* **passwords:** phones get a passwords-only sync key; Copy clears the clipboard ([79257fe](https://github.com/knownasilya/nomad/commit/79257fec8a2e5bce2327ee6436ca50785ce8332c))
+* **passwords:** seal the sync key only to a box at its own Device's path ([acf8f12](https://github.com/knownasilya/nomad/commit/acf8f128194fd939bf97e7c26f35291b85a937f2))
+* **pdf:** keep the page preload out of Chromium's PDF viewer frames ([01c4dc5](https://github.com/knownasilya/nomad/commit/01c4dc5e6658df1f8af79c0f1e808bae36e4a48a))
+* **permissions:** let a site's Copy button write the clipboard ([5136661](https://github.com/knownasilya/nomad/commit/51366617224e32cdff4efdd3760b9eb84d7baf28)), closes [#380](https://github.com/knownasilya/nomad/issues/380)
+* **phone:** a tab closed in the tab grid no longer stays drawn over the tab you go back to ([4daa217](https://github.com/knownasilya/nomad/commit/4daa217f07e406dd8e8da933235ee773055e8dd2))
+* **spaces:** a notification's click opens its page in that page's Space ([7e9e054](https://github.com/knownasilya/nomad/commit/7e9e05431588c0e7d72e6310dbd086f2f5f97f69))
+* **spaces:** sites in every Space ask before they get a permission ([14860dc](https://github.com/knownasilya/nomad/commit/14860dcb1f98865e357ff9b5147a68f9afa6d267))
+
 ## [1.84.0](https://github.com/knownasilya/nomad/compare/v1.83.0...v1.84.0) (2026-12-24)
 
 
