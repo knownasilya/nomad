@@ -7,6 +7,7 @@ import { SafeAreaView } from 'react-native-safe-area-context'
 import { Redirect, router } from 'expo-router'
 import { useTheme, radius, type Theme } from '../lib/theme'
 import { useTabSnapshot, tabActions, type TabCard } from '../lib/tabSwitcher'
+import { closeQueue } from '../lib/tabGrid'
 import SiteIcon from '../components/SiteIcon'
 import Icon from '../components/Icon'
 import { ago, type DeviceTabsList } from '../lib/openTabs'
@@ -17,7 +18,7 @@ const GAP = 12
 const BODY_ASPECT = 0.8
 
 // Back to the browser screen. A cold start straight onto /tabs has nothing under it, so replace.
-function leave () {
+function go () {
   if (router.canGoBack()) router.back()
   else router.replace('/')
 }
@@ -41,31 +42,50 @@ export default function TabGrid () {
     undoTimer.current = setTimeout(() => setUndo(null), 5000)
   }
   useEffect(() => () => { if (undoTimer.current) clearTimeout(undoTimer.current) }, [])
+  // A closed card goes at once; its tab closes in the browser screen once the grid's animation has
+  // had its commit (lib/tabGrid.ts closeQueue), so the animation never reaches the browser's pages.
+  const [gone, setGone] = useState<ReadonlySet<string>>(() => new Set())
+  const closes = useRef(closeQueue((id) => tabActions()?.close(id))).current
+  // Leaving the grid any way (back included) closes what's still waiting.
+  useEffect(() => () => closes.flush(), [closes])
+  // A tab that has closed leaves the set, so Undo can bring its card back.
+  useEffect(() => {
+    setGone((prev) => {
+      const kept = [...prev].filter((id) => tabs.some((tb) => tb.id === id))
+      return kept.length === prev.size ? prev : new Set(kept)
+    })
+  }, [tabs])
+  const leave = () => { closes.flush(); go() }
+  // No LayoutAnimation here: the card comes back in the same commit as its tab's page.
   const undoClose = () => {
     if (undoTimer.current) clearTimeout(undoTimer.current)
     setUndo(null)
-    LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut)
+    closes.flush()
+    setGone(new Set())
     tabActions()?.reopen()
   }
 
   if (!tabs.length || !tabActions()) return <Redirect href='/' />
 
+  const shown = tabs.filter((tb) => !gone.has(tb.id))
   const cardWidth = Math.floor((width - GAP * 3) / 2)
-  const count = `${tabs.length} ${tabs.length === 1 ? 'tab' : 'tabs'}`
+  const count = `${shown.length} ${shown.length === 1 ? 'tab' : 'tabs'}`
 
-  const select = (id: string) => { tabActions()?.select(id); leave() }
-  const openNew = () => { tabActions()?.open(); leave() }
+  const select = (id: string) => { closes.flush(); tabActions()?.select(id); go() }
+  const openNew = () => { closes.flush(); tabActions()?.open(); go() }
   const close = (id: string) => {
     const tab = tabs.find((tb) => tb.id === id)
+    if (!tab || gone.has(id)) return
     LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut)
-    tabActions()?.close(id)
+    setGone((prev) => new Set(prev).add(id))
+    closes.add(id)
     // A new tab nobody used isn't worth bringing back.
-    if (tab && tab.kind !== 'home') offerUndo(`Closed ${tab.title || 'tab'}`)
+    if (tab.kind !== 'home') offerUndo(`Closed ${tab.title || 'tab'}`)
   }
   const closeAll = () => {
     Alert.alert('Close all tabs?', `This closes ${count} in ${spaceName || 'this space'}.`, [
       { text: 'Cancel', style: 'cancel' },
-      { text: 'Close all', style: 'destructive', onPress: () => { tabActions()?.closeAll(); offerUndo(`Closed ${count}`) } }
+      { text: 'Close all', style: 'destructive', onPress: () => { closes.flush(); tabActions()?.closeAll(); offerUndo(`Closed ${count}`) } }
     ])
   }
 
@@ -78,7 +98,7 @@ export default function TabGrid () {
       </View>
 
       <ScrollView ref={scrollRef} style={s.flex} contentContainerStyle={s.grid}>
-        {tabs.map((tab) => (
+        {shown.map((tab) => (
           <Card
             key={tab.id}
             tab={tab}
@@ -95,7 +115,7 @@ export default function TabGrid () {
             }}
           />
         ))}
-        <OtherDevices onOpen={(url) => { tabActions()?.openUrl(url); leave() }} />
+        <OtherDevices onOpen={(url) => { closes.flush(); tabActions()?.openUrl(url); go() }} />
       </ScrollView>
 
       {undo ? (

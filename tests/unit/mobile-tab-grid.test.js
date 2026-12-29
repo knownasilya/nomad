@@ -2,8 +2,8 @@
 // holds over the browser screen is dropped before a new one opens, and no wait can hold the button
 // off for good.
 
-import { describe, it, expect } from 'vitest'
-import { routesOverBrowser, planGridTap, OPENING_MAX_MS, FADE_IN_MS } from '../../mobile/lib/tabGrid.ts'
+import { describe, it, expect, vi, afterEach } from 'vitest'
+import { routesOverBrowser, planGridTap, closeQueue, OPENING_MAX_MS, FADE_IN_MS, CLOSE_AFTER_MS } from '../../mobile/lib/tabGrid.ts'
 
 const stack = (...names) => ({ routes: names.map((name) => ({ name })) })
 
@@ -47,5 +47,44 @@ describe('planGridTap', () => {
   })
   it('opens at once after the grid was closed, however soon', () => {
     expect(planGridTap({ now, openingSince: 0, pushedAt: now - 200, over: 0 })).toEqual({ action: 'open', drop: 0 })
+  })
+})
+
+// A card closed in the grid closes its tab a moment later, after the grid's own LayoutAnimation
+// commit, so the animation never reaches the browser screen's page panes (the closed tab's page
+// stayed drawn over the tab you went back to).
+describe('closeQueue', () => {
+  afterEach(() => { vi.useRealTimers() })
+
+  it('closes a tab only after the grid animation', () => {
+    vi.useFakeTimers()
+    const closed = []
+    const q = closeQueue((id) => closed.push(id))
+    q.add('b')
+    expect(closed).toEqual([])
+    expect(q.pending()).toEqual(['b'])
+    vi.advanceTimersByTime(CLOSE_AFTER_MS - 1)
+    expect(closed).toEqual([])
+    vi.advanceTimersByTime(1)
+    expect(closed).toEqual(['b'])
+    expect(q.pending()).toEqual([])
+  })
+
+  it('outlasts the 300 ms LayoutAnimation preset', () => {
+    expect(CLOSE_AFTER_MS).toBeGreaterThan(300)
+  })
+
+  it('closes what is waiting at once on flush, and never twice', () => {
+    vi.useFakeTimers()
+    const closed = []
+    const q = closeQueue((id) => closed.push(id))
+    q.add('b')
+    q.add('c')
+    q.add('b')
+    q.flush()
+    expect(closed).toEqual(['b', 'c'])
+    vi.advanceTimersByTime(CLOSE_AFTER_MS * 2)
+    q.flush()
+    expect(closed).toEqual(['b', 'c'])
   })
 })
