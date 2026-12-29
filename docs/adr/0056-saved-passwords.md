@@ -210,3 +210,24 @@ This replaces the first "Not done" line for the dropdown; nothing still fills as
   is now kept until the next right-click.
 - Code: rules `suggestionsFor`/`suggestionBounds` in `app/lib/passwords.ts` (tests
   `tests/unit/passwords.test.js`), `suggestKind` in the preload.
+
+## Amendment: ask to save once the sign-in went through (2026-12-29)
+
+Ilya: "password save should not show on field blur, but on form submit, and it shouldn't prevent the
+submit (as it's waiting for my response)". The prompt opened the moment the preload saw a form
+being sent, and it counted a click on any button in a form with a password: a Show password toggle
+opened it before the user signed in, and the prompt took the page's focus while it was still
+signing in.
+
+- **Held, then asked.** The preload still tells bg the username and password when a form is sent
+  (submit, a click on one of its buttons, Enter in it), with the page's origin, which must match the
+  frame's. bg only holds them for the tab (`PENDING_MS`, two minutes, then forgotten unasked) and
+  asks once the sign-in went through (`offerAfterSignIn`): the tab went to a new address and, once
+  that page loaded, it isn't the same site's sign-in form again (a wrong password); or the form's
+  password field went away and stayed away for a second without the page loading (a sign-in done by
+  a script, which the preload watches for 30 seconds). A page that only changed its address by
+  script and still shows the form waits for the form to go. A newer send replaces the held one.
+- What it doesn't catch: a sign-in that leaves its form showing on the same page never asks.
+- Code: `onSubmitted`/`landed`/`signedIn` in `app/bg/ui/passwords.ts`, `watchGone` and
+  `loginFormShown` in the preload, `offerAfterSignIn` in `app/lib/passwords.ts` (tests
+  `tests/unit/passwords.test.js`).

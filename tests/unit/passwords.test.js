@@ -10,6 +10,8 @@ import {
   suggestionsFor,
   suggestionBounds,
   MAX_SUGGESTIONS,
+  offerAfterSignIn,
+  PENDING_MS,
   SUGGESTION_MARGIN,
 } from '../../app/lib/passwords.ts'
 
@@ -122,5 +124,29 @@ describe('saved passwords', () => {
     const many = suggestionBounds({ field: { left: 0, top: 0, bottom: 20, width: 300 }, zoom: 1, pane, rows: 40 })
     const most = suggestionBounds({ field: { left: 0, top: 0, bottom: 20, width: 300 }, zoom: 1, pane, rows: MAX_SUGGESTIONS })
     expect(many.height).toBe(most.height)
+  })
+})
+
+describe('offerAfterSignIn', () => {
+  const sent = { origin: 'https://example.com', at: 1000 }
+  const at = (ms) => sent.at + ms
+
+  it('asks once the page lands somewhere that is not the sign-in form again', () => {
+    expect(offerAfterSignIn(sent, { origin: 'https://example.com', loginForm: false, now: at(500), how: 'navigated' })).toBe(true)
+    // a sign-in that ends on another site (an SSO hop, an app domain) still asks, for the first site
+    expect(offerAfterSignIn(sent, { origin: 'https://app.example.net', loginForm: true, now: at(500), how: 'navigated' })).toBe(true)
+  })
+
+  it('does not ask when the same site shows its sign-in form again', () => {
+    expect(offerAfterSignIn(sent, { origin: 'https://example.com', loginForm: true, now: at(500), how: 'navigated' })).toBe(false)
+  })
+
+  it('asks when the form went away on the same page, never for another site', () => {
+    expect(offerAfterSignIn(sent, { origin: 'https://example.com', loginForm: false, now: at(500), how: 'form-gone' })).toBe(true)
+    expect(offerAfterSignIn(sent, { origin: 'https://evil.test', loginForm: false, now: at(500), how: 'form-gone' })).toBe(false)
+  })
+
+  it('forgets a sign-in held too long', () => {
+    expect(offerAfterSignIn(sent, { origin: 'https://example.com', loginForm: false, now: at(PENDING_MS + 1), how: 'navigated' })).toBe(false)
   })
 })

@@ -93,6 +93,24 @@ export function saveKind(
   return same.matches ? null : 'update';
 }
 
+/** How long a sent sign-in is held for the page to move on, before it's forgotten unasked. */
+export const PENDING_MS = 2 * 60 * 1000;
+
+/**
+ * A form with a password was sent, and then the page went to a new address (`how: 'navigated'`)
+ * or its password field went away (`'form-gone'`): whether to ask to save the login now. Never
+ * after the hold ran out or for another site's page, and not when the page it landed on, on the
+ * same site, shows a sign-in form again: the sign-in didn't go through.
+ */
+export function offerAfterSignIn(
+  sent: { origin: string; at: number },
+  page: { origin: string | null; loginForm: boolean; now: number; how: 'navigated' | 'form-gone' }
+): boolean {
+  if (page.now - sent.at > PENDING_MS) return false;
+  if (page.how === 'form-gone') return page.origin === sent.origin;
+  return !(page.origin === sent.origin && page.loginForm);
+}
+
 // Password generation
 // =
 

@@ -1214,7 +1214,9 @@ sealed sync (Saved passwords, below); no API returns one. My Library → Passkey
 
 ### Saved passwords (ADR-0056)
 
-Nomad offers to save a password when a sign-in form is sent, lists the site's saved logins under a
+Nomad offers to save a password once a sign-in form it saw sent went through (the page went to a
+new address that isn't the same site's sign-in form again, or the form went away; `offerAfterSignIn`),
+never while the page is still signing in, lists the site's saved logins under a
 sign-in field the user clicks in, and fills or suggests one from the field's right-click menu. The
 list is drawn by bg in a view of its own over the page (`app/bg/ui/subwindows/login-suggestions.ts`,
 page `app/fg/login-suggestions/`), never in the page's DOM, and shows usernames only; the preload

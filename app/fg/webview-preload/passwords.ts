@@ -2,9 +2,11 @@ import { ipcRenderer } from 'electron';
 
 // Saved passwords (#303, ADR-0056), the page's side. Runs in the preload's isolated world (world
 // 999), so the page's scripts never see it. It does two things:
-// - When the user signs in (a form with a password is sent: submit, a click on its button, Enter
-//   in it), it tells bg the username and password typed, and bg asks whether to save them
-//   (bg/ui/passwords.ts). bg reads the site from the frame, never from here.
+// - When the user sends a form with a password (submit, a click on its button, Enter in it), it
+//   tells bg the username and password typed. bg only holds them: it asks whether to save them once
+//   the sign-in went through, when the page goes to a new address or the form goes away
+//   (bg/ui/passwords.ts), so nothing opens over the page while it is still signing in. bg reads the
+//   site from the frame, never from here.
 // - bg calls window.__nomadPasswords for the context menu: what the right-click was on, filling a
 //   saved login in, and putting a suggested password in the field.
 // - A click in a sign-in form's username or password field (or typing in its username field, or
@@ -16,6 +18,11 @@ import { ipcRenderer } from 'electron';
 
 const CONTEXT_MAX_AGE = 3000;
 const RESEND_MS = 5000;
+// After a form is sent: how often to look whether its password field went away (a sign-in that
+// never leaves the page), how long it must stay away, and how long to keep looking.
+const GONE_POLL_MS = 250;
+const GONE_FOR_MS = 1000;
+const GONE_WATCH_MS = 30000;
 
 type Field = HTMLInputElement;
 
@@ -63,14 +70,21 @@ function setValue(el: Field, value: string) {
 // The new password and the username a form holds as it is sent, or null when it holds none.
 // Two password fields with different values are a change of password (current, new); three are
 // current, new and confirm; two equal ones are a new account.
-export function readLogin(scope: ParentNode): { username: string; password: string } | null {
+export function readLogin(scope: ParentNode): { username: string; password: string; field: Field } | null {
   const pws = passwordsIn(scope).filter((el) => el.value);
   if (!pws.length) return null;
   let pw = pws[0];
   if (pws.length === 2 && pws[0].value !== pws[1].value) pw = pws[1];
   else if (pws.length >= 3) pw = pws[1];
   const user = usernameFor(pws[0], scope);
-  return { username: (user?.value || '').trim(), password: pw.value };
+  return { username: (user?.value || '').trim(), password: pw.value, field: pw };
+}
+
+// Whether the page shows a sign-in form: a password field that isn't for a new password. bg asks
+// the page it lands on after a form was sent; the same site showing one again means the sign-in
+// didn't go through.
+export function loginFormShown(): boolean {
+  return passwordsIn(document).some((el) => !/new-password/.test(el.autocomplete || ''));
 }
 
 // Which list a field gets under it: its saved logins, or none. A sign-up or new-password field gets
@@ -102,13 +116,46 @@ export function setupPasswords() {
   let menuTarget: Field | null = null;
   let lastSent = { key: '', at: 0 };
 
+  // The password field of the form last sent, watched until it goes away (then bg asks to save) or
+  // the page leaves (then bg sees the navigation itself).
+  let watching: { field: Field; until: number; goneSince: number; timer: ReturnType<typeof setInterval> } | null = null;
+  const stopWatching = () => {
+    if (watching) clearInterval(watching.timer);
+    watching = null;
+  };
+  const watchGone = (field: Field) => {
+    stopWatching();
+    const w = {
+      field,
+      until: Date.now() + GONE_WATCH_MS,
+      goneSince: 0,
+      timer: setInterval(() => {
+        const now = Date.now();
+        if (now > w.until) return stopWatching();
+        const gone = !w.field.isConnected || !visible(w.field);
+        if (!gone) {
+          w.goneSince = 0;
+          return;
+        }
+        if (!w.goneSince) w.goneSince = now;
+        else if (now - w.goneSince >= GONE_FOR_MS) {
+          stopWatching();
+          ipcRenderer.send('nomad-passwords:form-gone');
+        }
+      }, GONE_POLL_MS),
+    };
+    watching = w;
+  };
+  window.addEventListener('pagehide', stopWatching);
+
   const send = (scope: ParentNode) => {
     const login = readLogin(scope);
     if (!login) return;
+    watchGone(login.field);
     const key = login.username + '\u0000' + login.password;
     if (key === lastSent.key && Date.now() - lastSent.at < RESEND_MS) return;
     lastSent = { key, at: Date.now() };
-    ipcRenderer.send('nomad-passwords:submitted', login);
+    ipcRenderer.send('nomad-passwords:submitted', { username: login.username, password: login.password, origin: location.origin });
   };
 
   document.addEventListener('submit', (e) => {
@@ -227,6 +274,7 @@ export function setupPasswords() {
 
   Object.defineProperty(window, '__nomadPasswords', {
     value: Object.freeze({
+      loginFormShown,
       // What the last right-click was on: a password field (with its rules, for a suggestion) or
       // the username field of a form that has one. Null for anything else.
       context() {

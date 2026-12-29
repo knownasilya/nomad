@@ -30,8 +30,11 @@ export function setup() {
   store.load().catch(() => {});
   unlock.setup();
   passwordSync.setup();
-  ipcMain.on('nomad-passwords:submitted', (e, login) => {
-    onSubmitted(e, login).catch((err) => logger.warn('Couldn’t offer to save a password', { error: err?.message }));
+  ipcMain.on('nomad-passwords:submitted', (e, login) => onSubmitted(e, login));
+  ipcMain.on('nomad-passwords:form-gone', (e) => {
+    const frame = e.senderFrame;
+    if (!frame || frame.parent) return;
+    signedIn(e.sender, 'form-gone', P.originOf(frame.url), false);
   });
   ipcMain.on('nomad-passwords:field', (e, field) => {
     onField(e, field).catch((err) => logger.warn('Couldn’t list saved logins', { error: err?.message }));
@@ -90,14 +93,86 @@ async function offerSave(): Promise<boolean> {
   return v === undefined || v === null || !!Number(v);
 }
 
-async function onSubmitted(e: Electron.IpcMainEvent, login: any) {
+// A form with a password was sent. Nothing is asked yet: the page is still signing in, and a
+// prompt over it now would take its focus (and a click or key meant for it) and ask about a
+// password the site may turn down. The login is held for this tab until the sign-in went through:
+// the page goes to a new address that isn't the sign-in form again, or the form goes away without
+// one (the preload's form-gone). The site is the frame's, read now, before the page moves on.
+interface Sent {
+  origin: string;
+  username: string;
+  password: string;
+  at: number;
+  timer: ReturnType<typeof setTimeout>;
+}
+const sent = new Map<number, Sent>();
+const watched = new WeakSet<Electron.WebContents>();
+const LANDED_WAIT_MS = 4000; // longest wait for the new page to load before looking at it
+const LANDED_SETTLE_MS = 400; // for a page that draws its form with a script after it loads
+
+function onSubmitted(e: Electron.IpcMainEvent, login: any) {
   const frame = e.senderFrame;
   if (!frame || frame.parent) return; // the tab's own page only
   const origin = P.originOf(frame.url);
   if (!origin) return;
-  let username = typeof login?.username === 'string' ? login.username.trim().slice(0, P.MAX_USERNAME) : '';
+  // The page sent this as it was on `login.origin`; if the frame is already somewhere else, drop it.
+  if (typeof login?.origin === 'string' && P.originOf(login.origin) !== origin) return;
+  const username = typeof login?.username === 'string' ? login.username.trim().slice(0, P.MAX_USERNAME) : '';
   const password = typeof login?.password === 'string' ? login.password : '';
   if (!password || password.length > P.MAX_PASSWORD) return;
+  const wc = e.sender;
+  forget(wc.id);
+  sent.set(wc.id, { origin, username, password, at: Date.now(), timer: setTimeout(() => forget(wc.id), P.PENDING_MS) });
+  if (watched.has(wc)) return;
+  watched.add(wc);
+  wc.on('did-navigate', () => landed(wc, false));
+  wc.on('did-navigate-in-page', (_e, _url, isMainFrame) => isMainFrame && landed(wc, true));
+  wc.once('destroyed', () => forget(wc.id));
+}
+
+function forget(id: number) {
+  const s = sent.get(id);
+  if (!s) return;
+  clearTimeout(s.timer);
+  sent.delete(id);
+}
+
+// The page moved on after a sign-in was sent: once it has loaded, ask whether it shows the sign-in
+// form again before asking to save. A page that changed its address without loading (a script's
+// history entry) and still shows the form may be signing in yet: its form going away decides.
+async function landed(wc: Electron.WebContents, inPage: boolean) {
+  const s = sent.get(wc.id);
+  if (!s) return;
+  await new Promise<void>((resolve) => {
+    const done = () => {
+      clearTimeout(t);
+      wc.removeListener('did-stop-loading', done);
+      resolve();
+    };
+    const t = setTimeout(done, LANDED_WAIT_MS);
+    if (wc.isLoading()) wc.once('did-stop-loading', done);
+    else done();
+  });
+  await new Promise((r) => setTimeout(r, LANDED_SETTLE_MS));
+  if (wc.isDestroyed() || sent.get(wc.id) !== s) return;
+  const loginForm = !!(await callPage(wc, 'loginFormShown()'));
+  if (wc.isDestroyed() || sent.get(wc.id) !== s) return;
+  const origin = P.originOf(wc.getURL());
+  if (inPage && loginForm && origin === s.origin) return;
+  signedIn(wc, 'navigated', origin, loginForm);
+}
+
+function signedIn(wc: Electron.WebContents, how: 'navigated' | 'form-gone', origin: string | null, loginForm: boolean) {
+  const s = sent.get(wc.id);
+  if (!s) return;
+  forget(wc.id);
+  if (!P.offerAfterSignIn(s, { origin, loginForm, now: Date.now(), how })) return;
+  offerToSave(wc, s).catch((err) => logger.warn('Couldn’t offer to save a password', { error: err?.message }));
+}
+
+async function offerToSave(wc: Electron.WebContents, s: Pick<Sent, 'origin' | 'username' | 'password'>) {
+  const { origin, password } = s;
+  let username = s.username;
   if (!(await offerSave()) || (await store.isNever(origin))) return;
 
   const existing = (await store.list()).filter((l) => l.origin === origin);
@@ -107,15 +182,15 @@ async function onSubmitted(e: Electron.IpcMainEvent, login: any) {
   const kind = P.saveKind(withMatch, username);
   if (!kind) return;
 
-  const wc = e.sender;
+  if (wc.isDestroyed()) return;
   const tab = tabManager.findTab(wc);
   if (!tab) return;
   const status = await store.encryptionStatus();
   const host = P.hostOf(origin);
   let answer: any;
   try {
-    // A sign-in form's page usually goes to a new address right after it is sent: the prompt stays
-    // open through that, and is for the site the password was typed on, not the new page.
+    // The page may go on to more addresses (a redirect after sign-in): the prompt stays open
+    // through that, and is for the site the password was typed on, not the page it is on now.
     answer = await modals.create(
       wc,
       'save-password',
