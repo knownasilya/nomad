@@ -13,7 +13,8 @@
 // keeps it from opening dialogs or downloads. A link in it opens in a new tab, or in this tab on a
 // click. It can ask for another height with parent.postMessage({ nomadWidget: { height } }, '*').
 //
-// It tells the card how it is with a `widget-state` event: { loading, loadedAt }.
+// It tells the card how it is with a `widget-state` event: { loading, loadedAt }. The sidebar's shelf
+// (nomad://sidebar-widgets) uses it too, with `maxHeight`.
 
 import { LitElement, html, css } from 'nomad://app-stdlib/vendor/lit-element/lit-element.js';
 import {
@@ -34,6 +35,8 @@ class HomeDriveWidget extends LitElement {
     return {
       widget: { type: Object },
       label: { type: String },
+      // The tallest it may be, for the sidebar's shelf (shared/sidebar-widgets.mjs); 0 for no limit.
+      maxHeight: { type: Number },
     };
   }
 
@@ -57,6 +60,7 @@ class HomeDriveWidget extends LitElement {
     super();
     this.widget = null;
     this.label = '';
+    this.maxHeight = 0;
     this.frame = null;
     this.loading = false;
     this.loadedAt = 0;
@@ -103,7 +107,7 @@ class HomeDriveWidget extends LitElement {
       this.shadowRoot.querySelector('.frame-box').append(f);
     }
     this.frame.title = this.label || w.title || 'Widget';
-    this.frame.style.height = `${this.asked ?? frameHeight(w)}px`;
+    this.frame.style.height = `${this.capped(this.asked ?? frameHeight(w))}px`;
     if (key !== this.armedFor) {
       this.armedFor = key;
       this.disarm();
@@ -179,7 +183,11 @@ class HomeDriveWidget extends LitElement {
     const h = heightRequest(e.data);
     if (h == null || h === this.asked) return;
     this.asked = h;
-    this.frame.style.height = `${h}px`;
+    this.frame.style.height = `${this.capped(h)}px`;
+  }
+
+  capped(h) {
+    return this.maxHeight > 0 ? Math.min(h, this.maxHeight) : h;
   }
 
   emit() {

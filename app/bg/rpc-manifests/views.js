@@ -65,6 +65,7 @@ export default {
   runLocationBarCmd: 'promise',
   toggleSidebarHidden: 'promise',
   setSidebarWidth: 'promise',
+  setSidebarShelfBounds: 'promise',
   toggleSidebarCollapsed: 'promise',
   toggleAiSidebarOpen: 'promise',
   openDownloadsPage: 'promise',

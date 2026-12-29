@@ -31,6 +31,17 @@ const NOMAD_APP_CSP = `
   style-src 'self' 'unsafe-inline' nomad:;
   child-src 'self' hyper:;
 `.replace(/\n/g, '');
+// nomad://sidebar-widgets, the shelf of widgets pinned to the sidebar (bg/ui/subwindows/
+// sidebar-shelf.ts): its own scripts, and the drives' widget pages in frames, nothing else.
+const SHELF_CSP = `
+  default-src 'self' nomad:;
+  img-src nomad: asset: data: hyper:;
+  script-src 'self' nomad:;
+  style-src 'self' 'unsafe-inline' nomad:;
+  frame-src hyper:;
+  child-src hyper:;
+  object-src 'none';
+`.replace(/\n/g, '');
 // nomad://assets shows any file a Space keeps: a video, a song or a PDF plays from a blob: URL the
 // page makes from the file's bytes, and pdf.js renders a PDF in a worker. Its frames are an e-book's
 // pages, blob: documents the page builds with every script dropped, in `sandbox="allow-same-origin"`
@@ -555,6 +566,14 @@ async function nomadProtocol(request: Request): Promise<Response> {
       return serveAppAsset(requestUrl, path.join(__dirname, 'userland', 'webterm'), cb, {
         fallbackToIndexHTML: true,
         CSP: SIDEBAR_CSP,
+      });
+    }
+    if (
+      requestUrl === 'nomad://sidebar-widgets' ||
+      requestUrl.startsWith('nomad://sidebar-widgets/')
+    ) {
+      return serveAppAsset(requestUrl, path.join(__dirname, 'userland', 'sidebar-widgets'), cb, {
+        CSP: SHELF_CSP,
       });
     }
     if (requestUrl === 'nomad://desktop' || requestUrl.startsWith('nomad://desktop/')) {

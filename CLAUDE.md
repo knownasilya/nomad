@@ -1145,6 +1145,17 @@ loopback gateway with no nomad.* API. Its rules are copied in `mobile/lib/widget
 `widgetBadges.ts`; `tests/unit/mobile-widget-frame.test.js` and `mobile-widget-badges.test.js` keep
 them equal to the shared ones (ADR-0060 amendment 1).
 
+**Widgets pinned to the sidebar (ADR-0060 amendment 2).** A Space's shelf of up to 6 drive widgets
+under the sidebar's pinned tiles (Tabs view, not while searching): `/nomad/sidebar-widgets.json`
+beside pins.json (`app/bg/ui/sidebar-widgets.ts` over `spacePins.spaceDrive`, rules
+`shared/sidebar-widgets.mjs`, tests `tests/unit/sidebar-widgets.test.js`), folded per computer
+(`sidebar_widgets_folded`). It is one view per window, `nomad://sidebar-widgets/`
+(`app/userland/sidebar-widgets/`, `app/bg/ui/subwindows/sidebar-shelf.ts`), drawn with
+`<home-drive-widget>` and laid over a gap the sidebar keeps (`.widget-shelf`,
+`bg.views.setSidebarShelfBounds`). Never frame drive pages in the shell window itself: it has
+contextIsolation and webSecurity off. Internal `nomad.sidebarWidgets`; pinned from site info's pin
+buttons and a home widget card's Pin to Sidebar. A manifest may add `sidebar: { src?, height? }`.
+
 ### A drive's own AI runtime and model (#299)
 
 A drive can pick which of this computer's AI runtimes and models its pages' `nomad.ai.chat()` uses

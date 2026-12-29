@@ -21,6 +21,7 @@ import * as modalsSubwindow from './subwindows/modals';
 import * as overlaySubwindow from './subwindows/overlay';
 import * as siteInfoSubwindow from './subwindows/site-info';
 import * as tabSwitcherSubwindow from './subwindows/tab-switcher';
+import * as sidebarShelfSubwindow from './subwindows/sidebar-shelf';
 import { findWebContentsParentWindow } from '../lib/electron';
 import * as settingsDb from '../dbs/settings';
 import { getEnvVar } from '../lib/env';
@@ -39,6 +40,7 @@ const subwindows = {
   overlay: overlaySubwindow,
   siteInfo: siteInfoSubwindow,
   tabSwitcher: tabSwitcherSubwindow,
+  sidebarShelf: sidebarShelfSubwindow,
 };
 
 // globals

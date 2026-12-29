@@ -1,6 +1,7 @@
-// Site info's "Widgets for your home page" (ADR-0060): the widgets a drive lists in its index.json,
-// each with how it stays fresh and Add to Home, which puts it on this window's Space's home page as
-// a card. Shows nothing for a drive that lists none.
+// Site info's "Widgets" (ADR-0060): the widgets a drive lists in its index.json, each with how it
+// stays fresh, Add to Home, which puts it on this window's Space's home page as a card, and a pin
+// button, which puts it on the Space's shelf in the sidebar (ADR-0060 amendment 2). Shows nothing for
+// a drive that lists none.
 
 import { LitElement, html, css } from 'lit';
 import buttonsCSS from '../../../app-stdlib/css/buttons2.css.js';
@@ -11,6 +12,8 @@ class DriveWidgetList extends LitElement {
     return {
       url: { type: String },
       info: { type: Object },
+      // nomad.sidebarWidgets.forDrive(url): { pinned: [ids], count, max, writable }
+      shelf: { type: Object },
       busy: { type: String },
       error: { type: String },
     };
@@ -22,6 +25,14 @@ class DriveWidgetList extends LitElement {
       css`
         :host {
           display: block;
+          --site-info-pin: #2563eb;
+          --site-info-pin-tint: 12%;
+        }
+        @media (prefers-color-scheme: dark) {
+          :host {
+            --site-info-pin: #7aa7ff;
+            --site-info-pin-tint: 18%;
+          }
         }
         .group {
           padding: 12px 18px;
@@ -67,6 +78,18 @@ class DriveWidgetList extends LitElement {
           font-size: 9px;
           margin-right: 3px;
         }
+        .pin-btn {
+          width: 26px;
+          height: 26px;
+          padding: 0;
+          justify-content: center;
+          font-size: 11px;
+        }
+        .pin-btn.pinned {
+          color: var(--site-info-pin);
+          background: color-mix(in srgb, var(--site-info-pin) var(--site-info-pin-tint), transparent);
+          border-color: color-mix(in srgb, var(--site-info-pin) 40%, transparent);
+        }
         button {
           flex: none;
           display: inline-flex;
@@ -90,6 +113,7 @@ class DriveWidgetList extends LitElement {
     super();
     this.url = undefined;
     this.info = null; // nomad.vault.driveWidgets(url)
+    this.shelf = null;
     this.busy = '';
     this.error = '';
     this.loadedFor = null;
@@ -105,12 +129,20 @@ class DriveWidgetList extends LitElement {
   async load() {
     const url = this.url;
     this.info = null;
+    this.shelf = null;
     if (!/^hyper:\/\//i.test(url || '')) return;
     try {
       const info = await nomad.vault.driveWidgets(url);
       if (url === this.url) this.info = info;
     } catch {
       this.info = null;
+    }
+    if (!this.info?.widgets?.length) return;
+    try {
+      const shelf = await nomad.sidebarWidgets.forDrive(url);
+      if (url === this.url) this.shelf = shelf;
+    } catch {
+      this.shelf = null;
     }
   }
 
@@ -120,7 +152,7 @@ class DriveWidgetList extends LitElement {
     return html`
       <link rel="stylesheet" href="nomad://assets/font-awesome.css" />
       <div class="group">
-        <div class="title">Widgets for your home page</div>
+        <div class="title">Widgets</div>
         <ul>
           ${d.widgets.map((w) => {
             const added = d.added.includes(w.id);
@@ -147,12 +179,49 @@ class DriveWidgetList extends LitElement {
                       ? html`<span class="fas fa-check" aria-hidden="true"></span> On Home`
                       : html`<span class="fas fa-plus" aria-hidden="true"></span> Add to Home`}
                   </button>`}
+              ${this.renderPin(w)}
             </li>`;
           })}
         </ul>
         ${this.error ? html`<div class="error">${this.error}</div>` : ''}
       </div>
     `;
+  }
+
+  // Pin to the sidebar, or unpin. Hidden where the Space can't be changed.
+  renderPin(w) {
+    const sh = this.shelf;
+    if (!sh || sh.writable === false) return '';
+    const pinned = sh.pinned.includes(w.id);
+    const full = !pinned && sh.count >= sh.max;
+    const tip = pinned
+      ? `Unpin ${w.title} from the sidebar`
+      : full
+        ? `The sidebar holds ${sh.max} widgets. Unpin one to pin ${w.title}.`
+        : `Pin ${w.title} to the sidebar`;
+    return html`<button
+      class="btn pin-btn ${pinned ? 'pinned' : ''}"
+      title=${tip}
+      aria-label=${tip}
+      aria-pressed=${pinned ? 'true' : 'false'}
+      ?disabled=${full || this.busy === `pin:${w.id}`}
+      @click=${() => this.onPin(w, pinned)}
+    >
+      <span class="fas fa-thumbtack" aria-hidden="true"></span>
+    </button>`;
+  }
+
+  async onPin(w, pinned) {
+    this.busy = `pin:${w.id}`;
+    this.error = '';
+    try {
+      if (pinned) await nomad.sidebarWidgets.unpin(`${this.shelf.drive}/${w.id}`);
+      else await nomad.sidebarWidgets.pin(this.url, w.id);
+      this.shelf = await nomad.sidebarWidgets.forDrive(this.url);
+    } catch (e) {
+      this.error = e.message || String(e);
+    }
+    this.busy = '';
   }
 
   async onAdd(w) {

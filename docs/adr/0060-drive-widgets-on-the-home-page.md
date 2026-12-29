@@ -136,3 +136,44 @@ home page, on desktop and the phone, and that the phone's home tab show the widg
    `tests/unit/mobile-widget-frame.test.js`).
 4. The phone never adds, removes or moves a widget card: that stays on desktop.
 
+
+## Amendment 2 (2026-12-29): widgets pinned to the sidebar
+
+Ilya asked to pin widgets in the desktop sidebar, below the pinned tabs. Design doc: "Pinned widgets
+in the sidebar". He said "Build it" without answering its three questions, so these are the
+recommended picks, easy to change later:
+
+1. **Drive widgets only.** A Job's card or a live card can't be pinned yet.
+2. **One shelf per Space, kept with its pins.** `/nomad/sidebar-widgets.json` beside `pins.json` in
+   the Space's Root Drive, or its Space Library once shared, so a household sees the same shelf and
+   only those who can edit the Space change it. Rules (record, at most `MAX_PINNED` = 6, order, how
+   tall it may be) are `shared/sidebar-widgets.mjs` (tests `tests/unit/sidebar-widgets.test.js`);
+   `app/bg/ui/sidebar-widgets.ts` reads and writes it through `spacePins.spaceDrive` and refreshes on
+   space-pins' `drive-update`, so the drive has one watcher.
+3. **Folded is this computer's.** The per-Space setting `sidebar_widgets_folded`. A folded widget
+   isn't loaded, so it costs nothing.
+
+**Where it shows.** Under the pinned tiles and above New tab, in the Tabs view only, hidden while
+the sidebar search has text. The shelf is at most 45% of the sidebar and leaves the tab list
+`TAB_LIST_MIN` px (`shelfMaxHeight`); past that it scrolls. Each widget has a header (icon, title,
+drive name; Refresh and More on hover; click to fold) and is at most `SIDEBAR_MAX_HEIGHT` (320) px
+tall. A drive can give a narrower page or a height for the sidebar with the optional manifest field
+`sidebar: { src?, height? }` (`cleanSidebar` in `shared/drive-widgets.mjs`).
+
+**How it is drawn.** Never as frames in the shell window, which runs with contextIsolation and
+webSecurity off. Each window has one view, `nomad://sidebar-widgets/` (`app/userland/sidebar-widgets/`,
+`app/bg/ui/subwindows/sidebar-shelf.ts`), with the webview preload in the window's Space partition,
+that draws every pinned widget with the home page's `<home-drive-widget>` (sandboxed frames, the
+same live, polled and static rules, `maxHeight`). The sidebar keeps an empty gap of the shelf's
+height (`.widget-shelf`) and sends its place with `bg.views.setSidebarShelfBounds`; bg lays the view
+over it and recreates it when the window changes Space. The page reports its height
+(`nomad.sidebarWidgets.setHeight`), and the shell hears `sidebar-shelf` `{ count, height }`. The view
+stays while any widget is pinned, even if all are folded. Links in a widget open a tab next to the
+current one. A widget frame gets what it gets on the home page (`frameMayCall`: read its own drive),
+and internal `nomad.sidebarWidgets` answers nomad:// pages only; `setHeight` and `showMenu` answer
+only the shelf view.
+
+**Pinning.** Site info's Widgets list has a pin button per widget (disabled with a tooltip when the
+shelf is full), and a home page widget card's menu has Pin to Sidebar. A widget's More menu (a
+native menu, `showMenu`) has Refresh, Fold/Open, Move Up/Down, Open the Drive, Add to Home Page and
+Unpin From Sidebar. Nothing pins one without the user's click; the AI can't. Not on the phone.

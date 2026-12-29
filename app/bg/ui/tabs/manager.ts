@@ -55,6 +55,8 @@ import * as mods from '../mods';
 import * as pageAccess from '../page-access';
 import * as personas from '../personas';
 import * as spacePins from '../space-pins';
+import * as sidebarWidgets from '../sidebar-widgets';
+import * as sidebarShelf from '../subwindows/sidebar-shelf';
 import {
   canRepin,
   isPinnable,
@@ -947,6 +949,14 @@ export async function setup() {
   });
   // A Space's pinned pages changed, here or on another Device (space-pins.ts).
   spacePins.events.on('changed', ({ spaceId }) => reconcileSpacePins(spaceId));
+  // A Space's sidebar widgets changed (sidebar-widgets.ts): each window showing that Space resizes
+  // its shelf, and puts the shelf in or takes it out.
+  sidebarWidgets.events.on('changed', ({ spaceId }) => {
+    for (const win of BrowserWindow.getAllWindows()) {
+      if (win.getParentWindow() || getWindowActiveSpaceId(win) !== spaceId) continue;
+      emitSidebarShelf(win);
+    }
+  });
   // defaultUrl stays as the hardcoded 'nomad://desktop/'.
   // Per-space new tab URLs are resolved at the RPC call site (createTab).
 
@@ -2201,6 +2211,14 @@ export function emitAiChatsChanged(change = {}) {
   }
 }
 
+// The window's shelf of sidebar widgets changed size or count: { count, height }.
+export function emitSidebarShelf(win) {
+  win = getTopWindow(win);
+  if (!win || win.isDestroyed()) return;
+  emit(win, 'sidebar-shelf', sidebarShelf.stateFor(win));
+  sidebarShelf.sync(win);
+}
+
 export function emitReplaceStateAllWindows() {
   for (let win of BrowserWindow.getAllWindows()) {
     emitReplaceState(win);
@@ -2231,8 +2249,12 @@ export function emitReplaceState(win) {
     // The active Space's pinned pages, [{ href, title }], drawn as tiles (space-pins.ts).
     pins: spacePins.forSpace(getWindowActiveSpaceId(win)),
     pinsWritable: spacePins.canWrite(getWindowActiveSpaceId(win)),
+    // The active Space's widgets pinned to the sidebar: { count, height } for the gap the sidebar
+    // keeps under its pins (subwindows/sidebar-shelf.ts draws them over it).
+    sidebarShelf: sidebarShelf.stateFor(win),
   };
   emit(win, 'replace-state', state);
+  sidebarShelf.sync(win);
   triggerSessionSnapshot(win);
 }
 
@@ -3069,6 +3091,12 @@ rpc.exportAPI('background-process-views', viewsRPCManifest, {
 
   async toggleSidebarHidden() {
     toggleSidebarHidden(getWindow(this.sender));
+  },
+
+  // Where the sidebar keeps the gap for its widgets (a rectangle in the window), or null.
+  async setSidebarShelfBounds(rect) {
+    const win = getWindow(this.sender);
+    if (win) sidebarShelf.setBounds(win, rect);
   },
 
   async setSidebarWidth(width) {

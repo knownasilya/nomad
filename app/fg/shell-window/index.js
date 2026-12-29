@@ -59,6 +59,7 @@ class ShellWindowUI extends LitElement {
     this.spaces = [];
     this.pins = [];
     this.pinsWritable = true;
+    this.sidebarShelf = { count: 0, height: 0 };
     this.activeSpace = null;
     this.activePersona = null;
     this.groups = [];
@@ -113,6 +114,7 @@ class ShellWindowUI extends LitElement {
       if (state.groups) this.groups = state.groups;
       this.pins = state.pins || [];
       this.pinsWritable = state.pinsWritable !== false;
+      if (state.sidebarShelf) this.sidebarShelf = state.sidebarShelf;
       if (state.tabLayout) this.tabLayout = state.tabLayout;
       if (state.sidebarSide) this.sidebarSide = state.sidebarSide;
       if (state.sidebarWidth) this.sidebarWidth = state.sidebarWidth;
@@ -125,6 +127,11 @@ class ShellWindowUI extends LitElement {
     // The sidebar may only exist after the replace-state that opens it, so updated() hands it over.
     viewEvents.addEventListener('ai-open-chat', ({ sessionId, draft }) => {
       this._pendingAiChat = { sessionId: sessionId || null, draft: draft || '' };
+      this.requestUpdate();
+    });
+    // The widgets pinned to the sidebar changed size or count (bg subwindows/sidebar-shelf.ts).
+    viewEvents.addEventListener('sidebar-shelf', (shelf) => {
+      this.sidebarShelf = shelf || { count: 0, height: 0 };
       this.requestUpdate();
     });
     viewEvents.addEventListener('ai-chats-changed', (change) => {
@@ -288,6 +295,7 @@ class ShellWindowUI extends LitElement {
                     .tabs=${this.tabs}
                     .pins=${this.pins}
                     .pinsWritable=${this.pinsWritable}
+                    .shelf=${this.sidebarShelf || { count: 0, height: 0 }}
                     .spaces=${this.spaces}
                     .activeSpace=${this.activeSpace}
                     .activePersona=${this.activePersona}
