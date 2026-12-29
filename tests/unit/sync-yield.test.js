@@ -69,7 +69,7 @@ describe('sync yield', () => {
       const a = new Autobase(stores[0], null, { open, apply, ...AUTOBASE_OPTS })
       await a.ready()
       for (let i = 0; i < 60; i++) {
-        await a.append({ type: 'put', key: `/n/${i}.json`, metadata: { mtime: i, ctime: i }, value: b4a.toString(b4a.from(String(i)), 'base64') })
+        await a.append({ op: 'put', path: `/n/${i}.json`, metadata: { mtime: i, ctime: i }, value: b4a.toString(b4a.from(String(i)), 'base64') })
       }
       const b = new Autobase(stores[1], a.key, { open, apply, ...AUTOBASE_OPTS, backoff })
       await b.ready()
@@ -87,7 +87,9 @@ describe('sync yield', () => {
         for await (const n of base.view.createReadStream()) out.push([b4a.toString(b4a.from(n.key)), n.value])
         return out
       }
-      expect(await read(b)).toEqual(await read(a))
+      const got = await read(b)
+      expect(got.length).toBeGreaterThanOrEqual(60)
+      expect(got).toEqual(await read(a))
       expect(waits).toBeGreaterThan(0)
       s1.destroy()
       s2.destroy()
