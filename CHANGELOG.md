@@ -2,6 +2,20 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+## [1.86.0](https://github.com/knownasilya/nomad/compare/v1.85.1...v1.86.0) (2026-12-29)
+
+
+### Features
+
+* **passwords:** edit a saved password's site, username or password in My Library ([460463e](https://github.com/knownasilya/nomad/commit/460463ef2d300caee0b8ab5a2310c6f267a4336e))
+
+
+### Bug Fixes
+
+* **passwords:** ask to save only once the sign-in went through, never while the page signs in ([2a1814a](https://github.com/knownasilya/nomad/commit/2a1814adea691148405456c60ee1beba55d4da8e))
+* **passwords:** list saved logins under sign-in fields; Fill Password fills after Touch ID ([7056ff7](https://github.com/knownasilya/nomad/commit/7056ff74e539ee18fa6de1f7837428a94ef6265d))
+* **passwords:** say what to do when the Mac keychain gives Nomad no key; hide Touch ID without a sensor ([cbc996b](https://github.com/knownasilya/nomad/commit/cbc996b15e2d98b75736364f8e8f603028c29615))
+
 ### [1.85.1](https://github.com/knownasilya/nomad/compare/v1.85.0...v1.85.1) (2026-12-29)
 
 
