@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+### [1.85.1](https://github.com/knownasilya/nomad/compare/v1.85.0...v1.85.1) (2026-12-29)
+
+
+### Bug Fixes
+
+* **mobile:** build dictation for 32-bit ARM phones with NEON ([ddd95f4](https://github.com/knownasilya/nomad/commit/ddd95f4cf8f0c1666d56fd0084d9b2997b44b5d0))
+
 ## [1.85.0](https://github.com/knownasilya/nomad/compare/v1.84.0...v1.85.0) (2026-12-29)
 
 
