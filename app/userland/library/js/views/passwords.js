@@ -8,7 +8,9 @@ import * as toast from 'nomad://app-stdlib/js/com/toast.js';
 import modsCSS from '../../css/views/mods.css.js';
 import secretsCSS from '../../css/views/secrets.css.js';
 import passkeysCSS from '../../css/views/passkeys.css.js';
-import '../com/sealed-sync.js';
+import { hint as syncHint } from '../com/sealed-sync.js';
+import { PasswordSettingsPopup } from '../com/password-settings-popup.js';
+import { hideTimers, editorAfterHide, showFor } from '../lib/shown-passwords.js';
 
 // The passwords Nomad keeps for websites (bg/passwords/store.ts, #303, ADR-0056), synced with the
 // user's other computers (bg/lib/sealed-sync.ts, com/sealed-sync.js) unless they turn that off.
@@ -16,7 +18,8 @@ import '../com/sealed-sync.js';
 // field. On a Mac with Touch ID, filling, showing and copying one asks for it first
 // (bg/passwords/unlock.ts). This page lists them by site, shows or copies one, edits its site,
 // username or password (lib/password-edit.ts), deletes them, and lists the sites you said Never
-// for. ?site=<host> shows one site's.
+// for. ?site=<host> shows one site's. A shown password hides again after SHOW_MS, or as soon as
+// the page goes out of view (lib/shown-passwords.js).
 
 export class PasswordsView extends LitElement {
   static get properties() {
@@ -24,7 +27,7 @@ export class PasswordsView extends LitElement {
       logins: { type: Array },
       never: { type: Array },
       status: { type: Object },
-      offerSave: { type: Boolean },
+      sync: { type: Object }, // nomad.passwords.getSync(), for a problem worth a notice
       touchId: { type: Object }, // { mac, available, on }
       shown: { type: Object }, // id -> the password being shown
       editing: { type: Object }, // { id, site, username, password, showPassword, error, saving } or null
@@ -38,17 +41,13 @@ export class PasswordsView extends LitElement {
       secretsCSS,
       passkeysCSS,
       css`
-        .switches {
-          display: flex;
-          flex-direction: column;
-          align-items: flex-start;
-          gap: 10px;
+        .sync-notice a {
+          margin-left: 4px;
+          color: inherit;
+          font-weight: 500;
+          text-decoration: underline;
         }
-        .switches input[type='checkbox'] {
-          height: auto;
-          margin: 0;
-        }
-          .card.editing {
+        .card.editing {
           padding-bottom: 14px;
         }
         .editor .fields label {
@@ -91,10 +90,14 @@ export class PasswordsView extends LitElement {
     this.logins = undefined; // undefined = loading
     this.never = [];
     this.status = { ok: true };
-    this.offerSave = true;
+    this.sync = null;
     this.touchId = { mac: false, available: false, on: false };
     this.shown = {};
     this.editing = null;
+    this.hideTimers = hideTimers((id) => this.hidePassword(id));
+    this.onVisibility = () => {
+      if (document.visibilityState === 'hidden') this.hideAllPasswords();
+    };
     this.filter = undefined;
     this.site = new URLSearchParams(location.search).get('site') || null;
     this.load();
@@ -103,20 +106,51 @@ export class PasswordsView extends LitElement {
     } catch {}
   }
 
+  connectedCallback() {
+    super.connectedCallback();
+    document.addEventListener('visibilitychange', this.onVisibility);
+    window.addEventListener('pagehide', this.onVisibility);
+  }
+
+  disconnectedCallback() {
+    super.disconnectedCallback();
+    document.removeEventListener('visibilitychange', this.onVisibility);
+    window.removeEventListener('pagehide', this.onVisibility);
+    this.hideAllPasswords();
+  }
+
+  // Takes a shown password off the card, and out of the edit form if it still holds it.
+  hidePassword(id) {
+    this.hideTimers.stop(id);
+    const revealed = this.shown[id];
+    if (revealed !== undefined) {
+      const { [id]: _, ...rest } = this.shown;
+      this.shown = rest;
+    }
+    if (this.editing?.id === id) this.editing = editorAfterHide(this.editing, revealed);
+  }
+
+  hideAllPasswords() {
+    this.hideTimers.stopAll();
+    const ids = new Set(Object.keys(this.shown));
+    if (this.editing) ids.add(this.editing.id);
+    for (const id of ids) this.hidePassword(id);
+  }
+
   async load() {
     try {
-      const [logins, never, status, offerSave, touchId] = await Promise.all([
+      const [logins, never, status, touchId, sync] = await Promise.all([
         nomad.passwords.list(),
         nomad.passwords.neverList(),
         nomad.passwords.getStatus(),
-        nomad.passwords.getOfferSave(),
         nomad.passwords.getTouchId().catch(() => this.touchId),
+        nomad.passwords.getSync().catch(() => null),
       ]);
       this.touchId = touchId;
       this.logins = logins;
       this.never = never;
       this.status = status;
-      this.offerSave = offerSave;
+      this.sync = sync;
     } catch {
       this.logins = [];
     }
@@ -143,28 +177,18 @@ export class PasswordsView extends LitElement {
         computers hold. They never go into shared spaces, and the AI can’t read them.${this.touchId.available && this.touchId.on
           ? ' On a Mac with Touch ID, Nomad asks for your fingerprint before it fills, shows or copies one.'
           : ''}
+        A password you show hides again after ${showFor()}, or when you leave this page.
         To bring passwords in from Arc or a CSV file, go to
         <a href="nomad://library/import">Import</a>.
       </div>
       ${this.status.ok ? '' : html`<div class="notice">${this.status.reason}</div>`}
-      <div class="toolbar">
-        <div class="switches">
-          <label class="switch-row">
-            <input type="checkbox" .checked=${this.offerSave} @change=${this.onOfferSave} />
-            Offer to save passwords when I sign in
-          </label>
-          <sealed-sync-switch></sealed-sync-switch>
-          ${this.touchId.available
-            ? html`
-                <label class="switch-row">
-                  <input type="checkbox" .checked=${this.touchId.on} @change=${this.onTouchId} />
-                  Ask for Touch ID before filling, showing or copying a password
-                </label>
-              `
-            : ''}
-        </div>
-        ${this.site ? html`<button @click=${this.onAllSites}>Show all sites</button>` : ''}
-      </div>
+      ${this.status.ok && SYNC_NOTICE.has(this.sync?.state)
+        ? html`<div class="notice sync-notice">
+            ${syncHint(this.sync)}
+            <a href="#" @click=${(e) => (e.preventDefault(), this.openSettings())}>Sync settings</a>
+          </div>`
+        : ''}
+      ${this.site ? html`<div class="toolbar"><button @click=${this.onAllSites}>Show all sites</button></div>` : ''}
       ${rows.length === 0
         ? html`<div class="empty">
             ${this.logins.length ? 'No passwords match.' : 'No passwords yet. Sign in to a site and Nomad offers to save it here.'}
@@ -229,7 +253,7 @@ export class PasswordsView extends LitElement {
           <div class="actions">
             <button
               class="icon"
-              title=${shown !== undefined ? 'Hide password' : 'Show password'}
+              title=${shown !== undefined ? 'Hide password' : `Show password for ${showFor()}`}
               aria-label="${shown !== undefined ? 'Hide' : 'Show'} the password for ${name} on ${l.host}"
               @click=${() => this.onToggleShow(l)}
             >
@@ -341,35 +365,25 @@ export class PasswordsView extends LitElement {
     this.requestUpdate();
   }
 
-  async onOfferSave(e) {
+  // The gear right of My Library's search box (main.js) opens these.
+  async openSettings() {
     try {
-      await nomad.passwords.setOfferSave(e.currentTarget.checked);
-      this.offerSave = e.currentTarget.checked;
-    } catch (err) {
-      toast.create(String(err?.message || err), 'error');
-    }
-  }
-
-  async onTouchId(e) {
-    const box = e.currentTarget;
-    const on = box.checked;
-    try {
-      await nomad.passwords.setTouchId(on);
-      this.touchId = { ...this.touchId, on };
-    } catch (err) {
-      box.checked = !on;
-      toast.create(String(err?.message || err).replace(/^.*?Error: /, ''), 'error');
-    }
+      await PasswordSettingsPopup.create();
+    } catch {}
+    this.load();
   }
 
   async onToggleShow(l) {
     if (this.shown[l.id] !== undefined) {
-      const { [l.id]: _, ...rest } = this.shown;
-      this.shown = rest;
+      this.hidePassword(l.id);
       return;
     }
     try {
-      this.shown = { ...this.shown, [l.id]: await nomad.passwords.reveal(l.id) };
+      const password = await nomad.passwords.reveal(l.id);
+      // The page went out of view while Touch ID asked: don't show it to nobody.
+      if (document.visibilityState === 'hidden' || !this.isConnected) return;
+      this.shown = { ...this.shown, [l.id]: password };
+      this.hideTimers.start(l.id);
     } catch (err) {
       toast.create(String(err?.message || err).replace(/^.*?Error: /, ''), 'error');
     }
@@ -410,9 +424,8 @@ export class PasswordsView extends LitElement {
     try {
       const rec = await nomad.passwords.update(l.id, { site: e.site, username: e.username, password: e.password || null });
       // The card shows the password again only after Show.
-      const { [l.id]: _, ...rest } = this.shown;
-      this.shown = rest;
       this.editing = null;
+      this.hidePassword(l.id);
       if (this.site && rec.host !== this.site) {
         this.site = rec.host;
         history.replaceState({}, '', `${location.pathname}?site=${encodeURIComponent(rec.host)}`);
@@ -455,6 +468,9 @@ export class PasswordsView extends LitElement {
     }
   }
 }
+
+// Sync states worth a notice on the page while the settings are closed (com/sealed-sync.js hint).
+const SYNC_NOTICE = new Set(['error', 'removed']);
 
 // The host a typed site is kept for, as the list shows it (lib/password-edit.ts siteOrigin decides
 // for real when it's saved): a bare host is https, localhost http.

@@ -127,6 +127,7 @@ export class LibraryApp extends LitElement {
         </div>
         <div class="header-actions">
           ${this.renderViewToggle()}
+          ${this.renderSettingsBtn()}
           ${this.renderNewBtn()}
         </div>
       </header>
@@ -250,6 +251,22 @@ export class LibraryApp extends LitElement {
           @click=${() => this.setViewMode('card')}
         ><span class="fas fa-th"></span></button>
       </span>
+    `;
+  }
+
+  // A page's own settings, right of the search box: for now only Passwords has them.
+  renderSettingsBtn() {
+    if (this.view !== 'passwords') return '';
+    return html`
+      <button
+        class="settings-btn"
+        title="Password settings"
+        aria-label="Password settings"
+        aria-haspopup="dialog"
+        @click=${() => this.shadowRoot.querySelector('passwords-view')?.openSettings()}
+      >
+        <span class="fas fa-cog"></span>
+      </button>
     `;
   }
 
