@@ -12,9 +12,10 @@
 // its keystore entry lost) is dropped whole, state and logins together, so the next round pulls
 // everything again and never mistakes the empty list for deletions.
 //
-// Passkeys and Secrets are left out (no collections): the phone can't use either yet (Android's
-// WebView has no WebAuthn hook for Nomad, and the phone's AI turns run on a computer). Their
-// items stay in the Vault as they are; the phone moves them to a new key like any holder.
+// Passkeys and Secrets are left out: the phone runs the engine with `scope: 'logins'`, so it gets
+// only the logins key and can't open them at all (and it couldn't use either yet: Android's WebView
+// has no WebAuthn hook for Nomad, and the phone's AI turns run on a computer). It never makes,
+// replaces or hands on a key either: the computers do, and seal the logins key to it.
 //
 // The switch is this phone's own (`setOn`, kept in `<storage>/sealed-sync-on.json`). Off deletes
 // the copy here and this phone's box and key records, so the computers stop sealing to it.
@@ -136,7 +137,9 @@ export function createPhoneSealedSync (deps) {
       const base = deps.getVault()
       return base?.writable ? hex(base.local?.key) : null
     },
-    devices: async () => (await vault.list('/.vault/devices/')).map((r) => r.value?.key).filter(Boolean),
+    devices: async () => (await vault.list('/.vault/devices/')).map((r) => r.value).filter((d) => d && d.key),
+    // Only the logins key: a phone can never open a passkey or a Secret, and never makes a key.
+    scope: 'logins',
     vaultId: () => hex(deps.getVault()?.key),
     local: {
       list: () => load().logins.map(({ password, ...l }) => l),

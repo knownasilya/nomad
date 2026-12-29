@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Modal, View, Text, TextInput, ScrollView, ActivityIndicator, Alert, StyleSheet } from 'react-native'
+import { Modal, View, Text, TextInput, ScrollView, ActivityIndicator, Alert, StyleSheet, TouchableOpacity, Platform } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import * as Clipboard from 'expo-clipboard'
 import * as LocalAuthentication from 'expo-local-authentication'
@@ -7,11 +7,13 @@ import { useTheme, radius, space, type Theme } from '../lib/theme'
 import type { Backend } from '../lib/useBackend'
 import { ListSection, ListRow, ListEmpty, SwitchRow } from './List'
 import ActionSheet from './ActionSheet'
+import BottomSheet from './BottomSheet'
 import LinkPhone from './LinkPhone'
 import ScreenHeader from './ScreenHeader'
 import ToastHost from './ToastHost'
 import { toast } from '../lib/toast'
 import { handOverSealedSyncKey } from '../lib/sealedSyncKey'
+import { copySecret, setSecureWindow } from '../lib/sensitive'
 import { groupBySite, matchesLogin, siteOf, statusLine, ago, type PasswordList, type PasswordStatus, type PhoneLogin } from '../lib/passwordsView'
 
 // The user's saved passwords on the phone (ADR-0056 amendment): the same logins as desktop's My
@@ -39,7 +41,24 @@ export default function Passwords ({ visible, onClose, apps, onVaultChange, onOp
   const [query, setQuery] = useState('')
   const [picked, setPicked] = useState<PhoneLogin | null>(null)
   const [busy, setBusy] = useState(false)
+  // A password on screen, in a sheet of this screen's own (an Alert's window could be captured).
+  const [shown, setShown] = useState<{ login: PhoneLogin; password: string } | null>(null)
+  // The window is made secure before the Modal opens: the Modal's window copies it as it is made,
+  // so the screen and its sheets stay out of screenshots and the recent apps preview.
+  const [secure, setSecure] = useState(false)
   const unlockedUntil = useRef(0)
+
+  useEffect(() => {
+    if (!visible) {
+      setSecure(false)
+      setSecureWindow(false)
+      return
+    }
+    let gone = false
+    setSecureWindow(true).then(() => { if (!gone) setSecure(true) })
+    return () => { gone = true }
+  }, [visible])
+  useEffect(() => () => { setSecureWindow(false) }, [])
 
   const load = useCallback(async () => {
     const [st, ls] = await Promise.all([
@@ -65,7 +84,7 @@ export default function Passwords ({ visible, onClose, apps, onVaultChange, onOp
     return () => { clearInterval(timer); stop() }
   }, [visible, load, onVaultChange])
 
-  useEffect(() => { if (!visible) { setQuery(''); setPicked(null) } }, [visible])
+  useEffect(() => { if (!visible) { setQuery(''); setPicked(null); setShown(null) } }, [visible])
 
   // One row per login, sorted by site, then username.
   const rows = useMemo(() => groupBySite((list?.logins || []).filter((l) => matchesLogin(l, query)))
@@ -101,15 +120,15 @@ export default function Passwords ({ visible, onClose, apps, onVaultChange, onOp
     if (!(await unlock(`Copy the password for ${siteOf(l.origin)}`))) return
     const pw = await reveal(l)
     if (pw === null) return
-    await Clipboard.setStringAsync(pw).catch(() => {})
-    toast('Password copied')
+    if (await copySecret(pw)) toast('Password copied. It’s cleared in a minute.')
+    else toast('Couldn’t copy it')
   }
 
   const showPassword = async (l: PhoneLogin) => {
     if (!(await unlock(`Show the password for ${siteOf(l.origin)}`))) return
     const pw = await reveal(l)
     if (pw === null) return
-    Alert.alert(l.username || siteOf(l.origin), pw, [{ text: 'Done' }])
+    setShown({ login: l, password: pw })
   }
 
   const remove = (l: PhoneLogin) => {
@@ -154,7 +173,7 @@ export default function Passwords ({ visible, onClose, apps, onVaultChange, onOp
 
   const on = status ? status.on : true
   return (
-    <Modal visible={visible} animationType='slide' onRequestClose={onClose} presentationStyle='fullScreen'>
+    <Modal visible={visible && secure} animationType='slide' onRequestClose={onClose} presentationStyle='fullScreen'>
       <SafeAreaView style={s.root} edges={['top', 'bottom']}>
         <ScreenHeader title='Passwords' subtitle={on && total ? `${total} saved` : undefined} onBack={onClose} />
         {noVault ? (
@@ -234,6 +253,31 @@ export default function Passwords ({ visible, onClose, apps, onVaultChange, onOp
             ]
           ] : []}
         />
+        <BottomSheet visible={!!shown} onClose={() => setShown(null)} style={s.sheet}>
+          {shown ? (
+            <>
+              <Text style={s.sheetTitle} numberOfLines={1}>{shown.login.username || '(no username)'}</Text>
+              <Text style={s.sheetSite} numberOfLines={1}>{siteOf(shown.login.origin)}</Text>
+              <View style={s.passwordBox}>
+                <Text style={s.password} accessibilityLabel='Password'>{shown.password}</Text>
+              </View>
+              <View style={s.actions}>
+                <TouchableOpacity style={s.btnGhost} onPress={() => setShown(null)}>
+                  <Text style={s.btnGhostText}>Hide</Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={s.btn}
+                  onPress={async () => {
+                    if (await copySecret(shown.password)) toast('Password copied. It’s cleared in a minute.')
+                    else toast('Couldn’t copy it')
+                  }}
+                >
+                  <Text style={s.btnText}>Copy</Text>
+                </TouchableOpacity>
+              </View>
+            </>
+          ) : null}
+        </BottomSheet>
         <ToastHost />
       </SafeAreaView>
     </Modal>
@@ -245,6 +289,16 @@ function makeStyles (t: Theme) {
     root: { flex: 1, backgroundColor: t.bg },
     page: { padding: space.lg },
     center: { flex: 1, alignItems: 'center', justifyContent: 'center' },
+    sheet: { backgroundColor: t.surface, paddingHorizontal: space.xl, paddingBottom: space.xl },
+    sheetTitle: { fontSize: 16, fontWeight: '600', color: t.text },
+    sheetSite: { fontSize: 13, color: t.textMuted, marginTop: 2 },
+    passwordBox: { marginTop: space.lg, marginBottom: space.lg, backgroundColor: t.bg, borderWidth: 1, borderColor: t.border, borderRadius: radius.md, paddingHorizontal: space.md, paddingVertical: space.md },
+    password: { fontSize: 18, color: t.text, fontFamily: Platform.OS === 'android' ? 'monospace' : 'Menlo', letterSpacing: 0.5 },
+    actions: { flexDirection: 'row', justifyContent: 'flex-end', gap: space.sm },
+    btnGhost: { minHeight: 40, justifyContent: 'center', paddingHorizontal: space.md, borderRadius: radius.pill },
+    btnGhostText: { color: t.textDim, fontSize: 15, fontWeight: '500' },
+    btn: { backgroundColor: t.accent, borderRadius: radius.pill, minHeight: 40, justifyContent: 'center', paddingHorizontal: space.xl, alignItems: 'center', minWidth: 88 },
+    btnText: { color: t.onAccent, fontSize: 15, fontWeight: '600' },
     search: { marginBottom: space.xl, backgroundColor: t.surface, borderWidth: 1, borderColor: t.border, borderRadius: radius.md, paddingHorizontal: space.md, minHeight: 48, fontSize: 15, color: t.text }
   })
 }

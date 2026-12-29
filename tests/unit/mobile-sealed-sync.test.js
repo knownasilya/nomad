@@ -76,7 +76,7 @@ function computer (base, clock) {
     crypto,
     vault,
     me: async () => COMPUTER,
-    devices: async () => (await vault.list('/.vault/devices/')).map((r) => r.value.key),
+    devices: async () => (await vault.list('/.vault/devices/')).map((r) => r.value),
     vaultId: async () => '11'.repeat(32),
     now: () => clock.now(),
     collections: [{
@@ -220,28 +220,31 @@ describe('the phone in the sealed sync', () => {
     expect(lone.p.status().state).toBe('no-vault')
   })
 
-  it('leaves passkeys and Secrets where they are, and moves them to a new key like any holder', async () => {
-    const { base, comp, ph, settle, clock } = await world()
+  it('gets the logins key only: it can’t open a Secret, and never makes a key of its own', async () => {
+    const { base, comp, ph, settle } = await world()
     comp.save(GH, 'ilya', 'gh-secret')
-    comp.secrets.set('GITHUB_TOKEN', { data: { rec: { name: 'GITHUB_TOKEN' }, value: 'ghp_x' }, stamp: clock.now() })
+    comp.secrets.set('GITHUB_TOKEN', { data: { rec: { name: 'GITHUB_TOKEN' }, value: 'ghp_x' }, stamp: '2026-12-28T09:00:00.000Z' })
     ph.p.setKey(ph.p.newKey())
     await settle()
-    const items = () => [...base.recs.keys()].filter((k) => k.startsWith(S.ITEMS_PREFIX))
-    expect(items().length).toBe(2)
     expect(ph.p.list().logins.length).toBe(1)
-    expect(ph.store.file).not.toContain('ghp_x')
-    // The phone makes a new key (the computer's key record gone, as after a rotation it starts):
-    // every item, the secret too, moves to it, and the computer still reads the secret.
-    const before = decoded(base, S.CURRENT_PATH).keyId
+    const current = decoded(base, S.CURRENT_PATH)
+    const phoneKeys = [...base.recs.keys()].filter((k) => k.startsWith(S.KEYS_PREFIX + PHONE))
+    expect(phoneKeys.map((k) => decoded(base, k).scope)).toEqual(['logins'])
+    expect(phoneKeys.map((k) => decoded(base, k).keyId)).toEqual([current.loginsKeyId])
+    expect(decoded(base, S.boxPath(PHONE)).scope).toBe('logins')
+    // What the phone keeps can't open the Secret's record.
+    const box = JSON.parse(ph.store.file)
+    expect(box.data).not.toContain('ghp_x')
+    // With the computer's keys gone from the Vault, the phone waits instead of making new ones.
     for (const k of [...base.recs.keys()].filter((k) => k.startsWith(S.KEYS_PREFIX + COMPUTER))) base.recs.delete(k)
     await base.append({ op: 'del', path: S.CURRENT_PATH })
-    await ph.p.runNow()
-    const after = decoded(base, S.CURRENT_PATH).keyId
-    expect(after).not.toBe(before)
+    const s = await ph.p.runNow()
+    expect(s.state).toBe('waiting')
+    expect(decoded(base, S.CURRENT_PATH)).toBe(null)
+    // The computer makes new ones, and the Secret is still its own.
     await settle()
-    expect(items().length).toBe(2)
-    expect(items().every((k) => decoded(base, k).keyId === after)).toBe(true)
-    expect(comp.secrets.get('GITHUB_TOKEN').data.value).toBe('ghp_x')
+    expect(decoded(base, S.CURRENT_PATH).keyId).not.toBe(current.keyId)
+    expect(ph.p.list().logins.length).toBe(1)
   })
 })
 
