@@ -7,6 +7,7 @@ export default {
   list: 'promise', // -> [{ id, origin, host, username, createdAt, updatedAt, lastUsedAt }]
   reveal: 'promise', // (id) -> the password, after Touch ID where the Mac asks (nomad://library only)
   copy: 'promise', // (id): puts the password on the clipboard, after Touch ID where the Mac asks (nomad://library only)
+  update: 'promise', // (id, { site, username, password? }) -> the login: My Library's Edit; no password keeps the saved one (nomad://library only)
   remove: 'promise', // (id)
   neverList: 'promise', // -> [origin]: sites Nomad never offers to save a password for
   setNever: 'promise', // (origin, on)

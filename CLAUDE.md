@@ -1225,8 +1225,10 @@ forwards the arrow keys, Enter and Escape while it shows (ADR-0056 amendment, 20
 `app/bg/passwords/store.ts` (`safeStorage`, `<userData>/passwords.json`; other computers only through
 sealed sync, below); `app/bg/ui/passwords.ts` takes the origin from the IPC's `senderFrame`, opens the
 `save-password` modal and builds the menu items; the preload is `app/fg/webview-preload/passwords.ts`
-(isolated world, `window.__nomadPasswords`). My Library → Passwords lists them (internal
-`nomad.passwords`, writes only from nomad://library); whether the keychain gives Nomad its key is
+(isolated world, `window.__nomadPasswords`). My Library → Passwords lists them and edits a
+login's site, username or password (`update`, rules `app/lib/password-edit.ts`; a new site or username
+syncs as the old login deleted and a new one saved) (internal `nomad.passwords`, writes only from
+nomad://library); whether the keychain gives Nomad its key is
 `app/bg/lib/keychain.ts`, shared by the three stores (it encrypts once a run: a Deny on the Mac's
 "Nomad Safe Storage" prompt leaves safeStorage saying it's available while every encrypt fails until
 a restart); `passwords_offer_save` turns the offer off. No API

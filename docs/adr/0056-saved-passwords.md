@@ -231,3 +231,24 @@ signing in.
 - Code: `onSubmitted`/`landed`/`signedIn` in `app/bg/ui/passwords.ts`, `watchGone` and
   `loginFormShown` in the preload, `offerAfterSignIn` in `app/lib/passwords.ts` (tests
   `tests/unit/passwords.test.js`).
+
+## Amendment: editing a saved password (2026-12-29)
+
+Ilya: "password page should allow editing the password/username/site".
+
+- **Where.** My Library → Passwords: the pen on a card opens a form under it with the site, the
+  username and the password. The site may be typed as `example.com` (https), `localhost:3000`
+  (http), a full address or a hyper:// drive (`siteOrigin`). An empty password keeps the saved one,
+  so editing shows no password and never asks for Touch ID; a password already shown on the card
+  goes in the field. A new site says where the password will be offered instead, and filling it
+  there asks for Touch ID naming that site, as any fill does.
+- **The store.** `store.ts update(id, edit)` keeps the login's id and when it was saved, encrypts a
+  new password, bumps `updatedAt` only when something changed, and takes a new site off the Never
+  list, as saving does. Two logins can't share a site and username (`editPlan`).
+- **Sync.** A login is named by its origin and username everywhere (the prompts, the sealed sync),
+  so a new site or username reaches the other Devices as the old login deleted (a tombstone, from
+  the base) and the new one saved; a new password alone is a newer `updatedAt`. No change to the
+  sealed records.
+- **Not done.** The phone's Passwords screen doesn't edit yet.
+- Code: rules `app/lib/password-edit.ts` (tests `tests/unit/password-edit.test.js`, with the
+  sync's view of a move), internal `nomad.passwords.update` (nomad://library only).
