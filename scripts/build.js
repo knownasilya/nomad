@@ -67,6 +67,10 @@ function bundleApplication() {
       browserify: true,
     }),
     bundle(p(fgDir, 'modals/index.js'), p(fgDir, 'modals/index.build.js'), { browserify: true }),
+    // The list of saved logins under a sign-in field (bg/ui/subwindows/login-suggestions.ts).
+    bundle(p(fgDir, 'login-suggestions/preload.ts'), p(fgDir, 'login-suggestions/preload.build.js'), {
+      browserify: true,
+    }),
     bundle(p(fgDir, 'json-renderer/index.js'), p(fgDir, 'json-renderer/index.build.js'), {
       browserify: true,
     }),
