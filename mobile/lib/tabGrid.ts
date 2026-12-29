@@ -41,3 +41,38 @@ export function planGridTap ({ now, openingSince, pushedAt, over }: {
   if (over > 0 && pushedAt && now - pushedAt < FADE_IN_MS) return { action: 'wait' }
   return { action: 'open', drop: over }
 }
+
+// Closing a tab from the grid. The card goes at once, and the other cards slide into its place
+// (LayoutAnimation), but the tab itself closes in the browser screen a moment later, once that
+// animation has had its commit. LayoutAnimation animates everything in the app's next commit, not
+// only the grid: when the tab closed in the same commit, the browser screen's page panes were
+// animated too (the closed tab's WebView fading out, the next one sliding in), and on Android that
+// could leave the closed tab's page drawn over the tab you went back to, until something else
+// redrew it (a back). Anything that leaves the grid or reopens a tab runs what's waiting first.
+export const CLOSE_AFTER_MS = 350 // LayoutAnimation's easeInEaseOut preset runs 300 ms
+
+export interface CloseQueue {
+  add: (id: string) => void // close this tab after CLOSE_AFTER_MS, once
+  flush: () => void // close every tab still waiting, now
+  pending: () => string[]
+}
+
+export function closeQueue (close: (id: string) => void, delay = CLOSE_AFTER_MS): CloseQueue {
+  const timers = new Map<string, ReturnType<typeof setTimeout>>()
+  const run = (id: string) => {
+    const timer = timers.get(id)
+    if (timer === undefined) return
+    clearTimeout(timer)
+    timers.delete(id)
+    close(id)
+  }
+  return {
+    add (id) {
+      if (!timers.has(id)) timers.set(id, setTimeout(() => run(id), delay))
+    },
+    flush () {
+      for (const id of [...timers.keys()]) run(id)
+    },
+    pending: () => [...timers.keys()]
+  }
+}
