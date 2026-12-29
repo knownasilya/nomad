@@ -1,16 +1,19 @@
 // nomad/shared/sealed-sync-engine.mjs
 //
-// Runs the sealed sync (shared/sealed-sync.mjs) for one Device: publishes its box, gets the sync key
-// sealed to it, hands the key to the user's other Devices, makes a new key when a Device is
-// removed, and merges logins, Never sites, passkeys and Secrets both ways. Desktop runs it from
-// app/bg/lib/sealed-sync.ts; the phone can run it as it is once it keeps any of them.
+// Runs the sealed sync (shared/sealed-sync.mjs) for one Device: publishes its box, gets the sync keys
+// sealed to it, hands them to the user's other Devices, makes new keys when a Device is removed,
+// and merges logins, Never sites, passkeys and Secrets both ways. Desktop runs it from
+// app/bg/lib/sealed-sync.ts. A phone runs it with `scope: 'logins'`: it asks for the logins key
+// only, merges logins and Never sites, and never makes, replaces or hands on a key.
 //
 // deps:
 //   crypto              cryptoFromSodium(sodium) from sealed-sync.mjs
 //   vault               the Vault's records: { read(path), list(prefix) -> [{ path, value }],
 //                         put(path, obj), del(path) }
 //   me()                -> hex | null    this Device's Vault key
-//   devices()           -> [hex]         every Device the Vault lists
+//   devices()           -> [hex | { key, platform }]   every Device the Vault lists (a record with a
+//                         phone's platform never gets the full key)
+//   scope?              'all' (default, a computer) | 'logins' (a phone)
 //   local               this Device's passwords:
 //     list()            -> [{ origin, username, createdAt, updatedAt, lastUsedAt }]
 //     never()           -> [origin]
@@ -31,7 +34,9 @@ const STATE_VERSION = 1;
 
 export function createSealedSync(deps) {
   const { crypto, vault, local, keystore } = deps;
-  const collections = (deps.collections || []).filter((c) => S.COLLECTIONS.includes(c.kind));
+  const scope = deps.scope === 'logins' ? 'logins' : 'all';
+  const passive = scope === 'logins';
+  const collections = passive ? [] : (deps.collections || []).filter((c) => S.COLLECTIONS.includes(c.kind));
   const now = deps.now || (() => new Date().toISOString());
   const log = deps.log || { info() {}, warn() {} };
 
@@ -79,7 +84,9 @@ export function createSealedSync(deps) {
     const me = await deps.me();
     const vaultId = await deps.vaultId();
     if (!me || !vaultId) return { state: 'no-vault', computers: 0, at: null };
-    const devices = (await deps.devices()).filter(S.isHex64);
+    const deviceRecs = (await deps.devices()).map((d) => (typeof d === 'string' ? { key: d } : d || {}));
+    const devices = deviceRecs.map((d) => d.key).filter(S.isHex64);
+    const phones = new Set(deviceRecs.filter((d) => S.isPhonePlatform(d.platform)).map((d) => d.key));
     let state = await deps.state.load();
     if (!devices.includes(me)) {
       // Listed once (it holds a key for this Vault) and not now: the user removed this Device.
@@ -103,9 +110,19 @@ export function createSealedSync(deps) {
       await deps.state.save(state);
       box = { publicKey: fromHex(state.box.publicKey), secretKey: await keystore.unwrap(state.box.secretKey) };
     }
+    // A Device once listed as a phone stays one here, even if its Vault record later says
+    // otherwise: any Vault writer can rewrite records, and the full key must never reach a phone.
+    const seenPhones = Array.isArray(state.phones) ? state.phones.filter(S.isHex64) : [];
+    for (const d of seenPhones) if (devices.includes(d)) phones.add(d);
+    const keptPhones = [...phones].filter((d) => devices.includes(d)).sort();
+    if (keptPhones.join() !== seenPhones.slice().sort().join()) {
+      state.phones = keptPhones;
+      await deps.state.save(state);
+    }
+
     const ownBox = await vault.read(S.boxPath(me));
-    if (!S.isBox(ownBox) || ownBox.box !== state.box.publicKey) {
-      await vault.put(S.boxPath(me), S.makeBox({ device: me, box: state.box.publicKey }, now()));
+    if (!S.isBox(ownBox) || ownBox.box !== state.box.publicKey || ownBox.scope !== scope) {
+      await vault.put(S.boxPath(me), S.makeBox({ device: me, box: state.box.publicKey, scope }, now()));
     }
 
     // The keys sealed to this box, and who holds which.
@@ -120,17 +137,20 @@ export function createSealedSync(deps) {
     let changed = false;
     for (const rec of keyRecords) {
       if (rec.device !== me || state.keys[rec.keyId]) continue;
+      if (passive && rec.scope !== 'logins') continue; // a phone never keeps the full key
       const key = S.openKey(rec, box, crypto);
       if (!key) continue;
-      state.keys[rec.keyId] = await keystore.wrap(key);
+      state.keys[rec.keyId] = { key: await keystore.wrap(key), scope: rec.scope };
       changed = true;
-      log.info('Sealed sync: got the sync key', { keyId: rec.keyId });
+      log.info('Sealed sync: got a sync key', { keyId: rec.keyId, scope: rec.scope });
     }
-    const held = new Map();
-    for (const [keyId, wrapped] of Object.entries(state.keys)) {
+    const held = new Map(); // keyId -> { key, scope }
+    for (const [keyId, entry] of Object.entries(state.keys)) {
       try {
-        const key = await keystore.unwrap(wrapped);
-        if (key.length === 32 && S.keyIdOf(key, crypto) === keyId) held.set(keyId, key);
+        if (!entry || typeof entry !== 'object' || !S.SCOPES.includes(entry.scope)) continue;
+        if (passive && entry.scope !== 'logins') continue;
+        const key = await keystore.unwrap(entry.key);
+        if (key.length === 32 && S.keyIdOf(key, crypto) === keyId) held.set(keyId, { key, scope: entry.scope });
       } catch {}
     }
     for (const keyId of Object.keys(state.keys)) {
@@ -144,20 +164,23 @@ export function createSealedSync(deps) {
     // Which key.
     let current = await vault.read(S.CURRENT_PATH);
     if (!S.isCurrent(current)) current = null;
-    const plan = S.keyPlan({ me, devices, current, held: [...held.keys()], keyHolders });
+    const plan = S.keyPlan({ me, devices, current, held: [...held.keys()], keyHolders, scope });
     if (plan.action === 'wait') {
       return { state: 'waiting', computers: 0, at: null };
     }
     if (plan.action === 'create' || plan.action === 'rotate') {
-      const k = S.newKey(crypto);
-      // Kept here before it is named in the Vault, so a crash can't leave a key nobody holds.
-      state.keys[k.keyId] = await keystore.wrap(k.key);
+      const full = S.newKey(crypto);
+      const logins = S.newKey(crypto);
+      // Kept here before they are named in the Vault, so a crash can't leave a key nobody holds.
+      state.keys[full.keyId] = { key: await keystore.wrap(full.key), scope: 'all' };
+      state.keys[logins.keyId] = { key: await keystore.wrap(logins.key), scope: 'logins' };
       await deps.state.save(state);
-      held.set(k.keyId, k.key);
-      current = S.makeCurrent({ keyId: k.keyId, by: me }, now());
+      held.set(full.keyId, { key: full.key, scope: 'all' });
+      held.set(logins.keyId, { key: logins.key, scope: 'logins' });
+      current = S.makeCurrent({ keyId: full.keyId, loginsKeyId: logins.keyId, by: me }, now());
       await vault.put(S.CURRENT_PATH, current);
-      log.info(plan.action === 'rotate' ? 'Sealed sync: new key after a Device left' : 'Sealed sync: made the sync key', {
-        keyId: k.keyId,
+      log.info(plan.action === 'rotate' ? 'Sealed sync: new keys after a Device left' : 'Sealed sync: made the sync keys', {
+        keyId: full.keyId,
         removed: plan.removed.length,
       });
     }
@@ -167,45 +190,61 @@ export function createSealedSync(deps) {
         await vault.del(S.boxPath(device)).catch(() => {});
       }
     }
-    const key = { keyId: current.keyId, key: held.get(current.keyId) };
+    // The current key of each scope this Device holds: { all?, logins }.
+    const keys = {};
+    for (const sc of S.SCOPES) {
+      const id = S.currentKeyId(current, sc);
+      const h = held.get(id);
+      if (h && h.scope === sc) keys[sc] = { keyId: id, key: h.key };
+    }
+    if (!keys.logins || (!passive && !keys.all)) return { state: 'waiting', computers: 0, at: null };
 
-    // Seal it to every other Device that has a box.
+    // Seal them to every other Device that has a box: the logins key to all, the full key only
+    // to computers. A phone hands nothing on.
     // Only a box at its own Device's path: one that names another Device is ignored.
     const boxes = (await vault.list(S.BOXES_PREFIX))
       .filter((r) => S.isBox(r.value) && r.path === S.boxPath(r.value.device))
       .map((r) => r.value);
-    for (const t of S.sealTargets({ me, devices, boxes, keyRecords, keyId: key.keyId })) {
-      await vault.put(
-        S.keyPath(t.device, key.keyId),
-        S.sealKey({ key: key.key, keyId: key.keyId, device: t.device, box: t.box, by: me }, crypto, now())
-      );
-      log.info('Sealed sync: sealed the sync key to a Device', { device: t.device.slice(0, 8) });
+    if (!passive) {
+      for (const sc of S.SCOPES) {
+        const k = keys[sc];
+        for (const t of S.sealTargets({ me, devices, boxes, keyRecords, keyId: k.keyId, scope: sc, phones })) {
+          await vault.put(
+            S.keyPath(t.device, k.keyId),
+            S.sealKey({ key: k.key, keyId: k.keyId, scope: sc, device: t.device, box: t.box, by: me }, crypto, now())
+          );
+          log.info('Sealed sync: sealed a sync key to a Device', { device: t.device.slice(0, 8), scope: sc });
+        }
+      }
     }
 
-    // The items. Those under an older key this Device holds move to the current one first.
+    // The items. Each opens only with a key of its own scope. Those under an older key this
+    // Device holds move to the current key of their scope first.
     const currentItems = new Map(); // id -> item
     const older = []; // { path, item }
     for (const { path, value } of await vault.list(S.ITEMS_PREFIX)) {
       const id = S.parseItemPath(path);
       if (!id || !S.isItemRecord(value)) continue;
-      const k = held.get(value.keyId);
-      if (!k) continue;
-      const item = S.openItem(value, id, k, crypto);
-      if (!item) continue;
-      if (value.keyId === key.keyId) currentItems.set(id, item);
+      const h = held.get(value.keyId);
+      if (!h) continue;
+      const item = S.openItem(value, id, h.key, crypto);
+      if (!item || S.itemScope(item) !== h.scope) continue;
+      if (value.keyId === keys[h.scope]?.keyId) currentItems.set(id, item);
       else older.push({ path, item });
     }
     for (const { path, item } of older) {
-      if (!S.cleanItem(item)) continue;
-      const id = S.itemIdOf(item, key.key, crypto);
+      const k = keys[S.itemScope(item)];
+      if (!k || !S.cleanItem(item)) continue;
+      const id = S.itemIdOf(item, k.key, crypto);
       const have = currentItems.get(id);
       if (!have || newer(item, have)) {
-        const sealed = S.sealItem(item, key, crypto);
+        const sealed = S.sealItem(item, k, crypto);
         await vault.put(S.itemPath(sealed.id), sealed.rec);
         currentItems.set(sealed.id, item);
       }
       await vault.del(path);
     }
+    const key = keys.logins;
 
     // The merge.
     const localLogins = await local.list();
@@ -266,7 +305,7 @@ export function createSealedSync(deps) {
     let pulled = m.pull.length;
     let removed = m.remove.length;
     for (const c of collections) {
-      const tag = (it) => S.contentTag(it, key.key, crypto);
+      const tag = (it) => S.contentTag(it, keys.all.key, crypto);
       const cp = S.collectionPlan({
         kind: c.kind,
         local: (await c.list()).filter((x) => x && typeof x.name === 'string'),
@@ -278,7 +317,7 @@ export function createSealedSync(deps) {
       if (cp.pull.length || cp.remove.length) await c.apply({ upserts: cp.pull, removes: cp.remove });
       for (const item of cp.push) {
         if (!S.cleanItem(item)) continue; // too big, or not one: it stays here
-        const sealed = S.sealItem(item, key, crypto);
+        const sealed = S.sealItem(item, keys.all, crypto);
         await vault.put(S.itemPath(sealed.id), sealed.rec);
         currentItems.set(sealed.id, item);
         wrote++;
@@ -291,10 +330,12 @@ export function createSealedSync(deps) {
     await deps.state.save(state);
     if (wrote || pulled || removed) log.info('Sealed sync: merged', { wrote, pulled, removed });
 
+    // Who shares the passwords: every listed Device with the logins key (phones too).
     const holders = new Set(
       keyRecords.filter((r) => r.keyId === key.keyId).map((r) => r.device)
     );
-    for (const t of S.sealTargets({ me, devices, boxes, keyRecords, keyId: key.keyId })) holders.add(t.device);
+    holders.add(current.by); // the Device that made the keys holds them without a record
+    if (!passive) for (const t of S.sealTargets({ me, devices, boxes, keyRecords, keyId: key.keyId, scope: 'logins', phones })) holders.add(t.device);
     const computers = devices.filter((d) => d !== me && holders.has(d)).length;
     return { state: 'on', computers, at: now() };
   }

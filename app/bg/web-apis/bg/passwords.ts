@@ -5,7 +5,7 @@
 // or Job has a way to this.
 
 import { EventEmitter } from 'events';
-import { clipboard } from 'electron';
+import { copyForAMinute } from '../../passwords/clipboard';
 import * as store from '../../passwords/store';
 import * as unlock from '../../passwords/unlock';
 import * as passwordSync from '../../lib/sealed-sync';
@@ -41,12 +41,12 @@ export default {
   },
 
   // My Library's Copy, done here: the page may have lost focus to the Touch ID sheet, and then it
-  // couldn't write the clipboard itself.
+  // couldn't write the clipboard itself. The clipboard lets go of it after a minute.
   async copy(id) {
     assertLibrary(this);
     const login = await loginFor(id);
     await unlock.ensure('copy', hostOf(login.origin));
-    clipboard.writeText(await store.reveal(login.id));
+    await copyForAMinute(await store.reveal(login.id));
   },
 
   async remove(id) {

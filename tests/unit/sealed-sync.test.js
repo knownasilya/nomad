@@ -35,7 +35,7 @@ function memVault() {
 }
 
 // One computer: its password store, keychain and state file.
-function device(me, vault, devices, clock) {
+function device(me, vault, devices, clock, opts = {}) {
   const logins = new Map(); // origin\nusername -> login with password
   const never = new Set();
   let state = null;
@@ -66,6 +66,7 @@ function device(me, vault, devices, clock) {
     me: async () => me,
     devices: async () => devices(),
     vaultId: async () => 'vault-1',
+    scope: opts.scope,
     collections: [
       {
         kind: 'secret',
@@ -114,16 +115,20 @@ function device(me, vault, devices, clock) {
   return dev;
 }
 
-function world(ids) {
+function world(ids, { phones = [] } = {}) {
   const vault = memVault();
   let t = Date.parse('2026-12-28T10:00:00.000Z');
   const clock = { now: () => new Date((t += 1000)).toISOString() };
   const listed = { ids: [...ids] };
-  const devs = Object.fromEntries(ids.map((id) => [id, device(id, vault, () => listed.ids, clock)]));
+  // The Vault's Device records: a phone's says so.
+  const records = () => listed.ids.map((key) => ({ key, platform: phones.includes(key) ? 'mobile' : 'desktop' }));
+  const devs = Object.fromEntries(
+    ids.map((id) => [id, device(id, vault, records, clock, { scope: phones.includes(id) ? 'logins' : 'all' })])
+  );
   const settle = async (order = ids, rounds = 4) => {
     for (let i = 0; i < rounds; i++) for (const id of order) if (listed.ids.includes(id)) await devs[id].sync.run();
   };
-  return { vault, clock, listed, devs, settle };
+  return { vault, clock, listed, devs, settle, phones };
 }
 
 const GH = 'https://github.com';
@@ -170,7 +175,7 @@ describe('records and crypto', () => {
     const k = S.newKey(crypto);
     const box = crypto.boxKeyPair();
     const other = crypto.boxKeyPair();
-    const rec = S.sealKey({ ...k, device: B, box: Buffer.from(box.publicKey).toString('hex'), by: A }, crypto);
+    const rec = S.sealKey({ ...k, scope: 'all', device: B, box: Buffer.from(box.publicKey).toString('hex'), by: A }, crypto);
     expect([...S.openKey(rec, box, crypto)]).toEqual([...k.key]);
     expect(S.openKey(rec, other, crypto)).toBe(null);
     expect(S.openKey({ ...rec, keyId: S.newKey(crypto).keyId }, box, crypto)).toBe(null);
@@ -187,16 +192,25 @@ describe('records and crypto', () => {
 });
 
 describe('keyPlan', () => {
-  const cur = (keyId, by) => ({ keyId, by });
   const K1 = '1'.repeat(32);
+  const L1 = '2'.repeat(32);
+  const cur = (keyId, by) => ({ keyId, loginsKeyId: L1, by });
   it('makes the first key, uses a held one, waits for a live holder', () => {
     expect(S.keyPlan({ me: A, devices: [A, B], current: null, held: [], keyHolders: {} }).action).toBe('create');
-    expect(S.keyPlan({ me: A, devices: [A, B], current: cur(K1, A), held: [K1], keyHolders: { [B]: [K1] } }).action).toBe('use');
+    expect(S.keyPlan({ me: A, devices: [A, B], current: cur(K1, A), held: [K1, L1], keyHolders: { [B]: [K1] } }).action).toBe('use');
     expect(S.keyPlan({ me: B, devices: [A, B], current: cur(K1, A), held: [], keyHolders: {} }).action).toBe('wait');
   });
   it('rotates when a Device that had the key is gone', () => {
-    const p = S.keyPlan({ me: A, devices: [A], current: cur(K1, A), held: [K1], keyHolders: { [B]: [K1] } });
+    const p = S.keyPlan({ me: A, devices: [A], current: cur(K1, A), held: [K1, L1], keyHolders: { [B]: [K1, L1] } });
     expect(p).toEqual({ action: 'rotate', removed: [B] });
+  });
+  it('a phone only ever waits for the logins key, and never makes or replaces one', () => {
+    expect(S.keyPlan({ me: PHONE, devices: [PHONE], current: null, held: [], keyHolders: {}, scope: 'logins' }).action).toBe('wait');
+    expect(S.keyPlan({ me: PHONE, devices: [PHONE, A], current: cur(K1, A), held: [L1], keyHolders: { [B]: [K1, L1] }, scope: 'logins' }).action).toBe('use');
+    expect(S.keyPlan({ me: PHONE, devices: [PHONE], current: cur(K1, A), held: [], keyHolders: {}, scope: 'logins' }).action).toBe('wait');
+  });
+  it('a computer without the full key waits for it, even with the logins key', () => {
+    expect(S.keyPlan({ me: B, devices: [A, B], current: cur(K1, A), held: [L1], keyHolders: { [A]: [K1, L1] } }).action).toBe('wait');
   });
   it('starts over when every holder of the key is gone', () => {
     expect(S.keyPlan({ me: C, devices: [C], current: cur(K1, A), held: [], keyHolders: { [B]: [K1] } }).action).toBe('create');
@@ -289,7 +303,7 @@ describe('two computers', () => {
     await w.settle();
     const current = await w.vault.read(S.CURRENT_PATH);
     const items = await w.vault.list(S.ITEMS_PREFIX);
-    expect(items.every((r) => r.value.keyId === current.keyId)).toBe(true);
+    expect(items.every((r) => [current.keyId, current.loginsKeyId].includes(r.value.keyId))).toBe(true);
     for (const d of [A, B]) {
       expect(w.devs[d].pw(GH, 'ilya')).toBe('a');
       expect(w.devs[d].pw(EX, 'me')).toBe('b');
@@ -333,19 +347,21 @@ describe('who gets the key', () => {
     const w = world([A, B, C]);
     w.devs[A].save(GH, 'ilya', 'before');
     await w.settle();
-    const oldKey = (await w.vault.read(S.CURRENT_PATH)).keyId;
+    const old = await w.vault.read(S.CURRENT_PATH);
+    const oldKey = old.keyId;
     expect(w.devs[C].pw(GH, 'ilya')).toBe('before');
     w.listed.ids = [A, B]; // Settings → Devices → Remove C
     await w.settle([A, B]);
     const current = await w.vault.read(S.CURRENT_PATH);
     expect(current.keyId).not.toBe(oldKey);
+    expect(current.loginsKeyId).not.toBe(old.loginsKeyId);
     expect([...w.vault.recs.keys()].some((p) => p.includes(C))).toBe(false);
     w.devs[B].save(EX, 'me', 'after');
     await w.settle([A, B]);
     expect(w.devs[A].pw(EX, 'me')).toBe('after');
     // C, still holding the old key and the Vault, can't open anything written since.
     const items = await w.vault.list(S.ITEMS_PREFIX);
-    expect(items.every((r) => r.value.keyId === current.keyId)).toBe(true);
+    expect(items.every((r) => [current.keyId, current.loginsKeyId].includes(r.value.keyId))).toBe(true);
     await w.devs[C].sync.run();
     expect(w.devs[C].pw(EX, 'me')).toBe(null);
     expect(w.devs[C].sync.status().state).toBe('removed');
@@ -366,6 +382,76 @@ describe('who gets the key', () => {
     w.devs[B].remove(GH, 'ilya');
     await w.settle([B, A, B]);
     expect(w.devs[B].sync.status().state).toBe('on');
+  });
+});
+
+describe('a phone gets the logins key only', () => {
+  const scopeOf = async (w, device) =>
+    (await w.vault.list(S.KEYS_PREFIX + device + '/')).map((r) => r.value.scope).sort();
+
+  it('shares logins both ways, and can never open a passkey or a Secret', async () => {
+    const w = world([A, B, PHONE], { phones: [PHONE] });
+    w.devs[A].save(GH, 'ilya', 'gh');
+    w.devs[A].secrets.set('OPENAI', { data: { value: 'sk-1' }, stamp: '2026-12-28T09:00:00.000Z' });
+    w.devs[PHONE].save(EX, 'me', 'ex');
+    await w.settle();
+    expect(await scopeOf(w, PHONE)).toEqual(['logins']);
+    expect(await scopeOf(w, B)).toEqual(['all', 'logins']);
+    expect(w.devs[PHONE].pw(GH, 'ilya')).toBe('gh');
+    expect(w.devs[B].pw(EX, 'me')).toBe('ex');
+    expect(w.devs[B].secrets.get('OPENAI')?.data).toEqual({ value: 'sk-1' });
+    expect(w.devs[PHONE].secrets.size).toBe(0);
+    // Nothing the phone keeps opens the Secret's record.
+    const current = await w.vault.read(S.CURRENT_PATH);
+    const phoneKeys = Object.keys(w.devs[PHONE].state().keys);
+    expect(phoneKeys).toEqual([current.loginsKeyId]);
+    const secretRecs = (await w.vault.list(S.ITEMS_PREFIX)).filter((r) => r.value.keyId === current.keyId);
+    expect(secretRecs.length).toBe(1);
+    expect(A !== PHONE && w.devs[A].sync.status().computers).toBe(2);
+  });
+
+  it('a phone’s box that asks for the full key still gets only the logins key', async () => {
+    const w = world([A, PHONE], { phones: [PHONE] });
+    w.devs[A].save(GH, 'ilya', 'gh');
+    await w.settle();
+    const box = await w.vault.read(S.boxPath(PHONE));
+    await w.vault.put(S.boxPath(PHONE), { ...box, scope: 'all' });
+    await w.settle([A]);
+    expect(await scopeOf(w, PHONE)).toEqual(['logins']);
+  });
+
+  it('a phone stays a phone to a computer that saw it as one, whatever its record says later', async () => {
+    const w = world([A, PHONE], { phones: [PHONE] });
+    w.devs[A].save(GH, 'ilya', 'gh');
+    await w.settle();
+    // The phone's record and box are rewritten to look like a computer's (any Vault writer can).
+    w.phones.length = 0;
+    const box = await w.vault.read(S.boxPath(PHONE));
+    await w.vault.put(S.boxPath(PHONE), { ...box, scope: 'all' });
+    await w.settle([A]);
+    expect(await scopeOf(w, PHONE)).toEqual(['logins']);
+  });
+
+  it('removing the phone makes both keys new', async () => {
+    const w = world([A, B, PHONE], { phones: [PHONE] });
+    w.devs[A].save(GH, 'ilya', 'gh');
+    await w.settle();
+    const old = await w.vault.read(S.CURRENT_PATH);
+    w.listed.ids = [A, B];
+    await w.settle([A, B]);
+    const current = await w.vault.read(S.CURRENT_PATH);
+    expect(current.keyId).not.toBe(old.keyId);
+    expect(current.loginsKeyId).not.toBe(old.loginsKeyId);
+    expect([...w.vault.recs.keys()].some((p) => p.includes(PHONE))).toBe(false);
+    expect(w.devs[B].pw(GH, 'ilya')).toBe('gh');
+  });
+
+  it('a phone alone in the Vault waits for a computer and makes no key', async () => {
+    const w = world([PHONE], { phones: [PHONE] });
+    w.devs[PHONE].save(GH, 'ilya', 'gh');
+    await w.settle();
+    expect(w.devs[PHONE].sync.status().state).toBe('waiting');
+    expect(await w.vault.read(S.CURRENT_PATH)).toBe(null);
   });
 });
 

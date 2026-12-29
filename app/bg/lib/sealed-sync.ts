@@ -87,7 +87,8 @@ const engine = createSealedSync({
     del: (p: string) => vault.delAppRecord(p),
   },
   me: () => vault.writableDeviceKey(),
-  devices: async () => (await vault.listDevices()).map((d: any) => d?.key).filter(Boolean),
+  // The records, not just the keys: a phone's (platform 'mobile') never gets the full key.
+  devices: async () => (await vault.listDevices()).filter((d: any) => d && typeof d.key === 'string'),
   vaultId: () => vault.getVaultKey(),
   local: {
     list: () => store.list(),

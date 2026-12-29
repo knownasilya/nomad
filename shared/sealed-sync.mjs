@@ -7,14 +7,19 @@
 //
 // The Vault is not encrypted yet (ADR-0039), and anything that holds the Vault key (an Own Peer, a
 // removed Device) can read its records. So none of these goes into the Vault in the clear: every
-// record is sealed with the **sync key**, 32 random bytes that only the user's Devices hold, each
-// wrapped by its own keychain. A Device gets the key sealed to its **box** (an X25519 key pair whose
+// record is sealed with a **sync key**, 32 random bytes that only the user's Devices hold, each
+// wrapped by its own keychain. A Device gets a key sealed to its **box** (an X25519 key pair whose
 // secret half is wrapped by that Device's keychain) by a Device that already holds it.
 //
-//   /.vault/sealed/current.json                 { type, v, keyId, by, at }    the key in use
-//   /.vault/sealed/boxes/<deviceKey>.json       { type, v, device, box, at }  a Device's box
+// There are two keys, made together: the **logins key** seals logins and Never sites, and the
+// **full key** seals passkeys and Secrets. Computers get both. A phone gets only the logins key
+// (its box says `scope: 'logins'`, and its Device record says it is a phone), so a lost phone can
+// never open a passkey or a Secret.
+//
+//   /.vault/sealed/current.json                 { type, v, keyId, loginsKeyId, by, at }   the keys in use
+//   /.vault/sealed/boxes/<deviceKey>.json       { type, v, device, box, scope, at }      a Device's box
 //   /.vault/sealed/keys/<deviceKey>/<keyId>.json
-//                                               { type, v, device, keyId, box, sealed, by, at }
+//                                               { type, v, device, keyId, scope, box, sealed, by, at }
 //   /.vault/sealed/items/<itemId>.json          { type, v, keyId, nonce, data }
 //
 // An item is one login, one Never site, or one record of another collection (a passkey, a Secret).
@@ -24,7 +29,7 @@
 //   { kind: 'never', origin, on, at }
 //   { kind: 'passkey' | 'secret', name, data, stamp }                        COLLECTIONS
 //   { kind: 'passkey' | 'secret', name, deleted: true, stamp }
-// and itemId is a keyed hash of what names it (kind, then origin and username, or name), so the same
+// and itemId is a keyed hash of what names it (with the key of the item's scope) (kind, then origin and username, or name), so the same
 // thing saved on two computers is one record, the Vault never shows which sites or names the user
 // has, and an opened item whose content doesn't hash to its own path is refused.
 //
@@ -52,6 +57,14 @@ export const TYPES = {
 
 // Collections other than logins: one record each, merged three ways by content (collectionPlan).
 export const COLLECTIONS = ['passkey', 'secret'];
+// What a key opens: 'logins' (logins and Never sites) or 'all' (the full key: passkeys and Secrets).
+export const SCOPES = ['all', 'logins'];
+const isScope = (s) => SCOPES.includes(s);
+/** The scope of the key an item is sealed with. */
+export const itemScope = (item) => (COLLECTIONS.includes(item?.kind) ? 'all' : 'logins');
+// Device records (/.vault/devices/) of phones: they get the logins key only, whatever their box says.
+const PHONE_PLATFORMS = ['mobile', 'android', 'ios'];
+export const isPhonePlatform = (p) => PHONE_PLATFORMS.includes(String(p || '').toLowerCase());
 const MAX_NAME = 600;
 const MAX_DATA = 64 * 1024;
 
@@ -225,30 +238,45 @@ export function itemIdOf(item, key, crypto) {
 // Records
 // =
 
-export function makeCurrent({ keyId, by }, at = new Date().toISOString()) {
-  if (!isKeyId(keyId) || !isHex64(by)) throw new Error('Not a passwords key');
-  return { type: TYPES.current, v: VERSION, keyId, by, at };
+/** current.json: the full key (`keyId`) and the logins key in use. */
+export function makeCurrent({ keyId, loginsKeyId, by }, at = new Date().toISOString()) {
+  if (!isKeyId(keyId) || !isKeyId(loginsKeyId) || keyId === loginsKeyId || !isHex64(by)) throw new Error('Not a passwords key');
+  return { type: TYPES.current, v: VERSION, keyId, loginsKeyId, by, at };
 }
 
 export function isCurrent(r) {
-  return !!r && r.type === TYPES.current && r.v === VERSION && isKeyId(r.keyId) && isHex64(r.by) && isIso(r.at);
+  return (
+    !!r &&
+    r.type === TYPES.current &&
+    r.v === VERSION &&
+    isKeyId(r.keyId) &&
+    isKeyId(r.loginsKeyId) &&
+    r.keyId !== r.loginsKeyId &&
+    isHex64(r.by) &&
+    isIso(r.at)
+  );
 }
 
-export function makeBox({ device, box }, at = new Date().toISOString()) {
-  if (!isHex64(device) || !isHex64(box)) throw new Error('Not a box');
-  return { type: TYPES.box, v: VERSION, device, box, at };
+/** The id current.json names for a scope. */
+export const currentKeyId = (current, scope) => (scope === 'logins' ? current.loginsKeyId : current.keyId);
+
+/** A Device's box. `scope` is what it asks for: a phone asks for the logins key only. */
+export function makeBox({ device, box, scope = 'all' }, at = new Date().toISOString()) {
+  if (!isHex64(device) || !isHex64(box) || !isScope(scope)) throw new Error('Not a box');
+  return { type: TYPES.box, v: VERSION, device, box, scope, at };
 }
 
 export function isBox(r) {
-  return !!r && r.type === TYPES.box && r.v === VERSION && isHex64(r.device) && isHex64(r.box);
+  return !!r && r.type === TYPES.box && r.v === VERSION && isHex64(r.device) && isHex64(r.box) && isScope(r.scope);
 }
 
-/** The passwords key sealed to a Device's box. */
-export function sealKey({ key, keyId, device, box, by }, crypto, at = new Date().toISOString()) {
+/** A key sealed to a Device's box. */
+export function sealKey({ key, keyId, scope, device, box, by }, crypto, at = new Date().toISOString()) {
   if (keyIdOf(key, crypto) !== keyId) throw new Error('That isn’t the key it says');
+  if (!isScope(scope)) throw new Error('Not a key scope');
   if (!isHex64(device) || !isHex64(box) || !isHex64(by)) throw new Error('Not a box');
   const sealed = crypto.seal(key, fromHex(box));
-  return { type: TYPES.key, v: VERSION, device, keyId, box, sealed: toBase64(sealed), by, at };
+  return { type: TYPES.key, v: VERSION, device, keyId, scope, box, sealed: toBase64(sealed), by, at };
 }
 
 export function isKeyRecord(r) {
@@ -258,6 +286,7 @@ export function isKeyRecord(r) {
     r.v === VERSION &&
     isHex64(r.device) &&
     isKeyId(r.keyId) &&
+    isScope(r.scope) &&
     isHex64(r.box) &&
     typeof r.sealed === 'string'
   );
@@ -365,43 +394,58 @@ export function openItem(rec, id, key, crypto) {
 // =
 
 /**
- * What this Device does about the passwords key, from the Vault's records.
+ * What this Device does about the sync keys, from the Vault's records.
  *   me        this Device's key
  *   devices   every Device the Vault lists (/.vault/devices/)
  *   current   the current.json record, or null
  *   held      ids of the keys this Device holds
  *   keyHolders  { [device]: [keyId] } from the key records' paths
+ *   scope     'all' (a computer: it needs both keys and may make them) or 'logins' (a phone: it
+ *             only ever waits for the logins key, and never makes or replaces one)
  * -> { action: 'create' | 'rotate' | 'use' | 'wait', removed: [device] }
- *   create   no usable key: make one (the first Device, or every holder of the old one is gone)
- *   rotate   this Device holds the current key and a Device that had it is no longer listed
- *   use      this Device holds the current key
- *   wait     another listed Device holds it and hasn't sealed it to this one yet
+ *   create   no usable keys: make them (the first Device, or every holder of the old ones is gone)
+ *   rotate   this Device holds the current keys and a Device that had one is no longer listed
+ *   use      this Device holds what it needs of the current keys
+ *   wait     another listed Device holds them and hasn't sealed them to this one yet
  */
-export function keyPlan({ me, devices, current, held, keyHolders }) {
+export function keyPlan({ me, devices, current, held, keyHolders, scope = 'all' }) {
   const listed = new Set(devices);
   const holders = keyHolders || {};
   // A Device that had a key sealed to it was listed then: gone from the list now means removed.
   const removed = Object.keys(holders).filter((d) => d !== me && !listed.has(d)).sort();
+  if (scope === 'logins') {
+    return { action: current && held.includes(current.loginsKeyId) ? 'use' : 'wait', removed };
+  }
   if (!current) return { action: 'create', removed };
-  if (held.includes(current.keyId)) return { action: removed.length ? 'rotate' : 'use', removed };
+  const ids = [current.keyId, current.loginsKeyId];
+  if (ids.every((id) => held.includes(id))) return { action: removed.length ? 'rotate' : 'use', removed };
   const alive = Object.entries(holders).some(
-    ([d, ids]) => d !== me && listed.has(d) && ids.includes(current.keyId)
+    ([d, have]) => d !== me && listed.has(d) && have.includes(current.keyId)
   );
   if (alive || (current.by !== me && listed.has(current.by))) return { action: 'wait', removed };
   return { action: 'create', removed };
 }
 
 /**
+ * Who gets a key of `scope`: listed Devices with a box. The full key goes only to a box that asks
+ * for it on a Device the Vault doesn't list as a phone (`phones`).
+ */
+export function mayHold({ box, scope, phones }) {
+  if (scope === 'logins') return true;
+  return box.scope === 'all' && !phones.has(box.device);
+}
+
+/**
  * The Devices to seal the current key to: listed, with a box, not this one, and without a key
  * record for that key sealed to the box they have now.
  */
-export function sealTargets({ me, devices, boxes, keyRecords, keyId }) {
+export function sealTargets({ me, devices, boxes, keyRecords, keyId, scope = 'logins', phones = new Set() }) {
   const listed = new Set(devices);
   const have = new Map(
     keyRecords.filter((r) => r.keyId === keyId).map((r) => [r.device, r.box])
   );
   return boxes
-    .filter((b) => b.device !== me && listed.has(b.device) && have.get(b.device) !== b.box)
+    .filter((b) => b.device !== me && listed.has(b.device) && have.get(b.device) !== b.box && mayHold({ box: b, scope, phones }))
     .map((b) => ({ device: b.device, box: b.box }));
 }
 

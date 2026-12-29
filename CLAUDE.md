@@ -1209,10 +1209,12 @@ setting, whose Off asks too; ADR-0056 amendment). Any new way to read a saved pa
 **Sealed sync between computers** (ADR-0056 amendment, 2026-12-28): saved passwords (and the Never
 list), passkeys and AI Secrets sync between the user's own computers as `/.vault/sealed/` records that
 only those computers can open. Each computer publishes an X25519 box (`boxes/<deviceKey>.json`, its
-secret half wrapped by `safeStorage` in `<userData>/sealed-sync.json`); a sync key is sealed to each
-box (`keys/<deviceKey>/<keyId>.json`, `current.json` names the one in use); every item is a secretbox
-under a keyed-hash id (`items/<id>.json`). A computer gone from `/.vault/devices/` makes the next one
-rotate the key. Rules, crypto and three-way merge `shared/sealed-sync.mjs`; the round
+secret half wrapped by `safeStorage` in `<userData>/sealed-sync.json`); two keys, the logins key and
+the full key (passkeys, Secrets), are sealed to each box that may hold them (`keys/<deviceKey>/<keyId>.json`
+with its `scope`, `current.json` names both): never the full key to a phone (`mayHold`, a box's `scope`
+and the Device record's platform, remembered once seen). Every item is a secretbox under the key of its scope and a
+keyed-hash id (`items/<id>.json`). A Device gone from `/.vault/devices/` makes the next computer
+rotate both keys. My Library's Copy clears the clipboard after a minute (`app/bg/passwords/clipboard.ts`). Rules, crypto and three-way merge `shared/sealed-sync.mjs`; the round
 `shared/sealed-sync-engine.mjs` (both Bare-safe, sodium passed in, so the phone can join with no
 migration); desktop wiring `app/bg/lib/sealed-sync.ts` over each store's `syncList`/`applySynced`;
 switch `sealed_sync` (`library/js/com/sealed-sync.js`). Tests `tests/unit/sealed-sync.test.js`. Phones
