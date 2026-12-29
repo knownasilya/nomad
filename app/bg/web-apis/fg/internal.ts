@@ -16,6 +16,7 @@ import passkeysManifest from '../manifests/internal/passkeys';
 import passwordsManifest from '../manifests/internal/passwords';
 import machinesManifest from '../manifests/internal/machines';
 import dictationManifest from '../manifests/internal/dictation';
+import sidebarWidgetsManifest from '../manifests/internal/sidebar-widgets';
 import objectsDevtoolsManifest from '../manifests/internal/objects-devtools';
 import browserImportManifest from '../manifests/internal/browser-import';
 import webmcpDevtoolsManifest from '../manifests/internal/webmcp';
@@ -48,6 +49,7 @@ export const setup = function (rpc) {
   const passwordsRPC = rpc.importAPI('passwords', passwordsManifest, opts);
   const machinesRPC = rpc.importAPI('machines', machinesManifest, opts);
   const dictationRPC = rpc.importAPI('dictation', dictationManifest, opts);
+  const sidebarWidgetsRPC = rpc.importAPI('sidebar-widgets', sidebarWidgetsManifest, opts);
   const objectsDevtoolsRPC = rpc.importAPI('objects-devtools', objectsDevtoolsManifest, opts);
   const browserImportRPC = rpc.importAPI('browser-import', browserImportManifest, opts);
   const webmcpRPC = rpc.importAPI('webmcp-devtools', webmcpDevtoolsManifest, opts);
@@ -100,6 +102,9 @@ export const setup = function (rpc) {
   internal.dictation = Object.assign({}, dictationRPC);
   internal.dictation.watch = () => fromEventStream(dictationRPC.watch());
   internal.dictation.start = (id, lang) => fromEventStream(dictationRPC.start(id, lang));
+  // Widgets pinned to the sidebar (ADR-0060 amendment 2): site info, the home page and the shelf.
+  internal.sidebarWidgets = Object.assign({}, sidebarWidgetsRPC);
+  internal.sidebarWidgets.watch = () => fromEventStream(sidebarWidgetsRPC.watch());
   internal.browserImport = Object.assign({}, browserImportRPC);
   internal.webmcp = Object.assign({}, webmcpRPC);
   internal.webmcp.watch = () => fromEventStream(webmcpRPC.watch());

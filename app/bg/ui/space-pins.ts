@@ -4,7 +4,8 @@
 // new tab page use — so pinning on one Device pins on all of them.
 //
 // The tab manager (tabs/manager.ts) draws them as tiles at the top of the sidebar and binds each
-// pinned tab to its pin. 'changed' fires with { spaceId } when a Space's pins change.
+// pinned tab to its pin. 'changed' fires with { spaceId } when a Space's pins change, and
+// 'drive-update' with { spaceId } whenever the drive they're in changes.
 
 import { EventEmitter } from 'events';
 import b4a from 'b4a';
@@ -106,7 +107,12 @@ async function readPins(sess): Promise<string[]> {
 function watch(e: Entry, sess, spaceId: number) {
   const base = sess?.base;
   if (!base || base === e.base) return;
-  const onUpdate = () => scheduleRefresh(spaceId);
+  const onUpdate = () => {
+    scheduleRefresh(spaceId);
+    // Others that keep a file in the same drive (./sidebar-widgets.ts) read it again on this, so
+    // the drive has one watcher.
+    events.emit('drive-update', { spaceId });
+  };
   if (e.base && e.onUpdate) e.base.removeListener('update', e.onUpdate);
   e.base = base;
   e.onUpdate = onUpdate;

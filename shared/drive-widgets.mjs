@@ -3,8 +3,12 @@
 //   "widgets": [
 //     { "id": "latest", "title": "Latest posts", "src": "/widgets/latest.html",
 //       "refresh": "live" | "polled" | "static", "interval": 900, "height": 240, "wide": false,
-//       "description": "…", "reload": true }
+//       "description": "…", "reload": true,
+//       "sidebar": { "src": "/widgets/latest-compact.html", "height": 140 } }
 //   ]
+//
+// `sidebar` is optional: a smaller page, or height, for when the widget is pinned to the sidebar
+// (shared/sidebar-widgets.mjs). Without it the sidebar shows `src`, at most SIDEBAR_MAX_HEIGHT tall.
 //
 // The user adds one to a Space's home page (nomad://desktop) from site info or the page's own
 // picker. It is a card (shared/home-layout.mjs) whose record carries `widget` instead of a program,
@@ -40,6 +44,8 @@ export const DEFAULT_INTERVAL = 900
 export const MIN_HEIGHT = 80
 export const MAX_HEIGHT = 600
 export const DEFAULT_HEIGHT = 200
+// In the sidebar, where a widget is the sidebar's width (144–464 px), it is at most this tall.
+export const SIDEBAR_MAX_HEIGHT = 320
 
 // A live widget is loaded again at most this often, however often its drive changes.
 export const LIVE_RELOAD_MS = 10000
@@ -98,7 +104,7 @@ export function cleanSrc(src) {
 /**
  * One widget as a manifest lists it, cleaned, or null when it can't be one (no id, no page).
  * @param {any} w
- * @returns {null | { id: string, title: string, description?: string, src: string, refresh: string, interval?: number, height: number, wide?: true, reload?: false }}
+ * @returns {null | { id: string, title: string, description?: string, src: string, refresh: string, interval?: number, height: number, wide?: true, reload?: false, sidebar?: { src?: string, height?: number } }}
  */
 export function cleanWidget(w) {
   if (!w || typeof w !== 'object' || Array.isArray(w)) return null
@@ -114,7 +120,26 @@ export function cleanWidget(w) {
   out.height = clamp(w.height, MIN_HEIGHT, MAX_HEIGHT, DEFAULT_HEIGHT)
   if (w.wide === true) out.wide = true
   if (refresh === 'live' && w.reload === false) out.reload = false
+  const sidebar = cleanSidebar(w.sidebar)
+  if (sidebar) out.sidebar = sidebar
   return out
+}
+
+/**
+ * A widget's `sidebar`: its own page and height for the sidebar, each optional. Null when it says
+ * nothing usable.
+ * @param {any} s
+ * @returns {null | { src?: string, height?: number }}
+ */
+export function cleanSidebar(s) {
+  if (!s || typeof s !== 'object' || Array.isArray(s)) return null
+  /** @type {{ src?: string, height?: number }} */
+  const out = {}
+  const src = cleanSrc(s.src)
+  if (src) out.src = src
+  const height = clamp(s.height, MIN_HEIGHT, SIDEBAR_MAX_HEIGHT, null)
+  if (height != null) out.height = height
+  return out.src || out.height ? out : null
 }
 
 /**

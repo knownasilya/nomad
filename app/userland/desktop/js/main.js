@@ -1350,6 +1350,8 @@ class DesktopApp extends LitElement {
             click: () => this.renderRoot.querySelector(`[data-card="${card.id}"] home-drive-widget`)?.refresh(),
           }
         : undefined,
+      // The same widget on the Space's shelf in the sidebar (ADR-0060 amendment 2).
+      widget && !widget.gone ? { label: 'Pin to Sidebar', click: () => this.onPinWidgetToSidebar(card) } : undefined,
       job ? { label: 'Open the Job', click: () => (location.href = jobUrl(job.id)) } : undefined,
       job ? { label: 'Run the Job Now', enabled: !job.running, click: () => this.onRunJob(job) } : undefined,
       chat && !job
@@ -1362,6 +1364,16 @@ class DesktopApp extends LitElement {
       { type: 'separator' },
       { label: 'Remove from Home', click: () => this.onRemoveCard(card) },
     ]);
+  }
+
+  async onPinWidgetToSidebar(card) {
+    const w = card.widget;
+    try {
+      const res = await nomad.sidebarWidgets.pin(`hyper://${w.drive}/`, w.id);
+      toast.create(res?.added === false ? `“${card.title}” is in the sidebar already` : `Pinned “${card.title}” to the sidebar`);
+    } catch (e) {
+      toast.create(e.message || String(e), 'error');
+    }
   }
 
   async onRemoveCard(card) {

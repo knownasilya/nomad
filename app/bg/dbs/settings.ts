@@ -19,6 +19,7 @@ const JSON_ENCODED_SETTINGS = [
   'url_routing_rules',
   'search_sources',
   'linux_machines',
+  'sidebar_widgets_folded',
 ];
 
 // Settings that are always global (never per-space)
@@ -213,6 +214,9 @@ export const setup = async function (opts: { userDataPath: string; homePath?: st
     // Air Traffic Control: ordered list of { id, pattern, spaceId, enabled } rules that send a
     // new tab's URL to a specific Space instead of the window's active one (bg/ui/tabs/manager.ts).
     url_routing_rules: [],
+    // Per Space (not in GLOBAL_SETTINGS), this computer only: the keys (drive/id) of the widgets
+    // pinned to the sidebar that are folded here (bg/ui/sidebar-widgets.ts, shared/sidebar-widgets.mjs).
+    sidebar_widgets_folded: [],
     // Share this Device's open tabs with the user's other Devices through the Vault
     // (bg/ui/open-tabs.js). Settings → Devices turns it off; off also removes them from the Vault.
     sync_open_tabs: 1,

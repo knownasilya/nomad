@@ -8,6 +8,7 @@ import { fromEventStream } from '../../bg/web-apis/fg/event-target';
 import { pinTiles, pinTooltipUrl } from '../../../shared/pins.mjs';
 import { folderView, folderName, parentFolder } from '../../../shared/bookmark-folders.mjs';
 import { devicesInSpace } from '../../../shared/open-tabs.mjs';
+import { shelfMaxHeight } from '../../../shared/sidebar-widgets.mjs';
 import { personaAvatar, personaAvatarCSS } from './spaces-dropdown';
 import './download-card';
 import {
@@ -118,6 +119,11 @@ class ShellWindowSidebar extends LitElement {
       // The active Space's pinned pages, [{ href, title }] (bg/ui/space-pins.ts)
       pins: { type: Array },
       pinsWritable: { type: Boolean },
+      // The active Space's widgets pinned to the sidebar, { count, height } (bg/ui/sidebar-widgets.ts).
+      // The sidebar keeps a gap that tall under the pins; bg's shelf view is drawn over it.
+      shelf: { type: Object },
+      // The tallest the gap may be now (shelfMaxHeight), measured after each layout
+      _shelfMax: { state: true },
       spaces: { type: Array },
       activeSpace: { type: Object },
       activePersona: { type: Object }, // the Space's Persona (ADR-0031), on the Spaces button
@@ -155,6 +161,11 @@ class ShellWindowSidebar extends LitElement {
     this.tabs = [];
     this.pins = [];
     this.pinsWritable = true;
+    this.shelf = { count: 0, height: 0 };
+    this._shelfMax = 0;
+    this._shelfSent = undefined; // the rectangle last sent to bg (null: none)
+    this._shelfFrame = 0;
+    this._onShelfLayout = () => this._placeShelfSoon();
     // The pin tile being dragged (its href), while one is.
     this.draggedPinHref = null;
     this._pinTip = null;
@@ -276,7 +287,7 @@ class ShellWindowSidebar extends LitElement {
           ${this._renderViewSwitcher()} ${this._renderSearch()}
           ${this.view === 'tabs'
             ? html`
-                ${this._renderPins(tiles, words)}
+                ${this._renderPins(tiles, words)} ${this._renderShelf(words)}
                 <button
                   class="new-tab-inline"
                   title="New tab"
@@ -397,6 +408,54 @@ class ShellWindowSidebar extends LitElement {
           : ''}
       </div>
     `;
+  }
+
+  // The gap for the widgets pinned to the sidebar (ADR-0060 amendment 2). Nothing is drawn in it
+  // here: bg puts the shelf's own view over it (subwindows/sidebar-shelf.ts), since a drive's page
+  // must never run inside the shell window. Not while searching, and only in the Tabs view.
+  _renderShelf(words = []) {
+    if (!this._shelfShown(words)) return '';
+    const max = this._shelfMax || 160;
+    const height = Math.max(0, Math.min(Number(this.shelf.height) || 0, max));
+    return html`
+      <div class="widget-shelf" style=${styleMap({ height: `${height}px` })}></div>
+      <div class="tab-separator"></div>
+    `;
+  }
+
+  _shelfShown(words = queryWords(this._query)) {
+    return this.view === 'tabs' && !words.length && (this.shelf?.count || 0) > 0;
+  }
+
+  // Send the gap's place to bg once a frame, and only when it moved or changed size.
+  _placeShelfSoon() {
+    if (this._shelfFrame) return;
+    this._shelfFrame = requestAnimationFrame(() => {
+      this._shelfFrame = 0;
+      this._placeShelf();
+    });
+  }
+
+  _placeShelf() {
+    const gap = this.isConnected ? this.shadowRoot?.querySelector('.widget-shelf') : null;
+    let rect = null;
+    if (gap) {
+      const r = gap.getBoundingClientRect();
+      const bar = this.shadowRoot.querySelector('.sidebar')?.getBoundingClientRect();
+      const tabs = this.shadowRoot.querySelector('.sidebar-tabs')?.getBoundingClientRect();
+      if (bar && tabs) {
+        const below = tabs.top - r.bottom + (bar.bottom - tabs.bottom);
+        const max = shelfMaxHeight(bar.height, r.top - bar.top, below);
+        if (max !== this._shelfMax) this._shelfMax = max;
+      }
+      if (r.width > 0 && r.height > 0) {
+        rect = { x: r.left, y: r.top, width: r.width, height: r.height };
+      }
+    }
+    const key = rect ? `${Math.round(rect.x)},${Math.round(rect.y)},${Math.round(rect.width)},${Math.round(rect.height)}` : null;
+    if (key === this._shelfSent) return;
+    this._shelfSent = key;
+    bg.views.setSidebarShelfBounds(rect).catch(() => {});
   }
 
   // The hovered pin's name and address. A title attribute's native tooltip doesn't show here: the
@@ -575,6 +634,7 @@ class ShellWindowSidebar extends LitElement {
   }
 
   updated(changedProperties) {
+    this._placeShelfSoon();
     if (this.editingGroupId) {
       const input = this.shadowRoot.querySelector('.group-name-input');
       if (input) {
@@ -637,10 +697,24 @@ class ShellWindowSidebar extends LitElement {
     super.connectedCallback();
     // the element goes away while the sidebar is collapsed: pick the view back up on expand
     if (this.view !== 'tabs') this._startView(this.view);
+    // The shelf's gap moves with the window and the sidebar's width.
+    window.addEventListener('resize', this._onShelfLayout);
+    this._shelfObserver = new ResizeObserver(this._onShelfLayout);
+    this._shelfObserver.observe(this);
   }
 
   disconnectedCallback() {
     super.disconnectedCallback();
+    window.removeEventListener('resize', this._onShelfLayout);
+    this._shelfObserver?.disconnect();
+    this._shelfObserver = null;
+    cancelAnimationFrame(this._shelfFrame);
+    this._shelfFrame = 0;
+    // A collapsed or hidden sidebar has no gap, so the shelf leaves the window.
+    if (this._shelfSent !== null) {
+      this._shelfSent = null;
+      bg.views.setSidebarShelfBounds(null).catch(() => {});
+    }
     this._stopView();
     this._hideClosedTab();
   }
@@ -1497,6 +1571,12 @@ class ShellWindowSidebar extends LitElement {
     );
     let top = tile.bottom + 6;
     if (top + tip.height > window.innerHeight - 6) top = tile.top - 6 - tip.height;
+    // The shelf of widgets is a view over the sidebar, so a tip under the tiles would be hidden
+    // behind it: put the tip over the tile instead.
+    const shelf = this.shadowRoot.querySelector('.widget-shelf')?.getBoundingClientRect();
+    if (shelf && shelf.height > 0 && top < shelf.bottom && top + tip.height > shelf.top) {
+      top = Math.max(6, tile.top - 6 - tip.height);
+    }
     tipEl.style.left = `${left}px`;
     tipEl.style.top = `${top}px`;
     tipEl.classList.add('shown');
@@ -1921,6 +2001,12 @@ ShellWindowSidebar.styles = css`
 
   .pin-audio:hover {
     background: var(--bg-color--tab-close--hover);
+  }
+
+  /* the gap the widgets pinned to the sidebar are drawn over (_renderShelf) */
+  .widget-shelf {
+    flex: none;
+    margin: 0 -2px;
   }
 
   .tab-separator {
