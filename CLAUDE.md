@@ -93,6 +93,9 @@ message reaches the model (the polyfill's `executeTool` rejects with a bare `Ope
 `search` on a local turn with page tools enabled. `execute` calls one as `nomad.page.<registeredName>(params)`.
 The host invokes it as `page_<name>` through `invokePageTool`, gated once per origin by the
 `webmcpTools:<origin>` permission. **Local path only** — page tools are never sent over the AI Bridge.
+The polyfill watches the page for `<form toolname>` tools by reading every element after each change, so
+`model-context.js` gives it a throttled `MutationObserver` of its own (`webmcp-form-watch.ts`, injected by
+`toString()`: keep it self-contained); a form added to a page becomes a tool within about a second.
 This is a web-platform API, so the sync triad above does not apply; the touchpoints are the
 `## Page-provided tools (WebMCP)` section of `API_REFERENCE` (guide id `webmcp`), a `Document`/`Navigator`
 block in `nomad-dts.js`, and `nomad.dev/src/content/docs/docs/api/developers/webmcp.md`.
@@ -236,6 +239,14 @@ helpers live in `nomad/shared/fs-core.mjs` and are shared byte-for-byte with mob
 `tests/unit/fs-core-golden.test.js`. **Never** change the record/op shape without bumping
 `FS_FORMAT_VERSION`, regenerating the golden, and keeping both runtimes' dep pins identical, or
 replication fails with `DECODING_ERROR`.
+
+### Sync pauses for input
+
+The main process's JavaScript runs on the thread that routes clicks, keys and scrolling, and Autobase
+applies synced changes as one long run of promise continuations. Every `new Autobase` in
+`bg/hyper/autobases.ts` gets `backoff: syncYield` (`bg/hyper/sync-yield.ts`), which gives the event loop a
+turn every 8 ms, one drive a turn. Keep it on any new `new Autobase` in the main process
+(`tests/unit/sync-yield.test.js`).
 
 ### Internal backend dispatch (bg only — userland never sees this)
 

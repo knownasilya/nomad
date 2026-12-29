@@ -776,9 +776,12 @@ function renderList() {
   }
   const items = [];
   // A new note shows at the top until it's saved.
-  if (draft && !draft.id) items.push(noteItem({ id: null, body: draft.body, updatedAt: null }));
-  // The open note shows what's typed, not the last saved text.
-  const item = (n) => noteItem(draft && draft.id === n.id ? { ...n, body: draft.body } : n);
+  const drawn = new Set();
+  const item = (n) => {
+    drawn.add(n.id);
+    return listItem(draft && draft.id === n.id ? openItem() : n);
+  };
+  if (draft && !draft.id) items.push(item(openItem()));
   const notes = visibleNotes();
   const inSpace = notes.filter((n) => n.space);
   const everywhere = notes.filter((n) => !n.space);
@@ -792,7 +795,47 @@ function renderList() {
   if (!items.length) {
     items.push(el('div', { class: 'list-msg' }, [state.query || state.topics.length ? 'No notes match.' : 'No notes yet.']));
   }
-  listEl.replaceChildren(...items);
+  placeItems(listEl, items);
+  for (const id of itemCache.keys()) if (!drawn.has(id)) itemCache.delete(id);
+}
+
+// Redraw only the open note's row, for typing: the other rows don't change.
+function renderOpenItem() {
+  const old = draft && itemCache.get(draft.id)?.el;
+  if (!old || !old.isConnected) return renderList();
+  const row = listItem(openItem());
+  if (row !== old) old.replaceWith(row);
+}
+
+// The open note as its row shows it: what's typed, not the last saved text.
+function openItem() {
+  if (!draft.id) return { id: null, body: draft.body, updatedAt: null };
+  const saved = state.notes.find((n) => n.id === draft.id);
+  return { ...(saved || { id: draft.id, updatedAt: null }), body: draft.body };
+}
+
+// A note's row, the one already drawn while nothing it shows has changed. Drawing hundreds of rows
+// again on each key made typing slow.
+const itemCache = new Map(); // note id (null: the unsaved one) -> { key, body, el }
+function listItem(n) {
+  const current = !!draft && draft.id === n.id;
+  const key = JSON.stringify([n.updatedAt ? relativeDate(n.updatedAt) : 'Now', current, state.query, topicsOf(n)]);
+  const had = itemCache.get(n.id);
+  if (had && had.key === key && had.body === n.body) return had.el;
+  const row = noteItem(n);
+  itemCache.set(n.id, { key, body: n.body, el: row });
+  return row;
+}
+
+// Make `parent` hold exactly `items`, in order, leaving rows already in their place alone.
+function placeItems(parent, items) {
+  const keep = new Set(items);
+  for (const child of [...parent.children]) if (!keep.has(child)) child.remove();
+  let at = parent.firstChild;
+  for (const item of items) {
+    if (item === at) at = at.nextSibling;
+    else parent.insertBefore(item, at);
+  }
 }
 
 // While searching, the line under the title is the one that matched, and the words are marked.
@@ -866,7 +909,7 @@ function renderEditor() {
       draft.body = text;
       dirty = true;
       setSaveMsg('idle', '');
-      renderList();
+      renderOpenItem();
       updateTitle();
       renderClearDone();
       scheduleSave();
@@ -961,7 +1004,7 @@ function bindLive(conn) {
     onChange: (t) => {
       // Anyone's edit: this tab's, another Device's, or the AI's. The session saves them.
       draft.body = t;
-      renderList();
+      renderOpenItem();
       updateTitle();
       renderClearDone();
     },
@@ -976,7 +1019,7 @@ function bindLive(conn) {
   renderClearDone();
   if (draft.body !== text) {
     draft.body = text;
-    renderList();
+    renderOpenItem();
     updateTitle();
   }
 }

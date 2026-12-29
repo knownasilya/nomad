@@ -26,6 +26,7 @@ import modelContextManifest from '../../bg/web-apis/manifests/external/model-con
 // The polyfill's standalone IIFE, inlined as text — it must run in the main world, which we
 // can only reach through webFrame.executeJavaScript(<source string>).
 import polyfillIifeSource from '@mcp-b/webmcp-polyfill/iife?raw';
+import { makeFormWatchObserver } from './webmcp-form-watch';
 
 const RPC_OPTS = { timeout: false, errors };
 const PUBLISH_DEBOUNCE_MS = 50;
@@ -141,9 +142,15 @@ export function setupModelContext() {
 
   webFrame
     .executeJavaScript(
-      polyfillIifeSource + '\n;' + NAVIGATOR_FALLBACK + MAIN_WORLD_BOOTSTRAP,
+      polyfillSource() + '\n;' + NAVIGATOR_FALLBACK + MAIN_WORLD_BOOTSTRAP,
     )
     .catch((err) => warn('main-world injection failed', err));
+}
+
+// The polyfill, with its MutationObserver swapped for one that reads the page far less often
+// (webmcp-form-watch.ts). Only the polyfill's own code sees it; the page keeps the real one.
+function polyfillSource() {
+  return `(function (MutationObserver) {${polyfillIifeSource}\n})((${makeFormWatchObserver.toString()})(window));`;
 }
 
 // The old draft put the context on `navigator.modelContext`; the current one has it only on
