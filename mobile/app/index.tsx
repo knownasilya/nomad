@@ -34,6 +34,7 @@ import Devices from '../components/Devices'
 import SpaceSwitcher, { type InvitePreview } from '../components/SpaceSwitcher'
 import InviteSheet, { type InviteSpace } from '../components/InviteSheet'
 import HouseholdContacts from '../components/HouseholdContacts'
+import Passwords from '../components/Passwords'
 import Settings from '../components/Settings'
 import Logs from '../components/Logs'
 import UpdateBanner from '../components/UpdateBanner'
@@ -51,6 +52,7 @@ import { aiPromptText } from '../lib/aiPrompts'
 import AiPromptSheet, { type AiPrompt } from '../components/AiPromptSheet'
 import PersonaLogin from '../components/PersonaLogin'
 import { useJobNotifications } from '../lib/useJobNotifications'
+import { useSealedSyncKey } from '../lib/sealedSyncKey'
 import { useMessageNotifications } from '../lib/useMessageNotifications'
 import { useChatNotifications } from '../lib/useChatNotifications'
 import { useInviteJoins } from '../lib/useInviteJoins'
@@ -119,7 +121,7 @@ type Kind = 'home' | 'web' | 'hyper'
 // sits on top of it, and back closes only the top one.
 type Screen =
   | { name: 'library'; page?: LibraryPage } // page: the one to open on, e.g. from the Spaces card
-  | { name: 'reader' | 'devices' | 'settings' | 'logs' | 'hosting' | 'devtools' | 'personas' | 'contacts' }
+  | { name: 'reader' | 'devices' | 'settings' | 'logs' | 'hosting' | 'devtools' | 'personas' | 'contacts' | 'passwords' }
   | { name: 'assets'; assetId?: string; folder?: string; tag?: string } // a file, folder or tag to open, e.g. from a link in an AI answer or a note
   | { name: 'notes'; noteId?: string } // noteId: the note to open, e.g. the one a followed link was in
   | { name: 'jobs'; jobId?: string; runId?: string } // a tapped Job notification opens its run
@@ -526,6 +528,8 @@ export default function Browser () {
   useChatNotifications(backend, (at) => openScreen({ name: 'chat', at }), () => chatLooking.current)
   // Calendar reminders scheduled a week ahead; a tap opens that day.
   useCalendarReminders(backend, (day) => openScreen({ name: 'calendar', day }))
+  // The keystore's key to the phone's copy of the user's passwords (backend/lib/sealed-sync.mjs).
+  useSealedSyncKey(backend)
 
   // Spaces — each has its own Root Drive; bookmarks/history/drives are scoped to the active space.
   const spacesApi = useSpaces(backend)
@@ -2409,6 +2413,14 @@ export default function Browser () {
         onVaultChange={backend.onVaultChange}
         space={spacesApi.activeSpace.rootDriveKey || undefined}
         spaceName={spacesApi.activeSpace.name}
+        onOpenDevices={() => openScreen({ name: 'devices' })}
+      />
+
+      <Passwords
+        visible={isOpen('passwords')}
+        onClose={() => closeScreenNamed('passwords')}
+        apps={backend.apps}
+        onVaultChange={backend.onVaultChange}
         onOpenDevices={() => openScreen({ name: 'devices' })}
       />
 

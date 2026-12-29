@@ -111,6 +111,12 @@
         }
       ],
       [
+        "expo-secure-store"
+      ],
+      [
+        "expo-local-authentication"
+      ],
+      [
         "expo-notifications",
         {
           "color": "#0f2747"

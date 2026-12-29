@@ -34,7 +34,7 @@ const PAGES: { key: Page; label: string }[] = [
 
 // The screens More lists, grouped like desktop's My Library sidebar (#295). They left the browser
 // menu, which keeps only the apps.
-export type LibraryScreen = 'personas' | 'contacts' | 'jobs' | 'devices' | 'settings'
+export type LibraryScreen = 'personas' | 'contacts' | 'jobs' | 'passwords' | 'devices' | 'settings'
 const MORE: { title: string; rows: { key: LibraryScreen | 'downloads'; label: string; subtitle: string; icon: IconName }[] }[] = [
   {
     title: 'People',
@@ -46,6 +46,10 @@ const MORE: { title: string; rows: { key: LibraryScreen | 'downloads'; label: st
   {
     title: 'Automation',
     rows: [{ key: 'jobs', label: 'AI Jobs', subtitle: 'Prompts your AI runs by itself', icon: 'clock' }]
+  },
+  {
+    title: 'Passwords and keys',
+    rows: [{ key: 'passwords', label: 'Passwords', subtitle: 'Saved on your computers, kept here sealed', icon: 'key' }]
   },
   {
     title: 'Activity',

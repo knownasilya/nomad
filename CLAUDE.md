@@ -1227,7 +1227,7 @@ Touch ID first (`app/bg/passwords/unlock.ts`, one Touch ID lasts `UNLOCK_MS`, th
 setting, whose Off asks too; ADR-0056 amendment). Any new way to read a saved password goes through
 `unlock.ensure`.
 
-**Sealed sync between computers** (ADR-0056 amendment, 2026-12-28): saved passwords (and the Never
+**Sealed sync between Devices** (ADR-0056 amendment, 2026-12-28): saved passwords (and the Never
 list), passkeys and AI Secrets sync between the user's own computers as `/.vault/sealed/` records that
 only those computers can open. Each computer publishes an X25519 box (`boxes/<deviceKey>.json`, its
 secret half wrapped by `safeStorage` in `<userData>/sealed-sync.json`); two keys, the logins key and
@@ -1238,8 +1238,14 @@ keyed-hash id (`items/<id>.json`). A Device gone from `/.vault/devices/` makes t
 rotate both keys. My Library's Copy clears the clipboard after a minute (`app/bg/passwords/clipboard.ts`). Rules, crypto and three-way merge `shared/sealed-sync.mjs`; the round
 `shared/sealed-sync-engine.mjs` (both Bare-safe, sodium passed in, so the phone can join with no
 migration); desktop wiring `app/bg/lib/sealed-sync.ts` over each store's `syncList`/`applySynced`;
-switch `sealed_sync` (`library/js/com/sealed-sync.js`). Tests `tests/unit/sealed-sync.test.js`. Phones
-and Peers publish no box and get nothing. A new kind of item is a `COLLECTIONS` entry plus a store's
+switch `sealed_sync` (`library/js/com/sealed-sync.js`). Tests `tests/unit/sealed-sync.test.js`. Peers
+publish no box and get nothing. The phone joins with the logins key only (`scope: 'logins'`, ADR-0056 amendment):
+`mobile/backend/lib/sealed-sync.mjs` (`RPC_APPS` `passwords`) keeps its copy sealed under a key from
+Android's keystore that the UI hands over in memory (`mobile/lib/sealedSyncKey.ts`, expo-secure-store),
+`locked` until then; `mobile/components/Passwords.tsx` asks the phone's lock before Show/Copy, sets
+`FLAG_SECURE` before its Modal opens, shows a password in a sheet (never an Alert) and copies one marked
+sensitive and cleared after a minute (`mobile/modules/nomad-secure-window`, `mobile/lib/sensitive.ts`). Tests
+`tests/unit/mobile-sealed-sync.test.js`. A new kind of item is a `COLLECTIONS` entry plus a store's
 `syncList`/`applySynced`; never put one of these values in the Vault any other way.
 
 ### Sending private data to a site asks first (ADR-0037)

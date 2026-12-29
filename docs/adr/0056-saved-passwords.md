@@ -135,8 +135,8 @@ only ciphertext. The phone joins later with the same records and no migration.
   next computer to sync makes new keys, seals them to the others, deletes the removed one's box and
   key records and re-seals every item. What the removed computer already had stays on it (it can't be
   taken back); it gets nothing new, and its switch says it was removed.
-- **Who gets the key.** Any Device listed in `/.vault/devices/` that published a box. Phones and Peers
-  publish none, so they get nothing. Any Vault writer could publish or replace a box, but only the
+- **Who gets the key.** Any Device listed in `/.vault/devices/` that published a box. Peers publish
+  none, so they get nothing (phones: see the next amendment). Any Vault writer could publish or replace a box, but only the
   user's own Devices write the Vault (the same trust as everything else in it).
 - **The switch.** `sealed_sync`, on by default, on My Library's Passwords, Passkeys and Secrets
   (`<sealed-sync-switch>`, internal `nomad.passwords.getSync`/`setSync`). A computer with no keychain
@@ -146,4 +146,41 @@ only ciphertext. The phone joins later with the same records and no migration.
   Desktop wiring `app/bg/lib/sealed-sync.ts` (runs on Vault changes, local changes, and every 15 s
   while the Vault isn't writable yet); stores' `syncList`/`applySynced`. Tests
   `tests/unit/sealed-sync.test.js` (two and three computers on one in-memory Vault).
-- **Next.** The phone: a keystore-backed store and a box of its own, then the same engine.
+- **Next.** The phone (below).
+
+## Amendment: the phone joins the sealed sync (2026-12-28)
+
+The phone runs the same engine and format, so nothing in the Vault changes and computers need no
+update to sync with it.
+
+- **Box and key.** The phone's backend publishes its own box under its Vault writer key, with
+  `scope: 'logins'`, and gets only the logins key sealed to it (security pass, 2026-12-29). A phone
+  that can't write the Vault (not linked) has no box.
+- **Passwords only.** The phone keeps saved logins and the Never list. Passkeys and secrets are
+  under the full key, which the phone never gets, so it can't open them. It never makes, replaces or
+  hands on a key: a phone alone in the Vault waits for a computer, and a computer makes new keys when
+  a Device is removed. The phone doesn't save new passwords or fill them in pages yet; it shows,
+  copies and deletes them.
+- **Its copy.** `<storage>/sealed-sync.json` holds the engine's state and the logins, sealed whole
+  with `crypto_secretbox` under a local key. The key lives in Android's keystore (expo-secure-store)
+  and reaches the backend only in memory (`passwords`/`setKey`), each time the app starts or comes
+  back. Until then the backend is `locked` and doesn't sync. A copy the key can't open (the keystore
+  was cleared) is dropped whole, state too, so the next round pulls everything again and deletes
+  nothing.
+- **Switch.** "Keep my passwords on this phone" (My Library → More → Passwords), on by default.
+  Off deletes the phone's box and key records and its copy, so the computers seal nothing more to it.
+  No new key is made: the phone is still listed, and the logins key it had went with its copy. Removing the
+  phone in Settings → Devices does make one. Unlinking the phone deletes the copy.
+- **Reading one.** Show and Copy ask for the phone's own lock first (expo-local-authentication); one
+  unlock lasts a minute. A phone with no lock set up doesn't ask.
+- **Off the screen and the clipboard** (security pass, 2026-12-29). While the Passwords screen is
+  open the app's window has `FLAG_SECURE`: no screenshots, screen recording or recent apps preview.
+  React Native's Modal copies the flag from the activity's window when it makes its own, so it is set
+  before the screen opens, and a shown password is in a sheet of the screen, never an Alert (whose
+  window doesn't copy it). A copied password is marked sensitive (`EXTRA_IS_SENSITIVE`, so Android's
+  copy preview and the keyboard's clipboard history leave it out) and cleared after a minute if it
+  is still there, or if the app can't read the clipboard to tell (in the background). Native module
+  `mobile/modules/nomad-secure-window`, used through `mobile/lib/sensitive.ts`.
+- **Code.** `mobile/backend/lib/sealed-sync.mjs` (`RPC_APPS` `passwords`), `mobile/lib/sealedSyncKey.ts`,
+  `mobile/components/Passwords.tsx`, wording `mobile/lib/passwordsView.ts`. Tests
+  `tests/unit/mobile-sealed-sync.test.js` (a phone and a computer on one Vault).
