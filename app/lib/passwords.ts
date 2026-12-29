@@ -265,3 +265,72 @@ export function unlockReason(action: UnlockAction, host?: string | null): string
   if (action === 'copy') return `copy your password${at}`;
   return 'stop asking for Touch ID before using your passwords';
 }
+
+// Saved logins under a sign-in field (the list a click in the field opens)
+// =
+
+/** The most logins the list shows at once; the rest scroll. */
+export const MAX_SUGGESTIONS = 6;
+export const SUGGESTION_ROW = 46;
+export const SUGGESTION_FOOTER = 37;
+/** Room around the list inside its view, for the shadow (the page's body margin). */
+export const SUGGESTION_MARGIN = 8;
+const SUGGESTION_PADDING = 4;
+const SUGGESTION_MIN_WIDTH = 260;
+const SUGGESTION_MAX_WIDTH = 380;
+
+/**
+ * The logins to list under a username or password field, in loginsFor's order. In a username field
+ * the list narrows to those whose username starts with what is typed (any case); once the field
+ * holds one of them exactly there's nothing left to offer, so it's empty.
+ */
+export function suggestionsFor(
+  logins: Login[],
+  origin: string,
+  siteOf: (host: string) => string | null,
+  typed = ''
+): Array<Login & { other: boolean }> {
+  const all = loginsFor(logins, origin, siteOf);
+  const t = (typed || '').trim().toLowerCase();
+  if (!t) return all;
+  if (all.some((l) => l.username.toLowerCase() === t)) return [];
+  return all.filter((l) => l.username.toLowerCase().startsWith(t));
+}
+
+export interface Rect {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+/**
+ * Where the list goes, in the window's content coordinates: under the field (or above it when it
+ * doesn't fit below), as wide as the field within limits, kept inside the page's view. `field` is
+ * the field's box in the page's CSS pixels, `zoom` the page's zoom factor, `pane` the page's view.
+ * The bounds include SUGGESTION_MARGIN on each side for the shadow.
+ */
+export function suggestionBounds(o: {
+  field: { left: number; top: number; bottom: number; width: number };
+  zoom: number;
+  pane: Rect;
+  rows: number;
+}): Rect {
+  const z = o.zoom > 0 ? o.zoom : 1;
+  const m = SUGGESTION_MARGIN;
+  const rows = Math.max(1, Math.min(MAX_SUGGESTIONS, o.rows));
+  const listH = rows * SUGGESTION_ROW + SUGGESTION_FOOTER + SUGGESTION_PADDING * 2 + 2;
+  const height = listH + m * 2;
+  const fieldW = o.field.width * z;
+  const listW = Math.min(Math.max(fieldW, SUGGESTION_MIN_WIDTH), SUGGESTION_MAX_WIDTH, Math.max(o.pane.width - m * 2, 0));
+  const width = listW + m * 2;
+
+  const left = o.pane.x + o.field.left * z;
+  const below = o.pane.y + o.field.bottom * z + 2;
+  const above = o.pane.y + o.field.top * z - 2 - listH;
+  const paneBottom = o.pane.y + o.pane.height;
+  let y = below + listH <= paneBottom || above < o.pane.y ? below : above;
+  let x = Math.min(left, o.pane.x + o.pane.width - listW - m);
+  x = Math.max(x, o.pane.x + m);
+  return { x: Math.round(x - m), y: Math.round(y - m), width: Math.round(width), height: Math.round(height) };
+}

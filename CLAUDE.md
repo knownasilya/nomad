@@ -1214,8 +1214,11 @@ sealed sync (Saved passwords, below); no API returns one. My Library → Passkey
 
 ### Saved passwords (ADR-0056)
 
-Nomad offers to save a password when a sign-in form is sent and fills or suggests one from the
-password field's right-click menu. Rules (origins, which login fits, `passwordrules`/`minlength`/
+Nomad offers to save a password when a sign-in form is sent, lists the site's saved logins under a
+sign-in field the user clicks in, and fills or suggests one from the field's right-click menu. The
+list is drawn by bg in a view of its own over the page (`app/bg/ui/subwindows/login-suggestions.ts`,
+page `app/fg/login-suggestions/`), never in the page's DOM, and shows usernames only; the preload
+forwards the arrow keys, Enter and Escape while it shows (ADR-0056 amendment, 2026-12-29). Rules (origins, which login fits, `passwordrules`/`minlength`/
 `pattern`, the generator) are `app/lib/passwords.ts` (tests `tests/unit/passwords.test.js`); the store is
 `app/bg/passwords/store.ts` (`safeStorage`, `<userData>/passwords.json`; other computers only through
 sealed sync, below); `app/bg/ui/passwords.ts` takes the origin from the IPC's `senderFrame`, opens the

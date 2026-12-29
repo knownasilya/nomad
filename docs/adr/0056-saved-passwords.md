@@ -184,3 +184,29 @@ update to sync with it.
 - **Code.** `mobile/backend/lib/sealed-sync.mjs` (`RPC_APPS` `passwords`), `mobile/lib/sealedSyncKey.ts`,
   `mobile/components/Passwords.tsx`, wording `mobile/lib/passwordsView.ts`. Tests
   `tests/unit/mobile-sealed-sync.test.js` (a phone and a computer on one Vault).
+
+## Amendment: the list of saved logins under a sign-in field (2026-12-29)
+
+Ilya: "when clicking on email/username or password fields the browser should suggest saved inputs".
+This replaces the first "Not done" line for the dropdown; nothing still fills as the page loads.
+
+- **What opens it.** A click in a sign-in field, typing in its username field, or the down arrow
+  there (trusted events only, top frame only). A sign-in field is a password field that isn't
+  `new-password` (and is the form's only one, unless it's marked `current-password`), or the
+  username of a form with one, or a field marked `autocomplete=username` (a sign-in page that asks
+  for the password on the next step). A sign-up form (its password field `new-password`) gets none.
+- **What it shows.** The same logins Fill Password offers (`loginsFor`); in a username field, those
+  whose username starts with what's typed, and none once it holds one exactly (`suggestionsFor`).
+  Usernames only, then Manage Passwords…. It is drawn by bg in a view of its own over the page
+  (`bg/ui/subwindows/login-suggestions.ts`, page `fg/login-suggestions/`), never in the page's DOM,
+  so the site can't read which logins are saved or restyle the list to trick a click. It never takes
+  focus by showing: the preload forwards the arrow keys, Enter (only after an arrow key, so Enter
+  still sends the form otherwise) and Escape while it shows.
+- **A pick** fills like Fill Password: Touch ID where the Mac asks (`unlock.ensure('fill')`), then the
+  preload sets the field and its partner. It closes on a pick, Escape, Tab, focus moving in the page,
+  a scroll, a click anywhere else in the window, the page navigating, or the window moving.
+- **Fill Password fix.** The preload kept the right-clicked field for 3 seconds; a fill that came
+  later (a submenu, then Touch ID) found no field and did nothing. The field the menu was opened on
+  is now kept until the next right-click.
+- Code: rules `suggestionsFor`/`suggestionBounds` in `app/lib/passwords.ts` (tests
+  `tests/unit/passwords.test.js`), `suggestKind` in the preload.

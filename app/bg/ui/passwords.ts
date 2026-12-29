@@ -1,5 +1,6 @@
-// Saved passwords (#303, ADR-0056): asking to save one when the user signs in, and the page context
-// menu's Fill Password and Suggest Strong Password. The page's side is
+// Saved passwords (#303, ADR-0056): asking to save one when the user signs in, the page context
+// menu's Fill Password and Suggest Strong Password, and the list of saved logins under a sign-in
+// field the user clicks in (./subwindows/login-suggestions.ts). The page's side is
 // fg/webview-preload/passwords.ts; the store is ../passwords/store.ts; the rules app/lib/passwords.ts.
 //
 // The site is always read from the frame that sent the sign-in (top frame only), never from the
@@ -14,6 +15,7 @@ import * as unlock from '../passwords/unlock';
 import * as passwordSync from '../lib/sealed-sync';
 import * as P from '../../lib/passwords';
 import * as modals from './subwindows/modals';
+import * as loginList from './subwindows/login-suggestions';
 import * as tabManager from './tabs/manager';
 import * as settingsDb from '../dbs/settings';
 import * as logLib from '../logger';
@@ -31,6 +33,56 @@ export function setup() {
   ipcMain.on('nomad-passwords:submitted', (e, login) => {
     onSubmitted(e, login).catch((err) => logger.warn('Couldn’t offer to save a password', { error: err?.message }));
   });
+  ipcMain.on('nomad-passwords:field', (e, field) => {
+    onField(e, field).catch((err) => logger.warn('Couldn’t list saved logins', { error: err?.message }));
+  });
+  ipcMain.on('nomad-passwords:field-key', (e, k) => {
+    if (k === 'up' || k === 'down' || k === 'enter') loginList.key(e.sender, k);
+  });
+  ipcMain.on('nomad-passwords:field-close', (e) => loginList.hideFor(e.sender));
+  ipcMain.on('nomad-passwords:field-blur', (e) => loginList.ownerBlurred(e.sender));
+}
+
+// A click (or typing, or the down arrow) in a sign-in field: list this site's saved logins under it,
+// or nothing when there are none. Top frame of a showing tab only; the site comes from the frame.
+async function onField(e: Electron.IpcMainEvent, field: any) {
+  const wc = e.sender;
+  const frame = e.senderFrame;
+  if (!frame || frame.parent) return;
+  const origin = P.originOf(frame.url);
+  const kind = field?.kind;
+  const r = field?.rect;
+  const num = (v: any) => (typeof v === 'number' && Number.isFinite(v) ? v : NaN);
+  const rect = r && { left: num(r.left), top: num(r.top), bottom: num(r.bottom), width: num(r.width) };
+  if (!origin || (kind !== 'username' && kind !== 'password') || !rect || Object.values(rect).some(Number.isNaN)) {
+    return loginList.hideFor(wc);
+  }
+  const typed = kind === 'username' && typeof field.typed === 'string' ? field.typed.slice(0, P.MAX_USERNAME) : '';
+  const logins = P.suggestionsFor(await store.list(), origin, siteOf, typed);
+  const tab = tabManager.findTab(wc);
+  const pane = tab?.findPane(wc);
+  const win = tab?.browserWindow;
+  if (!logins.length || !tab || !pane || !win || !tab.isActive || wc.isDestroyed()) {
+    return loginList.hideFor(wc);
+  }
+  const bounds = P.suggestionBounds({ field: rect, zoom: wc.getZoomFactor(), pane: pane.browserView.getBounds(), rows: logins.length });
+  const byId = new Map(logins.map((l) => [l.id, l]));
+  await loginList.show(win, {
+    owner: wc,
+    bounds,
+    items: logins.map((l) => ({ username: l.username, host: l.other ? P.hostOf(l.origin) : null })),
+    ids: logins.map((l) => l.id),
+    onPick: (id) => {
+      const l = byId.get(id);
+      if (l) fill(wc, l, 'list');
+    },
+    onManage: () => openManager(wc),
+  });
+}
+
+function openManager(wc: Electron.WebContents) {
+  const win = tabManager.findContainingWindow(wc);
+  if (win) tabManager.create(win, 'nomad://library/passwords', { setActive: true, adjacentActive: true });
 }
 
 async function offerSave(): Promise<boolean> {
@@ -112,7 +164,7 @@ export async function menuItems(wc: Electron.WebContents, props: Electron.Contex
       label: 'Fill Password',
       submenu: logins.map((l) => ({
         label: `${l.username || 'No username'}${l.other ? ` (${P.hostOf(l.origin)})` : ''}`,
-        click: () => fill(wc, l),
+        click: () => fill(wc, l, 'menu'),
       })),
     });
   }
@@ -123,22 +175,21 @@ export async function menuItems(wc: Electron.WebContents, props: Electron.Contex
       click: () => suggest(wc, ctx.rules, status.ok),
     });
   }
-  items.push({
-    label: 'Manage Passwords…',
-    click: () => {
-      const win = tabManager.findContainingWindow(wc);
-      if (win) tabManager.create(win, 'nomad://library/passwords', { setActive: true, adjacentActive: true });
-    },
-  });
+  items.push({ label: 'Manage Passwords…', click: () => openManager(wc) });
   return items;
 }
 
-async function fill(wc: Electron.WebContents, l: P.Login) {
+// Fill a saved login into the field the context menu was opened on (`from` 'menu') or the one the
+// list of saved logins was open under ('list'). The page side keeps that field for as long as this
+// takes (a submenu, then Touch ID).
+async function fill(wc: Electron.WebContents, l: P.Login, from: 'menu' | 'list') {
   try {
     // Touch ID first, where this Mac has it (passwords/unlock.ts).
     await unlock.ensure('fill', P.hostOf(l.origin));
     const pw = await store.reveal(l.id, { use: true });
-    await callPage(wc, `fill(${JSON.stringify(l.username)}, ${JSON.stringify(pw)})`);
+    if (wc.isDestroyed()) return;
+    const ok = await callPage(wc, `fill(${JSON.stringify(l.username)}, ${JSON.stringify(pw)}, ${JSON.stringify(from)})`);
+    if (!ok) logger.warn('Couldn’t fill a password: the field is gone', { from });
   } catch (err: any) {
     if (err?.name === 'UnlockError') return; // the user cancelled Touch ID
     logger.warn('Couldn’t fill a password', { error: err?.message });

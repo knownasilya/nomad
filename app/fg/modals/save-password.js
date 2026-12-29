@@ -74,7 +74,7 @@ class SavePasswordModal extends LitElement {
           ${p.canSave
             ? html`<p class="hint">
                 Nomad keeps it on this computer, encrypted with its keychain. It doesn’t sync to your other devices. Fill it
-                in by right-clicking the password field.
+                in from the list under the sign-in field, or by right-clicking it.
               </p>`
             : html`<p class="hint"><span class="fas fa-fw fa-exclamation-triangle warn"></span> ${p.reason}</p>`}
         </div>
