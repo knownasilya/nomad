@@ -44,6 +44,9 @@ abstract class CargoAndroidBuild extends DefaultTask {
     'x86_64': 'x86_64-linux-android',
     'x86': 'i686-linux-android'
   ]
+  static final Map<String, String> RUSTFLAGS = [
+    'armeabi-v7a': '-C target-feature=+neon',
+  ]
   // The NDK's clang wrappers are named for the target (armv7a, not armv7) and API level.
   static final Map<String, String> CLANG = [
     'arm64-v8a': 'aarch64-linux-android',
@@ -89,6 +92,9 @@ abstract class CargoAndroidBuild extends DefaultTask {
           environment "CARGO_TARGET_${env}_LINKER", clang
           environment "CC_${triple.replace('-', '_')}", clang
           environment "AR_${triple.replace('-', '_')}", new File(bin, "llvm-ar${win ? '.exe' : ''}").path
+          // tinyasr's inline assembly uses NEON, which Rust's armv7 Android target leaves off (the
+          // NDK's own clang turns it on for armeabi-v7a, and every such phone Android supports has it).
+          if (RUSTFLAGS[abi]) environment "CARGO_TARGET_${env}_RUSTFLAGS", RUSTFLAGS[abi]
           commandLine cargo, 'build', '--release', '--locked', '--target', triple, '--target-dir', targetDir.get().asFile.path
         }
       } catch (Exception e) {
