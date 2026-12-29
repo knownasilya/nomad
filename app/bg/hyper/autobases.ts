@@ -29,6 +29,7 @@ import {
 import * as logLib from '../logger';
 import * as daemon from './daemon';
 import * as familyGate from './family-gate';
+import { syncYield } from './sync-yield';
 import * as archivesDb from '../dbs/archives';
 
 // The canonical view-open + pure reducer + blob helpers, shared byte-for-byte with the mobile
@@ -98,6 +99,7 @@ export async function createCollaborativeDrive(
     apply: _applyFor(() => made),
     open: _openFn,
     ...AUTOBASE_OPTS,
+    backoff: syncYield,
   });
   await base.ready();
 
@@ -177,6 +179,7 @@ async function _loadCollaborativeDriveInner(keyStr: string, opts: LoadOpts = {})
     apply: _applyFor(() => keyStr),
     open: _openFn,
     ...AUTOBASE_OPTS,
+    backoff: syncYield,
   });
   await base.ready();
 
