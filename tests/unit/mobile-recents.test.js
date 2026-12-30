@@ -2,7 +2,7 @@
 // as one row, the newest.
 
 import { describe, it, expect } from 'vitest'
-import { collapseRecents, recentSite, recentRun, withoutUrls } from '../../mobile/lib/recents.ts'
+import { collapseRecents, recentSite, recentRun, withoutUrls, latestPerSite, sitePages } from '../../mobile/lib/recents.ts'
 
 const urls = (list) => collapseRecents(list.map((url) => ({ url }))).map((h) => h.url)
 
@@ -83,3 +83,42 @@ describe('withoutUrls', () => {
       .toEqual([{ url: 'https://b.example/' }])
   })
 })
+
+describe('latestPerSite', () => {
+  const list = [
+    { url: 'https://example.com/c' },
+    { url: 'https://other.org/' },
+    { url: 'https://www.example.com/a' },
+    { url: 'about:blank' },
+    { url: 'about:blank' },
+    { url: `hyper://${'a'.repeat(64)}/post/2` },
+    { url: `hyper://${'a'.repeat(64)}/` },
+  ];
+
+  it('keeps one row per site, its newest page, in order', () => {
+    expect(latestPerSite(list).map((h) => h.url)).toEqual([
+      'https://example.com/c',
+      'https://other.org/',
+      'about:blank',
+      'about:blank',
+      `hyper://${'a'.repeat(64)}/post/2`,
+    ]);
+  });
+
+  it('keeps subdomains apart', () => {
+    expect(latestPerSite([{ url: 'https://docs.google.com/' }, { url: 'https://mail.google.com/' }]).length).toBe(2);
+  });
+});
+
+describe('sitePages', () => {
+  const list = [{ url: 'https://example.com/c' }, { url: 'https://other.org/' }, { url: 'https://www.example.com/a' }];
+
+  it('names every page of the row\'s site', () => {
+    expect(sitePages(list, 'https://example.com/c')).toEqual(['https://example.com/c', 'https://www.example.com/a']);
+  });
+
+  it('is just the page for an address with no site, or one not in the list', () => {
+    expect(sitePages(list, 'about:blank')).toEqual(['about:blank']);
+    expect(sitePages(list, 'https://new.example/')).toEqual(['https://new.example/']);
+  });
+});

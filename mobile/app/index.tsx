@@ -865,7 +865,7 @@ export default function Browser () {
   navigateRef.current = navigate
   const openFromRecents = useCallback((input: string) => navigateRef.current(activeIdRef.current, input), [])
   const forgetVisits = persist.forgetVisits
-  const forgetRecent = useCallback((url: string) => forgetVisits([url]), [forgetVisits])
+  const forgetRecent = useCallback((urls: string[]) => forgetVisits(urls), [forgetVisits])
 
   // A tab close or switch closes the recent-sites card, and the find bar goes: its matches were in
   // the page that was on screen.

@@ -213,13 +213,20 @@ function Card ({ tab, active, width, swipeDistance, onSelect, onClose, onActiveL
   )
 }
 
-// The tabs open on the user's other Devices in the Space you're in, by Device, under the grid. Tap
-// one to open it here in a new tab. Nothing shows until this phone is linked. Without a Space (it
-// couldn't be told), every Space's, under their names.
+// The tabs open on the user's other Devices in the Space you're in, under the grid: one row per
+// Device, closed until tapped, like an accordion. Tap a tab to open it here in a new tab. Nothing
+// shows until this phone is linked. Without a Space (it couldn't be told), every Space's, under
+// their names.
 function OtherDevices ({ onOpen }: { onOpen: (url: string) => void }) {
   const t = useTheme()
   const s = useMemo(() => makeStyles(t), [t])
   const [list, setList] = useState<DeviceTabsList | null>(null)
+  // Which devices are open, by device key. Every device starts closed: a tap on its row shows its tabs.
+  const [opened, setOpened] = useState<Record<string, boolean>>({})
+  const toggle = (key: string) => {
+    LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut)
+    setOpened((o) => ({ ...o, [key]: !o[key] }))
+  }
 
   useEffect(() => {
     let live = true
@@ -240,30 +247,47 @@ function OtherDevices ({ onOpen }: { onOpen: (url: string) => void }) {
             : "Your other devices don't have any tabs open."}
         </Text>
       )}
-      {devices.map((d) => (
-        <View key={d.deviceKey} style={s.deviceCard}>
-          <View style={s.deviceHead}>
-            <Text style={s.deviceName} numberOfLines={1}>{d.name}</Text>
-            <Text style={s.deviceWhen}>{d.connected ? 'Connected' : ago(d.updatedAt)}</Text>
+      {devices.map((d) => {
+        const open = !!opened[d.deviceKey]
+        const count = d.spaces.reduce((n, sp) => n + sp.tabs.length, 0)
+        const tabsWord = `${count} ${count === 1 ? 'tab' : 'tabs'}`
+        const when = d.connected ? 'Connected' : ago(d.updatedAt)
+        return (
+          <View key={d.deviceKey} style={s.deviceCard}>
+            <TouchableOpacity
+              style={s.deviceHead}
+              onPress={() => toggle(d.deviceKey)}
+              accessibilityRole='button'
+              accessibilityState={{ expanded: open }}
+              accessibilityLabel={`${d.name}, ${tabsWord}${when ? `, ${when}` : ''}`}
+              accessibilityHint={open ? 'Hides its tabs' : 'Shows its tabs'}
+            >
+              <Icon name={d.platform === 'mobile' ? 'mobile-alt' : 'laptop'} size={15} color={t.textDim} style={s.deviceIcon} />
+              <View style={s.deviceText}>
+                <Text style={s.deviceName} numberOfLines={1}>{d.name}</Text>
+                <Text style={s.deviceWhen} numberOfLines={1}>{when ? `${tabsWord} · ${when}` : tabsWord}</Text>
+              </View>
+              <Icon name={open ? 'chevron-up' : 'chevron-down'} size={13} color={t.textMuted} />
+            </TouchableOpacity>
+            {open && d.spaces.map((sp) => (
+              <View key={sp.rootDriveKey}>
+                {!inSpace && <Text style={s.spaceLabel} numberOfLines={1}>{sp.name}</Text>}
+                {sp.tabs.map((tab) => (
+                  <TouchableOpacity
+                    key={tab.url}
+                    style={s.remoteRow}
+                    onPress={() => onOpen(tab.url)}
+                    accessibilityLabel={`Open ${tab.title || tab.url}`}
+                  >
+                    <Text style={s.remoteTitle} numberOfLines={1}>{tab.title || hostOf(tab.url)}</Text>
+                    <Text style={s.remoteHost} numberOfLines={1}>{hostOf(tab.url)}</Text>
+                  </TouchableOpacity>
+                ))}
+              </View>
+            ))}
           </View>
-          {d.spaces.map((sp) => (
-            <View key={sp.rootDriveKey}>
-              {!inSpace && <Text style={s.spaceLabel} numberOfLines={1}>{sp.name}</Text>}
-              {sp.tabs.map((tab) => (
-                <TouchableOpacity
-                  key={tab.url}
-                  style={s.remoteRow}
-                  onPress={() => onOpen(tab.url)}
-                  accessibilityLabel={`Open ${tab.title || tab.url}`}
-                >
-                  <Text style={s.remoteTitle} numberOfLines={1}>{tab.title || hostOf(tab.url)}</Text>
-                  <Text style={s.remoteHost} numberOfLines={1}>{hostOf(tab.url)}</Text>
-                </TouchableOpacity>
-              ))}
-            </View>
-          ))}
-        </View>
-      ))}
+        )
+      })}
     </View>
   )
 }
@@ -363,9 +387,11 @@ function makeStyles (t: Theme) {
       borderColor: t.border,
       overflow: 'hidden'
     },
-    deviceHead: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 14, height: 40 },
-    deviceName: { flex: 1, color: t.text, fontSize: 14, fontWeight: '600' },
-    deviceWhen: { color: t.textMuted, fontSize: 12 },
+    deviceHead: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 14, minHeight: 56, paddingVertical: 8 },
+    deviceIcon: { width: 18, textAlign: 'center' },
+    deviceText: { flex: 1, minWidth: 0 },
+    deviceName: { color: t.text, fontSize: 14, fontWeight: '600' },
+    deviceWhen: { color: t.textMuted, fontSize: 12, marginTop: 2 },
     spaceLabel: {
       color: t.textMuted,
       fontSize: 11,
