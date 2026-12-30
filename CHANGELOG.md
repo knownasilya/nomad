@@ -2,6 +2,14 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+### [1.87.1](https://github.com/knownasilya/nomad/compare/v1.87.0...v1.87.1) (2026-12-30)
+
+
+### Bug Fixes
+
+* **adblock:** block ads in every Space, with that Space's own lists ([fc68a33](https://github.com/knownasilya/nomad/commit/fc68a3320d3896d2d26fb88db98f0cc5519d4e5a))
+* **notes:** show a renamed note's new title in the list after opening another ([5f143d0](https://github.com/knownasilya/nomad/commit/5f143d043cd943e5ad01fa8137f85dbabbec2a82))
+
 ## [1.87.0](https://github.com/knownasilya/nomad/compare/v1.86.0...v1.87.0) (2026-12-29)
 
 
