@@ -1,7 +1,6 @@
 # JavaScript files in app/bg and app/lib from before the TypeScript rule (2026-12-07).
 # New code there is TypeScript: tests/unit/new-code-is-ts.test.js fails on a .js or .mjs file
 # not listed here. When you convert one of these to .ts, delete its line. Never add a line.
-app/bg/adblocker.js
 app/bg/ai/active-runtime.mjs
 app/bg/ai/active-tab.mjs
 app/bg/ai/agent-cli.mjs

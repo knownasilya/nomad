@@ -7,7 +7,6 @@ import {
   shell,
   Menu,
   screen,
-  session,
   nativeImage,
   autoUpdater as nativeUpdater,
 } from 'electron';
@@ -47,6 +46,7 @@ import * as bookmarks from './filesystem/bookmarks';
 import { getDriveIdentFull, isRootUrl } from './filesystem/index';
 import { isSameOrigin } from '../lib/urls';
 import * as wcTrust from './wc-trust';
+import * as sessionRequests from './session-requests';
 
 const logger = logLib.child({ category: 'browser' });
 
@@ -167,65 +167,12 @@ export async function setup() {
     }
   });
 
-  // request blocking for security purposes
-  session.defaultSession.webRequest.onBeforeRequest((details, cb) => {
-    if (details.url.startsWith('asset:') || details.url.startsWith('nomad:')) {
-      if (details.resourceType === 'mainFrame') {
-        // allow toplevel navigation
-        return cb({ cancel: false });
-      } else if (details.webContentsId && wcTrust.isWcTrusted(details.webContentsId)) {
-        // allow trusted WCs
-        return cb({ cancel: false });
-      } else if (details.webContentsId) {
-        // fall back to URL check for WCs created before wcTrust.setup() (e.g. init window)
-        const wc = webContents.fromId(details.webContentsId);
-        return cb({ cancel: !(wc && /^(nomad:\/\/|asset:)/.test(wc.getURL())) });
-      } else {
-        // disallow all other requesters
-        return cb({ cancel: true });
-      }
-    } else if (
-      details.url.startsWith('hyper://private') ||
-      (details.url.startsWith('hyper://') && isRootUrl(details.url))
-    ) {
-      // A private drive: hyper://private/, or any Space's Root Drive by its key.
-      if (details.resourceType === 'mainFrame') {
-        // Always allow top-level navigation to hyper://private/ — it resolves via local DNS
-        // to the user's root Hyperdrive regardless of what the tab's current URL is.
-        return cb({ cancel: false });
-      }
-      if (!details.webContentsId) {
-        return cb({ cancel: true });
-      }
-      const pageUrl = webContents.fromId(details.webContentsId)?.getURL() || '';
-      if (/^(nomad:\/\/|hyper:\/\/private\/)/.test(pageUrl) || isSameOrigin(pageUrl, details.url)) {
-        // allow sub-resource requests from nomad pages and from the private drive itself
-        cb({ cancel: false });
-      } else {
-        cb({ cancel: true });
-      }
-    } else {
-      adblocker.onBeforeRequest(details, cb);
-    }
-  });
+  // request blocking for security purposes, the ad blocker, and response/cert tracking, in every
+  // Space's session (not only Personal's default session)
+  sessionRequests.setup({ onBeforeRequest, onCompleted, verifyCertificate });
 
-  // HACK
-  // Electron doesn't give us a convenient way to check the content-types of responses
-  // or to fetch the certs of a hostname
-  // so we track the last 100 responses' headers to accomplish this
-  // -prf
-  session.defaultSession.webRequest.onCompleted(onCompleted);
-  session.defaultSession.setCertificateVerifyProc((request, cb) => {
-    originCerts.set('https://' + request.hostname + '/', {
-      issuerName: request.certificate.issuerName,
-      subjectName: request.certificate.subjectName,
-      validExpiry: request.certificate.validExpiry,
-    });
-    cb(request.errorCode);
-  });
-
-  // Global cert-error override: fires for ALL webContents/sessions regardless of partition.
-  // setCertificateVerifyProc only covers session.defaultSession; this covers everything.
+  // Global cert-error override: fires for ALL webContents/sessions regardless of partition, so
+  // the user's exceptions hold in every Space.
   app.on('certificate-error', (event, wc, url, error, certificate, callback) => {
     try {
       const hostname = new URL(url).hostname.toLowerCase().trim();
@@ -1200,6 +1147,60 @@ function onWillPreventUnload(e) {
   }
 }
 
+function onBeforeRequest(details, cb, sess) {
+  if (details.url.startsWith('asset:') || details.url.startsWith('nomad:')) {
+    if (details.resourceType === 'mainFrame') {
+      // allow toplevel navigation
+      return cb({ cancel: false });
+    } else if (details.webContentsId && wcTrust.isWcTrusted(details.webContentsId)) {
+      // allow trusted WCs
+      return cb({ cancel: false });
+    } else if (details.webContentsId) {
+      // fall back to URL check for WCs created before wcTrust.setup() (e.g. init window)
+      const wc = webContents.fromId(details.webContentsId);
+      return cb({ cancel: !(wc && /^(nomad:\/\/|asset:)/.test(wc.getURL())) });
+    } else {
+      // disallow all other requesters
+      return cb({ cancel: true });
+    }
+  } else if (
+    details.url.startsWith('hyper://private') ||
+    (details.url.startsWith('hyper://') && isRootUrl(details.url))
+  ) {
+    // A private drive: hyper://private/, or any Space's Root Drive by its key.
+    if (details.resourceType === 'mainFrame') {
+      // Always allow top-level navigation to hyper://private/ — it resolves via local DNS
+      // to the user's root Hyperdrive regardless of what the tab's current URL is.
+      return cb({ cancel: false });
+    }
+    if (!details.webContentsId) {
+      return cb({ cancel: true });
+    }
+    const pageUrl = webContents.fromId(details.webContentsId)?.getURL() || '';
+    if (/^(nomad:\/\/|hyper:\/\/private\/)/.test(pageUrl) || isSameOrigin(pageUrl, details.url)) {
+      // allow sub-resource requests from nomad pages and from the private drive itself
+      cb({ cancel: false });
+    } else {
+      cb({ cancel: true });
+    }
+  } else {
+    adblocker.onBeforeRequest(details, cb, sess);
+  }
+}
+
+// Electron doesn't give us a convenient way to fetch the certs of a hostname, so we track them as
+// they're verified (the default verification, unchanged)
+function verifyCertificate(request, cb) {
+  originCerts.set('https://' + request.hostname + '/', {
+    issuerName: request.certificate.issuerName,
+    subjectName: request.certificate.subjectName,
+    validExpiry: request.certificate.validExpiry,
+  });
+  cb(request.errorCode);
+}
+
+// Electron doesn't give us a convenient way to check the content-types of responses, so we
+// track the last 100 responses' headers
 function onCompleted(details) {
   wcTrust.onWebRequestCompleted(details);
   function set(v) {

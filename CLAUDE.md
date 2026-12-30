@@ -1027,6 +1027,17 @@ open running Job shows its steps and text live (`nomad.vault.watchJobProgress`, 
 `progress()`, pure rules `applyJobProgress` in `job-chat-messages.mjs`). A run the user stopped, from
 there, the sidebar or its page, is saved `stopped: true` with status `ok` and notifies no one.
 
+### Every Space has its own session
+
+Personal's pages load in Electron's default session and every other Space's in its own partition
+(`persist:space-<id>`), so anything set on a session has to reach all of them. Permission asks are
+`bg/ui/permissions.ts` `guardSession`; request checks are `app/bg/session-requests.ts`, which gives
+each session (as its first page is made) the guards in `browser.ts` `onBeforeRequest` (web pages off
+nomad:// and the private drives), the ad blocker, and the response and certificate tracking. The ad
+blocker (`app/bg/adblocker.ts`) matches each session against its own Space's `adblock_lists`, the
+per-Space setting Settings → Blocking writes; Spaces with the same lists share one engine. Tests
+`tests/unit/session-requests.test.js`, `adblocker.test.js`.
+
 ### Downloads stay on the page
 
 A download never takes the user to nomad://library/downloads: the save prompt opens over their page,
