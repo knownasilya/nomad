@@ -42,3 +42,28 @@ export function withoutUrls<T extends { url: string }> (list: T[], urls: string[
   const gone = new Set(urls.map((u) => u.toLowerCase()))
   return list.filter((h) => !gone.has(h.url.toLowerCase()))
 }
+
+// The recent-sites card before anything is typed: one row per site, its newest page. `list` is
+// newest first; an entry with no site (about:, data:) is always its own row.
+export function latestPerSite<T extends { url: string }> (list: T[]): T[] {
+  const seen = new Set<string>()
+  const out: T[] = []
+  for (const h of list) {
+    const site = recentSite(h.url)
+    if (site) {
+      if (seen.has(site)) continue
+      seen.add(site)
+    }
+    out.push(h)
+  }
+  return out
+}
+
+// The addresses one row of latestPerSite stands for: every page in `list` on the same site as `url`.
+// Swiping that row away forgets all of them, so an older page of the site doesn't take its place.
+export function sitePages<T extends { url: string }> (list: T[], url: string): string[] {
+  const site = recentSite(url)
+  if (!site) return [url]
+  const urls = list.filter((h) => recentSite(h.url) === site).map((h) => h.url)
+  return urls.includes(url) ? urls : [url, ...urls]
+}

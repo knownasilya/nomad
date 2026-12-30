@@ -12,6 +12,7 @@ import type { SavedSite } from '../lib/usePersistence'
 import { useNameMatches, type Names } from '../lib/useNames'
 import { useSelectAllOnFocus } from '../lib/selectAllOnFocus'
 import { showLabel } from '../lib/tooltip'
+import { latestPerSite, sitePages } from '../lib/recents'
 
 // The browser screen opens and closes the card through this handle, so opening it draws only the
 // card, never the whole browser screen behind it (its tabs, kept WebViews and address bar).
@@ -35,8 +36,9 @@ interface Props {
   onOpen: (url: string) => void
   // Go (the button or the keyboard's key): open what was typed, an address, a name or a search.
   onGo: (text: string) => void
-  // A row swiped away: forget that site's visits (a drive stays in My Library).
-  onForget: (url: string) => void
+  // A row swiped away: forget these visits (a drive stays in My Library). Before anything is typed a
+  // row stands for its whole site, so that's every page of the site; while typing, just that page.
+  onForget: (urls: string[]) => void
 }
 
 type Item = SavedSite & { name?: string }
@@ -48,9 +50,9 @@ const FIRST_ROWS = 8
 // Where an address is typed: a tap on the address bar opens this card with its field focused and the
 // keyboard up. Typing filters the recent sites under it; Go (the button at the field's end, or the
 // keyboard's key) opens what was typed, and a tap on a row opens that site. The user's names that
-// match come first, as on desktop, then the sites and drives visited in this Space, newest first.
-// A recent site swiped sideways is forgotten; the user's names can't be swiped (they're kept in
-// Names).
+// match come first, as on desktop, then the sites and drives visited in this Space, newest first:
+// one row per site (its newest page) until something is typed, every matching page after. A recent
+// site swiped sideways is forgotten; the user's names can't be swiped (they're kept in Names).
 //
 // Kept light so it opens at once: it holds its own open state (RecentsSheetHandle), it is drawn
 // again only when its props change (the browser screen passes stable ones), it builds its list only
@@ -85,6 +87,8 @@ const RecentsSheet = forwardRef<RecentsSheetHandle, Props>(function RecentsSheet
   useEffect(() => () => { if (focusTimer.current) clearTimeout(focusTimer.current) }, [])
 
   const nameMatches = useNameMatches(names, visible ? filter : '')
+  // Every recent page while the list shows one per site, for forgetting a whole site's row.
+  const allRecent = useRef<SavedSite[]>([])
   // Built only while the card is open; while it slides away it keeps the list it had.
   const built = useMemo((): Item[] | null => {
     if (!visible) return null
@@ -92,7 +96,17 @@ const RecentsSheet = forwardRef<RecentsSheetHandle, Props>(function RecentsSheet
     const seen = new Set(named.map((n) => n.url.toLowerCase()))
     // The page the tab shows is the row at the top, so the list leaves it out until the field changes.
     if (page && !edited) seen.add(page.url.toLowerCase())
-    const recent = suggest(filter, 50, { keepExact: true }).filter((r) => !seen.has(r.url.toLowerCase()))
+    // Before anything is typed, one row per site: the newest page visited there. Typing searches
+    // every page.
+    let recent: SavedSite[]
+    if (filter) {
+      allRecent.current = []
+      recent = suggest(filter, 50, { keepExact: true })
+    } else {
+      allRecent.current = suggest('', Infinity, { keepExact: true })
+      recent = latestPerSite(allRecent.current)
+    }
+    recent = recent.filter((r) => !seen.has(r.url.toLowerCase())).slice(0, 50)
     return [...named, ...recent]
   }, [visible, suggest, filter, nameMatches, page, edited])
   const lastItems = useRef<Item[]>([])
@@ -106,7 +120,10 @@ const RecentsSheet = forwardRef<RecentsSheetHandle, Props>(function RecentsSheet
   onGoRef.current = onGo
   const onForgetRef = useRef(onForget)
   onForgetRef.current = onForget
-  const forget = useCallback((url: string) => onForgetRef.current(url), [])
+  const forget = useCallback((url: string) => {
+    const all = allRecent.current
+    onForgetRef.current(all.length ? sitePages(all, url) : [url])
+  }, [])
   const open = useCallback((url: string) => { Keyboard.dismiss(); setVisible(false); onOpenRef.current(url) }, [])
   const queryRef = useRef(query)
   queryRef.current = query
