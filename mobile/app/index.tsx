@@ -93,6 +93,7 @@ import { toast } from '../lib/toast'
 import { imageToSave, linkToDownload, parsePageFile, PAGE_FILE_JS, savedText, failedText, type PageFile, type TabDrive } from '../lib/download'
 import { routeLink, FEED_JS } from '../lib/webLinks'
 import { PULL_REFRESH_JS, parsePullMessage } from '../lib/pullToRefresh'
+import { PAGE_TITLE_JS, titleFromPage } from '../lib/pageTitle'
 import PullIndicator, { type PullIndicatorHandle } from '../components/PullIndicator'
 import { SWIPE_NAV_JS, parseSwipeMessage, swipeNavOn } from '../lib/swipeNav'
 import SwipeIndicator, { type SwipeIndicatorHandle } from '../components/SwipeIndicator'
@@ -1057,6 +1058,12 @@ export default function Browser () {
         const color = parseColor(msg.color) ? String(msg.color) : null
         const tab = tabsRef.current.find((tb) => tb.id === tabId)
         if (tab && tab.kind !== 'home' && (tab.themeColor ?? null) !== color) patch(tab.id, { themeColor: color })
+      }
+      // The page's title changed after it loaded (PAGE_TITLE_JS): the tab's card and label follow.
+      else if (msg.type === 'page-title') {
+        const tab = tabsRef.current.find((tb) => tb.id === tabId)
+        const title = tab ? titleFromPage(tab, msg) : null
+        if (tab && title) patch(tab.id, { title })
       }
       // The color at the bottom of the page, for the navigation bar under it (PAGE_BG_JS).
       else if (msg.type === 'page-bg') {
@@ -2680,7 +2687,7 @@ function TabPane ({
       onMessage={(e) => onMessage(e.nativeEvent.data)}
       // Desktop site lays the page out at a computer's width, zoomed out to fit (lib/desktopSite.ts).
       injectedJavaScriptBeforeContentLoaded={CONSOLE_SHIM + WEB_NOMAD_SHIM + (tab.desktop ? DESKTOP_SITE_JS : '')}
-      injectedJavaScript={FEED_JS + FAVICON_JS + THEME_COLOR_JS + PAGE_BG_JS + FULLSCREEN_JS + PULL_REFRESH_JS + SWIPE_NAV_JS + PAGE_FILE_JS}
+      injectedJavaScript={FEED_JS + FAVICON_JS + PAGE_TITLE_JS + THEME_COLOR_JS + PAGE_BG_JS + FULLSCREEN_JS + PULL_REFRESH_JS + SWIPE_NAV_JS + PAGE_FILE_JS}
       // A page's fullscreen (a video's button, element.requestFullscreen()) fills the screen.
       allowsFullscreenVideo
       onRenderProcessGone={onRendererGone}
