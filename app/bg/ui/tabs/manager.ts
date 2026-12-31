@@ -67,6 +67,7 @@ import {
 } from '../../../../shared/pins.mjs';
 import { shortOrigin } from '../../../../shared/personas.mjs';
 import { pinnedLinkSpaces, tabForPage } from '../../../lib/open-in-space';
+import { BEFORE_UNLOAD_PROBE, wantsToStay } from '../../../lib/before-unload';
 import * as vault from '../../hyper/vault';
 import { editSpaceRecord, removeKind, spaceEditError } from '../../../../shared/space-records.mjs';
 import * as saveToReader from '../save-to-reader';
@@ -3416,22 +3417,17 @@ function definePrimaryPanePassthroughFn(obj, name) {
 async function fireBeforeUnloadEvent(wc) {
   try {
     if (wc.isLoading() || wc.isWaitingForResponse()) {
-      return; // dont bother
+      return false; // dont bother
     }
-    return await Promise.race([
-      wc.executeJavaScript(`
-        (function () {
-          let unloadEvent = new Event('beforeunload', {bubbles: false, cancelable: true})
-          window.dispatchEvent(unloadEvent)
-          return unloadEvent.defaultPrevented
-        })()
-      `),
+    const answer = await Promise.race([
+      wc.executeJavaScript(BEFORE_UNLOAD_PROBE),
       new Promise((r) => {
         setTimeout(r, 500); // thread may be locked, so abort after 500ms
       }),
     ]);
+    return wantsToStay(answer);
   } catch (e) {
-    // ignore
+    return false;
   }
 }
 
