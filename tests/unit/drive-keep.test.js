@@ -14,7 +14,8 @@ describe('which drives stay open', () => {
     expect(n.listing).toEqual({ title: 'Blog', description: undefined, type: undefined, topics: ['a'], keywords: [] })
     expect(n.collaborative).toBe(true)
     expect(n.invitesUntil).toBe(Date.parse('2027-01-02T00:00:00Z'))
-    expect(noteOf(null, { writable: false })).toEqual({ writable: false, listing: null, collaborative: false, invitesUntil: 0 })
+    expect(noteOf(null, { writable: false })).toEqual({ writable: false, listing: null, collaborative: false, invitesUntil: 0, app: null })
+    expect(noteOf({ app: { kind: 'game', players: 2 } }, { writable: true }).app).toEqual({ kind: 'game', players: 2, input: 'remote' })
   })
 
   it('counts as hosted what others come here for, and only when this computer can edit it', () => {

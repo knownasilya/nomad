@@ -1640,6 +1640,23 @@ values and functions cross desktop's contextBridge. On Android a controller's an
 only the WebView with Android's focus, so the phone focuses a page that uses it (`input-used`, `focusInput` in
 `app/index.tsx`), never under the AI panel. Tests `tests/unit/page-input.test.js`.
 
+## TV mode and reading aloud (ADR-0063)
+
+`nomad://tv` (`app/userland/tv/`, TypeScript bundled from `js/main.ts` by `scripts/build.js`) is the couch view: the
+Space's films, music, reading, and games and apps. `main.ts` is the home page, search and voice, `player.ts` films and
+songs, `reader.ts` with `speaker.ts` (sentences made ahead, highlighted as read) and `texts.ts` (PDF, EPUB/MOBI, text
+and Notes to blocks). It is always dark on purpose. Sizes are in `--u` (1/1920 of the width); focus moves with
+`nomad.input.navigate`, so a control needs to be focusable and nothing else. Rules (rows, progress, subtitles, a
+drive's `app` field, spoken commands) are `shared/media.mjs` (tests `tests/unit/media.test.js`); internal
+`nomad.tv` (`bg/web-apis/bg/tv.ts`) keeps where the user was in the Vault (`/.vault/media/<id>.json`).
+
+Reading aloud is internal `nomad.speech` (`bg/web-apis/bg/speech.ts`, nomad:// only): `app/bg/speech/index.ts` the
+host, `worker.ts` the utility process (bundled to `worker.build.js`), `install.ts` the unpacking, `app/lib/speech.ts` the
+pinned downloads, languages and voices, `app/lib/speech-text.ts` splitting text into sentences and PDF lines into
+paragraphs (tests `tests/unit/speech.test.js`). The engine and model are downloaded on the user's yes, never
+shipped: the model is OpenRAIL-M. `fg/shell-window/dictation.ts` `Dictation` takes the dictation API as its second
+argument, so the AI Sidebar and TV mode share it.
+
 ## Mobile: back goes where you came from
 
 The phone's navigation is a stack (`mobile/lib/navStack.ts`, tests in `tests/unit/mobile-nav-stack.test.js`).

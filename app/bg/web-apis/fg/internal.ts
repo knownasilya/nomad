@@ -16,6 +16,8 @@ import passkeysManifest from '../manifests/internal/passkeys';
 import passwordsManifest from '../manifests/internal/passwords';
 import machinesManifest from '../manifests/internal/machines';
 import dictationManifest from '../manifests/internal/dictation';
+import speechManifest from '../manifests/internal/speech';
+import tvManifest from '../manifests/internal/tv';
 import sidebarWidgetsManifest from '../manifests/internal/sidebar-widgets';
 import objectsDevtoolsManifest from '../manifests/internal/objects-devtools';
 import browserImportManifest from '../manifests/internal/browser-import';
@@ -49,6 +51,8 @@ export const setup = function (rpc) {
   const passwordsRPC = rpc.importAPI('passwords', passwordsManifest, opts);
   const machinesRPC = rpc.importAPI('machines', machinesManifest, opts);
   const dictationRPC = rpc.importAPI('dictation', dictationManifest, opts);
+  const speechRPC = rpc.importAPI('speech', speechManifest, opts);
+  const tvRPC = rpc.importAPI('tv', tvManifest, opts);
   const sidebarWidgetsRPC = rpc.importAPI('sidebar-widgets', sidebarWidgetsManifest, opts);
   const objectsDevtoolsRPC = rpc.importAPI('objects-devtools', objectsDevtoolsManifest, opts);
   const browserImportRPC = rpc.importAPI('browser-import', browserImportManifest, opts);
@@ -102,6 +106,10 @@ export const setup = function (rpc) {
   internal.dictation = Object.assign({}, dictationRPC);
   internal.dictation.watch = () => fromEventStream(dictationRPC.watch());
   internal.dictation.start = (id, lang) => fromEventStream(dictationRPC.start(id, lang));
+  // Reading aloud, and TV mode (ADR-0063).
+  internal.speech = Object.assign({}, speechRPC);
+  internal.speech.watch = () => fromEventStream(speechRPC.watch());
+  internal.tv = Object.assign({}, tvRPC);
   // Widgets pinned to the sidebar (ADR-0060 amendment 2): site info, the home page and the shelf.
   internal.sidebarWidgets = Object.assign({}, sidebarWidgetsRPC);
   internal.sidebarWidgets.watch = () => fromEventStream(sidebarWidgetsRPC.watch());

@@ -1792,6 +1792,10 @@ class ShellWindowAiSidebar extends LitElement {
         this._dictNote = text;
         this.requestUpdate();
       },
+    }, {
+      ...bg.dictation,
+      watch: () => fromEventStream(bg.dictation.watch()),
+      start: (id, lang) => fromEventStream(bg.dictation.start(id, lang)),
     });
     this._dictation.refresh();
   }

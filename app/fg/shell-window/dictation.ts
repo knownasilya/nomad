@@ -1,10 +1,9 @@
 // The AI Sidebar's microphone (bg/dictation): records the microphone at 16 kHz in an AudioWorklet
 // (dictation-capture.js), sends it to the background process in 100 ms pieces, and turns TinyASR's
 // events into text in the message box, at the cursor, as the user speaks (lib/dictation.ts, the
-// phone's rules). The sidebar draws the state; this owns the recording and the session.
+// phone's rules). The sidebar draws the state; this owns the recording and the session. TV mode
+// (userland/tv) uses it too, so the page's nomad.dictation is passed in.
 
-import * as bg from './bg-process-rpc';
-import { fromEventStream } from '../../bg/web-apis/fg/event-target';
 import {
   EMPTY_TRANSCRIPT,
   applyEvents,
@@ -34,6 +33,19 @@ export interface DictationOffer {
   bytes: number;
 }
 
+/** nomad.dictation, with watch() and start() as event targets that can be closed. */
+export interface DictationApi {
+  status(): Promise<any>;
+  prepare(lang?: string): Promise<void>;
+  stopDownload(): Promise<void>;
+  microphone(): Promise<boolean>;
+  watch(): any;
+  start(id: string, lang?: string): any;
+  push(id: string, pcm: ArrayBuffer): Promise<unknown>;
+  stop(id: string): Promise<void>;
+  cancel(id: string): Promise<void>;
+}
+
 export class Dictation {
   state: DictationState = 'idle';
   level = 0;
@@ -42,6 +54,7 @@ export class Dictation {
   languageName = '';
   private id = '';
   private host: DictationHost;
+  private api: DictationApi;
   private events: any = null;
   private watcher: any = null;
   private media: MediaStream | null = null;
@@ -52,8 +65,9 @@ export class Dictation {
   private waiting: Float32Array[] = [];
   private started = false;
 
-  constructor(host: DictationHost) {
+  constructor(host: DictationHost, api: DictationApi) {
     this.host = host;
+    this.api = api;
   }
 
   get active() {
@@ -82,7 +96,7 @@ export class Dictation {
 
   async refresh() {
     try {
-      const s = await bg.dictation.status();
+      const s = await this.api.status();
       this.languageName = s.languageName;
       if (s.downloading && this.state === 'idle') this.follow();
       this.host.changed();
@@ -92,7 +106,7 @@ export class Dictation {
   /** The button: start, stop, or stop a download. */
   async toggle() {
     if (this.state === 'listening') return this.stop();
-    if (this.state === 'downloading') return void bg.dictation.stopDownload();
+    if (this.state === 'downloading') return void this.api.stopDownload();
     if (this.state === 'idle') return this.start();
   }
 
@@ -102,7 +116,7 @@ export class Dictation {
     this.host.changed();
     let s: any;
     try {
-      s = await bg.dictation.status();
+      s = await this.api.status();
     } catch (e: any) {
       return this.fail(e);
     }
@@ -131,7 +145,7 @@ export class Dictation {
     this.follow();
     this.host.changed();
     try {
-      await bg.dictation.prepare(offer.language);
+      await this.api.prepare(offer.language);
     } catch (e: any) {
       this.unfollow();
       this.state = 'idle';
@@ -157,7 +171,7 @@ export class Dictation {
 
   private follow() {
     if (this.watcher) return;
-    this.watcher = fromEventStream(bg.dictation.watch());
+    this.watcher = this.api.watch();
     this.watcher.addEventListener('download', (e: any) => {
       if (this.state === 'idle') this.state = 'downloading';
       this.pct = e.total > 0 ? Math.min(99, Math.floor((e.received / e.total) * 100)) : null;
@@ -174,7 +188,7 @@ export class Dictation {
     this.state = 'preparing';
     this.host.changed();
     try {
-      if (!(await bg.dictation.microphone()))
+      if (!(await this.api.microphone()))
         throw new Error('Nomad can’t use the microphone. Allow it in System Settings → Privacy & Security → Microphone.');
       this.media = await navigator.mediaDevices.getUserMedia({
         audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true },
@@ -199,12 +213,12 @@ export class Dictation {
     this.started = false;
     this.id = `d_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
     const id = this.id;
-    this.events = fromEventStream(bg.dictation.start(id));
+    this.events = this.api.start(id);
     this.events.addEventListener('started', () => {
       if (id !== this.id) return;
       this.started = true;
       this.state = 'listening';
-      for (const p of this.waiting.splice(0)) bg.dictation.push(id, bytesOf(p)).catch(() => {});
+      for (const p of this.waiting.splice(0)) this.api.push(id, bytesOf(p)).catch(() => {});
       this.host.changed();
     });
     this.events.addEventListener('words', (e: any) => {
@@ -235,7 +249,7 @@ export class Dictation {
       if (this.waiting.length < 100) this.waiting.push(pcm);
       return;
     }
-    bg.dictation.push(this.id, bytesOf(pcm)).catch(() => {});
+    this.api.push(this.id, bytesOf(pcm)).catch(() => {});
   }
 
   private show(final: boolean) {
@@ -264,7 +278,7 @@ export class Dictation {
         return resolve();
       }
       this.events.addEventListener('end', () => resolve());
-      bg.dictation.stop(id).catch(() => {});
+      this.api.stop(id).catch(() => {});
       // An engine that never answers doesn't keep the box waiting.
       setTimeout(() => {
         if (this.id === id) this.cleanup();
@@ -276,7 +290,7 @@ export class Dictation {
   cancel() {
     if (!this.id) return;
     const id = this.id;
-    bg.dictation.cancel(id).catch(() => {});
+    this.api.cancel(id).catch(() => {});
     this.cleanup();
   }
 

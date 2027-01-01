@@ -1,0 +1,751 @@
+// nomad://tv, TV mode (ADR-0063): the Space's movies and videos, music, things to read, and games and
+// apps, laid out for a screen across the room. Every control is reachable with the arrow keys, a
+// remote or a controller (nomad.input, ADR-0062), and by voice (nomad.dictation).
+//
+// What's shown is nomad.tv.home(); the rules are shared/media.mjs. Places are in the address after #:
+//   (none) home · #video #audio #read #apps the shelves · #search=<words> · #play=<id> · #read=<id>
+// Bundled by scripts/build.js to js/main.build.js.
+
+import { html, nothing, render } from 'lit';
+import { Dictation } from '../../../fg/shell-window/dictation';
+import { homeRows, matchSpoken, namedIn, playersText, progressText, duration, shelfOf, spokenCommand, titleOf, isStarted } from '../../../../shared/media.mjs';
+import { noteTitle } from '../../../../shared/vault-apps.mjs';
+import { matchesWords, queryWords } from '../../app-stdlib/js/search-match.js';
+import { LOGO, icon, plainArt } from './art';
+import { thumbOf } from './files';
+import { Player } from './player';
+import { Reader } from './reader';
+
+declare const nomad: any;
+
+const TABS = [
+  ['', 'Home'],
+  ['video', 'Movies and videos'],
+  ['audio', 'Music'],
+  ['read', 'Reading'],
+  ['apps', 'Games and apps'],
+] as const;
+const ROW = 20; // a home row's most cards; the shelf has them all
+const KIND_ICON: Record<string, string> = { video: 'film', audio: 'music', read: 'book' };
+
+interface Choice {
+  label: string;
+  on: boolean;
+  pick(): void;
+}
+
+export class App {
+  assets: any[] = []; // a Note is here too, as { id, name, kind: 'markdown', note: true, body }
+  progress: Record<string, any> = {};
+  calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  private apps: any[] = [];
+  private space = '';
+  private color = '';
+  private loaded = false;
+  private trouble = '';
+  private route = '';
+  private view: Player | Reader | null = null;
+  private query = '';
+  private thumbs = new Map<string, string>();
+  private still: { key: string; el: HTMLVideoElement | null; token: string } = { key: '', el: null, token: '' };
+  private chooser: { title: string; items: Choice[] } | null = null;
+  private note = '';
+  private noteTimer: any = 0;
+  private cameFrom = new Map<string, string>(); // a place's control that was left, to go back to
+  private drawn = false;
+  // Voice
+  private mic: Dictation;
+  private micFor: 'command' | 'field' | null = null;
+  private heard = '';
+  private heardTimer: any = 0;
+  private resumeAfter = false;
+
+  constructor(private root: HTMLElement) {
+    const api = nomad.dictation;
+    this.mic = new Dictation(
+      {
+        field: () => ({ value: '', start: 0, end: 0 }),
+        write: (value) => this.hear(value),
+        changed: () => this.micChanged(),
+        toast: (text) => this.toast(text),
+      },
+      api,
+    );
+    this.mic.refresh();
+    window.addEventListener('hashchange', () => this.go());
+    window.addEventListener('pagehide', () => this.view?.save(true));
+    document.addEventListener('fullscreenchange', () => {
+      const kb = (navigator as any).keyboard;
+      // Escape is Back here, so a tap of it shouldn't also leave full screen (holding it does).
+      if (document.fullscreenElement) kb?.lock?.(['Escape']).catch(() => {});
+      else kb?.unlock?.();
+      this.draw();
+    });
+    window.addEventListener('keydown', (e) => this.onKey(e), true);
+    nomad.input.navigate({ root: '#app', onBack: () => this.back() });
+    nomad.input.on('press', (p: any) => this.onPress(p));
+    nomad.input.on('connect', () => this.draw());
+    nomad.input.on('disconnect', () => this.draw());
+    setInterval(() => this.draw(), 15_000); // the clock
+    const watch = nomad.vault.watchAppData?.();
+    let soon: any = 0;
+    watch?.addEventListener('changed', () => {
+      clearTimeout(soon);
+      soon = setTimeout(() => this.load(), 1500);
+    });
+    this.load().then(() => this.go());
+    this.draw();
+  }
+
+  // What there is
+  // =
+
+  async load() {
+    try {
+      const [home, notes] = await Promise.all([nomad.tv.home(), nomad.vault.listNotes().catch(() => ({ notes: [] }))]);
+      this.space = home.spaceName;
+      this.color = home.color;
+      this.progress = home.progress;
+      this.apps = home.apps;
+      this.assets = [
+        ...home.assets,
+        ...notes.notes
+          .filter((n: any) => /\S/.test(n.body || ''))
+          .map((n: any) => ({ id: n.id, name: noteTitle(n.body), kind: 'markdown', note: true, body: n.body, updatedAt: n.updatedAt })),
+      ];
+      this.trouble = '';
+    } catch (err: any) {
+      if (!this.loaded) this.trouble = err?.message || 'TV mode couldn’t read this Space.';
+    }
+    this.loaded = true;
+    for (const a of this.assets)
+      if (a.thumb && !this.thumbs.has(a.id)) {
+        this.thumbs.set(a.id, '');
+        thumbOf(a.id).then((t) => {
+          this.thumbs.set(a.id, t);
+          this.draw();
+        });
+      }
+    this.draw();
+  }
+
+  async saveProgress(p: any) {
+    this.progress[p.id] = { ...this.progress[p.id], ...p, updatedAt: new Date().toISOString() };
+    try {
+      this.progress[p.id] = await nomad.tv.saveProgress(p);
+    } catch {}
+  }
+
+  private async forget(id: string) {
+    delete this.progress[id];
+    this.draw();
+    this.focusFirst();
+    await nomad.tv.forgetProgress(id).catch(() => {});
+  }
+
+  get time() {
+    return new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', hour12: true });
+  }
+
+  // Places
+  // =
+
+  private go() {
+    const was = this.route;
+    this.route = decodeURIComponent(location.hash.slice(1));
+    if (was === this.route && this.drawn) return;
+    this.drawn = true;
+    this.chooser = null;
+    this.view?.close();
+    this.view = null;
+    const m = /^(play|read|search)=(.*)$/s.exec(this.route);
+    if (m && m[1] === 'search') this.query = m[2];
+    else if (m) {
+      const [id, opt] = m[2].split('&');
+      const asset = this.assets.find((a) => a.id === id);
+      if (asset) this.view = m[1] === 'play' ? new Player(this, asset, opt === 'start') : new Reader(this, asset, opt === 'start');
+      else {
+        this.toast('That isn’t in this Space any more');
+        return void this.replace('');
+      }
+    }
+    this.draw();
+    this.title();
+    const view = this.root.querySelector('.view');
+    const left = this.root.querySelector<HTMLElement>(`[data-key="${CSS.escape(this.cameFrom.get(this.route) || '')}"]`);
+    if (left) {
+      left.focus({ preventScroll: true, focusVisible: true } as FocusOptions);
+      left.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' as any });
+    } else {
+      view?.scrollTo({ top: 0, behavior: 'instant' as any });
+      this.focusFirst();
+    }
+  }
+
+  private title() {
+    const tab = TABS.find((t) => t[0] === this.route);
+    const what = this.view ? this.view.title : this.route.startsWith('search') ? 'Search' : tab && tab[0] ? tab[1] : '';
+    document.title = what ? `${what} · TV Mode` : 'TV Mode';
+  }
+
+  to(route: string) {
+    const key = (document.activeElement as HTMLElement)?.dataset?.key;
+    if (key) this.cameFrom.set(this.route, key);
+    if (route === this.route) return;
+    this.cameFrom.delete(route);
+    history.pushState({ tv: (history.state?.tv || 0) + 1 }, '', route ? `#${encodeURIComponent(route)}` : location.pathname);
+    this.go();
+  }
+  /** Another place instead of this one: the next film, or the words of a search. */
+  replace(route: string) {
+    history.replaceState(history.state, '', route ? `#${encodeURIComponent(route)}` : location.pathname);
+    this.go();
+  }
+  back() {
+    if (this.micFor) return this.stopListening(true);
+    if (this.chooser) {
+      this.chooser = null;
+      this.draw();
+      return this.focusFirst();
+    }
+    if (history.state?.tv) history.back();
+    else if (this.route) this.replace('');
+  }
+
+  open(item: any, fromStart = false) {
+    if (item.url) return void (location.href = item.url);
+    this.to(`${shelfOf(item) === 'read' ? 'read' : 'play'}=${item.id}${fromStart ? '&start' : ''}`);
+  }
+
+  focusFirst() {
+    requestAnimationFrame(() => {
+      const el = this.root.querySelector<HTMLElement>('.sheet [data-first]') || this.root.querySelector<HTMLElement>('[data-first]') || this.root.querySelector<HTMLElement>('.tab.here');
+      el?.focus({ preventScroll: true, focusVisible: true } as FocusOptions);
+    });
+  }
+
+  toast(text: string) {
+    this.note = text;
+    clearTimeout(this.noteTimer);
+    this.noteTimer = setTimeout(() => {
+      this.note = '';
+      this.draw();
+    }, 5000);
+    this.draw();
+  }
+
+  choose(title: string, items: Choice[]) {
+    this.chooser = { title, items };
+    this.draw();
+    this.focusFirst();
+  }
+
+  get overlayOpen() {
+    return !!this.chooser || !!this.micFor;
+  }
+
+  fullscreen() {
+    if (document.fullscreenElement) document.exitFullscreen();
+    else document.documentElement.requestFullscreen().catch(() => this.toast('Full screen didn’t open'));
+  }
+
+  // Keys
+  // =
+
+  private onKey(e: KeyboardEvent) {
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    const el = document.activeElement as HTMLElement;
+    const typing = el?.tagName === 'INPUT' && (el as HTMLInputElement).type !== 'range';
+    const take = () => {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+    };
+    if (typing) return;
+    if (!this.overlayOpen && this.view?.key(e)) return take();
+    if (e.repeat) return;
+    if (e.key === 'f') {
+      this.fullscreen();
+      take();
+    } else if (e.key === 'v') {
+      this.listen();
+      take();
+    } else if (e.key === '/') {
+      this.to('search=');
+      take();
+    } else if (e.key === 'Backspace') {
+      this.back();
+      take();
+    }
+  }
+
+  // A controller's own buttons, and a remote's play button.
+  private onPress(p: any) {
+    if (p.source === 'gamepad' && this.view instanceof Player) this.view.wake();
+    if (p.repeat) return;
+    if (p.button === 'play') this.view?.toggle();
+    else if (p.button === 'y') this.listen();
+    else if (p.button === 'x' && p.source === 'gamepad') this.to('search=');
+    else if (p.button === 'l1') this.view?.skip(-10);
+    else if (p.button === 'r1') this.view?.skip(30);
+  }
+
+  // Voice
+  // =
+
+  /** Listen for a command, or for words in the search field. */
+  listen(into: 'command' | 'field' = 'command') {
+    if (this.micFor) return this.stopListening(false);
+    this.chooser = null;
+    this.micFor = into;
+    this.heard = '';
+    // It would hear the film, or itself.
+    this.resumeAfter = !!this.view?.playing;
+    this.view?.pause();
+    this.mic.start();
+    this.draw();
+    this.focusFirst();
+  }
+
+  private hear(words: string) {
+    if (!this.micFor || words === this.heard) return;
+    this.heard = words;
+    this.settle(1300);
+    this.draw();
+  }
+
+  // Quiet for this long ends it: nobody at a TV presses a button to say they're done.
+  private settle(ms: number) {
+    clearTimeout(this.heardTimer);
+    this.heardTimer = setTimeout(() => this.stopListening(false), ms);
+  }
+
+  private micWas = '';
+  private micChanged() {
+    const s = this.mic.state;
+    if (s !== this.micWas) {
+      if (s === 'listening') this.settle(8000);
+      else if (s === 'offer' || s === 'downloading') this.focusFirst();
+      // It failed, or the offer was turned down.
+      else if (s === 'idle' && this.micFor && (this.micWas === 'preparing' || this.micWas === 'downloading' || this.micWas === 'offer')) this.endListening();
+      this.micWas = s;
+    }
+    this.draw();
+  }
+
+  private endListening() {
+    clearTimeout(this.heardTimer);
+    this.micFor = null;
+    this.focusFirst();
+  }
+
+  async stopListening(drop: boolean) {
+    clearTimeout(this.heardTimer);
+    const into = this.micFor;
+    if (!into) return;
+    if (drop || !this.mic.active) {
+      if (this.mic.state === 'offer') this.mic.answerOffer(false);
+      else if (this.mic.state === 'downloading') this.mic.toggle();
+      this.mic.cancel();
+      this.endListening();
+      if (this.resumeAfter) this.view?.play();
+      return this.draw();
+    }
+    await this.mic.stop();
+    if (this.micFor !== into) return;
+    const words = this.heard.trim();
+    this.endListening();
+    this.draw();
+    if (!words) {
+      this.toast('I didn’t hear anything');
+      if (this.resumeAfter) this.view?.play();
+      return;
+    }
+    if (into === 'field') return this.search(words.replace(/[.?!]+$/, ''));
+    this.obey(words);
+  }
+
+  private obey(words: string) {
+    const c: any = spokenCommand(words, { watching: !!this.view });
+    const going = this.resumeAfter;
+    const resume = () => going && this.view?.play();
+    if (!c) return resume();
+    if (c.do === 'pause') return;
+    if (c.do === 'play') return this.view?.play();
+    if (c.do === 'skip') {
+      this.view?.skip(c.by);
+      return resume();
+    }
+    if (c.do === 'next') {
+      if (!this.view?.goNext()) this.toast('Nothing comes after this');
+      return resume();
+    }
+    if (c.do === 'home') return this.to('');
+    if (c.do === 'back') return this.back();
+    if (c.do === 'go') return this.to(c.to);
+    const found: any = c.do === 'open' ? matchSpoken(c.words, this.things())[0] : c.loose ? namedIn(c.words, this.things()) : null;
+    if (found) return this.open(found.item);
+    // Over a film, words it can't place are more likely a command it misheard than a search.
+    if (c.loose && this.view) {
+      this.toast(`I heard “${words.trim().replace(/[.?!]+$/, '')}”. Try “Pause” or “Skip two minutes”.`);
+      return void resume();
+    }
+    this.search(c.words);
+  }
+
+  private things() {
+    return [...this.assets.filter(shelfOf).map((a) => ({ title: this.nameOf(a), item: a })), ...this.apps.map((a) => ({ title: a.title, item: a }))];
+  }
+
+  private search(words: string) {
+    const r = `search=${words}`;
+    if (this.route.startsWith('search=')) this.replace(r);
+    else this.to(r);
+    // On to what was found, not the field: the next words are likely spoken too.
+    requestAnimationFrame(() => this.root.querySelector<HTMLElement>('.rows .card')?.focus({ focusVisible: true } as FocusOptions));
+  }
+
+  // Drawing
+  // =
+
+  draw() {
+    render(this.page(), this.root);
+  }
+
+  micButton() {
+    return html`<button class="round small" data-key="mic" aria-label="Speak" title="Speak (V)" @click=${() => this.listen()}>${icon('mic')}</button>`;
+  }
+  fullButton() {
+    const on = !!document.fullscreenElement;
+    const label = on ? 'Leave full screen' : 'Full screen';
+    return html`<button class="round small" data-key="full" aria-label=${label} title="${label} (F)" @click=${() => this.fullscreen()}>
+      ${icon(on ? 'unfull' : 'full')}
+    </button>`;
+  }
+
+  private nameOf(a: any) {
+    return a.note ? a.name : titleOf(a.name);
+  }
+
+  private page() {
+    return html`<div class="stage" ?inert=${this.overlayOpen}>${this.view ? this.view.template() : this.shelves()}</div>
+      ${this.chooser ? this.chooserSheet() : nothing} ${this.micFor ? this.micSheet() : nothing}
+      <div class="toast ${this.note ? 'on' : ''}" role="status">${this.note}</div>`;
+  }
+
+  private shelves() {
+    const search = this.route.startsWith('search');
+    return html`<main class="view">
+      ${!this.loaded
+        ? html`${this.top()}<div class="spin" role="status" aria-label="Loading"></div>`
+        : this.trouble
+          ? html`${this.top()}<div class="trouble" role="alert"><p>${this.trouble}</p></div>`
+          : search
+            ? this.searchPage()
+            : this.route === ''
+              ? this.home()
+              : this.shelf(this.route)}
+    </main>`;
+  }
+
+  private top() {
+    return html`<header>
+      ${LOGO}
+      ${this.space ? html`<span class="space" style="--space: ${this.color || '#8a8a8a'}">${this.space}</span>` : nothing}
+      <nav aria-label="Sections">
+        ${TABS.map(
+          ([r, label]) => html`<button
+            class="tab ${this.route === r ? 'here' : ''}"
+            data-key="tab-${r}"
+            aria-current=${this.route === r ? 'page' : 'false'}
+            @click=${() => this.to(r)}
+          >
+            ${label}
+          </button>`,
+        )}
+      </nav>
+      <button class="round small" data-key="search" aria-label="Search" title="Search (/)" @click=${() => this.to('search=')}>${icon('search')}</button>
+      ${this.micButton()} ${this.fullButton()}
+      <span class="time">${this.time}</span>
+    </header>`;
+  }
+
+  private art(a: any) {
+    const t = this.thumbs.get(a.id);
+    const page = a.kind === 'pdf' || a.kind === 'book';
+    if (t && page) return html`<img class="behind" src=${t} alt="" /><img class="sheetpic" src=${t} alt="" />`;
+    if (t) return html`<img src=${t} alt="" />`;
+    return plainArt(this.nameOf(a), a.note ? 'note' : KIND_ICON[shelfOf(a)!] || 'film');
+  }
+
+  private card(a: any, row: string, first = false) {
+    const p = this.progress[a.id];
+    const shelf = shelfOf(a);
+    const pct = isStarted(p) && p.of ? Math.max(3, Math.min(100, (p.at / p.of) * 100)) : 0;
+    const what = a.note ? 'Note' : a.kind === 'pdf' ? 'PDF' : a.kind === 'book' ? 'Book' : shelf === 'read' ? 'Document' : '';
+    const sub = [progressText(p) || (a.duration ? duration(a.duration) : what), row !== a.folder && a.folder ? a.folder.split('/').pop() : ''].filter(Boolean).join(' · ');
+    return html`<button class="card ${shelf === 'audio' ? 'square' : ''}" data-key="${row}-${a.id}" ?data-first=${first} @click=${() => this.open(a)}>
+      <span class="art">${this.art(a)}${pct ? html`<span class="bar"><span style="width: ${pct}%"></span></span>` : nothing}</span>
+      <span class="name">${this.nameOf(a)}</span>
+      <span class="sub">${sub}</span>
+    </button>`;
+  }
+
+  private appCard(d: any, row: string, first = false) {
+    const game = d.app?.kind === 'game';
+    return html`<button class="card" data-key="${row}-${d.key}" ?data-first=${first} @click=${() => this.open(d)}>
+      <span class="art">${plainArt(d.title, game ? 'pad' : 'app')}</span>
+      <span class="name">${d.title}</span>
+      <span class="sub">${d.app ? icon(d.app.input === 'controller' ? 'pad' : 'remote') : nothing}${game ? playersText(d.app) : d.description || (d.app ? 'App' : 'Drive')}</span>
+    </button>`;
+  }
+
+  private row(title: string, cards: unknown[], more = '') {
+    return cards.length
+      ? html`<section>
+          <h2>${title}</h2>
+          <div class="row">
+            ${cards}
+            ${more ? html`<button class="card all" data-key="all-${more}" @click=${() => this.to(more)}><span class="art">See all</span></button>` : nothing}
+          </div>
+        </section>`
+      : nothing;
+  }
+
+  private appsSorted() {
+    return [...this.apps].sort((a, b) => Number(!!b.app) - Number(!!a.app));
+  }
+
+  private home() {
+    const rows = homeRows(this.assets, this.progress);
+    const list = (items: any[], row: string) => items.slice(0, ROW).map((a) => this.card(a, row));
+    const more = (items: any[], tab: string) => (items.length > ROW ? tab : '');
+    const files = rows.read.filter((a: any) => !a.note);
+    const notes = rows.read.filter((a: any) => a.note);
+    if (!rows.hero && !this.apps.length) return html`${this.top()}${this.empty()}`;
+    return html`${rows.hero ? this.hero(rows.hero) : this.top()}
+      <div class="rows ${rows.hero ? '' : 'flat'}">
+        ${this.row('Continue', rows.continue.length > 1 ? rows.continue.slice(1, ROW).map((a: any) => this.card(a, 'continue')) : [])}
+        ${this.row('Movies and videos', list(rows.video, 'video'), more(rows.video, 'video'))}
+        ${this.row('Music', list(rows.audio, 'audio'), more(rows.audio, 'audio'))}
+        ${this.row('Books and documents', list(files, 'files'), more(files, 'read'))} ${this.row('Notes', list(notes, 'notes'), more(notes, 'read'))}
+        ${this.row('Games and apps', this.appsSorted().slice(0, ROW).map((d) => this.appCard(d, 'apps')), more(this.apps, 'apps'))}
+      </div>`;
+  }
+
+  private empty() {
+    return html`<div class="empty">
+      <h1>Nothing to watch here yet</h1>
+      <p>Add films, music, PDFs and books to ${this.space ? `${this.space}’s` : 'this Space’s'} Assets, and they show up here, on every computer in the Space.</p>
+      <button class="btn" data-first @click=${() => (location.href = 'nomad://assets/')}>Open Assets</button>
+    </div>`;
+  }
+
+  private hero(a: any) {
+    const p = this.progress[a.id];
+    const going = isStarted(p);
+    const shelf = shelfOf(a);
+    const verb = shelf === 'read' ? (going ? 'Keep reading' : 'Read') : going ? 'Resume' : 'Play';
+    const about = [
+      a.duration ? duration(a.duration) : '',
+      going ? progressText(p) : '',
+      a.note ? 'In your Notes' : a.folder ? `In ${a.folder.split('/').join(' · ')}` : `In ${this.space ? `${this.space}’s` : 'your'} Assets`,
+    ].filter(Boolean);
+    if (a.kind === 'video') this.heroFrame(a, going ? p.at : 0);
+    const frame = a.kind === 'video' && this.still.key.startsWith(`${a.id}@`) ? this.still.el : null;
+    return html`<div class="hero">
+        <div class="h-art ${shelf === 'video' ? '' : 'still'}">${frame || this.art(a)}</div>
+        <div class="h-shade"></div>
+      </div>
+      ${this.top()}
+      <div class="h-text">
+        <h1>${this.nameOf(a)}</h1>
+        <p>${about.join(' · ')}</p>
+        <div class="h-btns">
+          <button class="btn" data-first data-key="hero" @click=${() => this.open(a)}>${icon(shelf === 'read' ? 'voice' : 'play')}${verb}</button>
+          ${going
+            ? html`<button class="btn" data-key="hero-start" @click=${() => this.open(a, true)}>Start over</button>
+                <button class="btn" data-key="hero-off" @click=${() => this.forget(a.id)}>Remove from Continue</button>`
+            : nothing}
+        </div>
+      </div>`;
+  }
+
+  // The film itself, still, where it was left: sharper across a whole screen than its thumbnail,
+  // which stays until this is ready (and if it never is).
+  private async heroFrame(a: any, at: number) {
+    const key = `${a.id}@${Math.floor(at)}`;
+    if (this.still.key === key) return;
+    this.dropStill();
+    const mine = (this.still = { key, el: null as HTMLVideoElement | null, token: '' });
+    const s = await nomad.vault.assetStream(a.id).catch(() => null);
+    if (!s) return;
+    const token = s.url.split('/').pop();
+    if (this.still !== mine) return void nomad.vault.endAssetStream(token);
+    mine.token = token;
+    const v = document.createElement('video');
+    v.muted = true;
+    v.preload = 'auto';
+    v.addEventListener('loadedmetadata', () => (v.currentTime = at || Math.min(30, v.duration * 0.1)), { once: true });
+    v.addEventListener(
+      'seeked',
+      () => {
+        if (this.still !== mine) return;
+        mine.el = v;
+        this.draw();
+      },
+      { once: true },
+    );
+    v.src = s.url;
+  }
+
+  private dropStill() {
+    const { el, token } = this.still;
+    this.still = { key: '', el: null, token: '' };
+    if (el) {
+      el.removeAttribute('src');
+      el.load();
+    }
+    if (token) nomad.vault.endAssetStream(token)?.catch?.(() => {});
+  }
+
+  private shelf(tab: string) {
+    const label = TABS.find((t) => t[0] === tab)?.[1] || '';
+    let body: unknown;
+    if (tab === 'apps') body = this.appsShelf();
+    else {
+      const items = this.assets.filter((a) => shelfOf(a) === tab);
+      const notes = items.filter((a) => a.note);
+      const files = items.filter((a) => !a.note);
+      const folders = [...new Set(files.map((a) => a.folder || ''))].filter(Boolean).sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+      const inOrder = (l: any[]) => [...l].sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+      const loose = files.filter((a) => !a.folder);
+      const nothingYet = {
+        video: 'Films and videos you add to Assets show up here.',
+        audio: 'Songs and recordings you add to Assets show up here.',
+        read: 'PDFs, e-books and documents in Assets, and your Notes, show up here to be read aloud.',
+      }[tab];
+      body = items.length
+        ? html`${this.grid(loose.length ? (folders.length ? 'Not in a folder' : '') : '', loose, tab)}
+          ${folders.map((f) => this.grid(f.split('/').join(' · '), inOrder(files.filter((a) => a.folder === f)), f))} ${this.grid('Notes', notes, 'notes')}`
+        : html`<div class="empty small">
+            <p>${nothingYet}</p>
+            <button class="btn" data-first @click=${() => (location.href = 'nomad://assets/')}>Open Assets</button>
+          </div>`;
+    }
+    return html`${this.top()}
+      <div class="rows flat"><h1 class="vh">${label}</h1>${body}</div>`;
+  }
+
+  private grid(title: string, items: any[], row: string) {
+    if (!items.length) return nothing;
+    return html`<section>${title ? html`<h2>${title}</h2>` : nothing}<div class="grid">${items.map((a) => this.card(a, row))}</div></section>`;
+  }
+
+  private appsShelf() {
+    const pads = nomad.input.players();
+    const part = (title: string, list: any[], row: string) =>
+      list.length ? html`<section><h2>${title}</h2><div class="grid">${list.map((d) => this.appCard(d, row))}</div></section>` : nothing;
+    if (!this.apps.length)
+      return html`<div class="empty small">
+        <p>Drives in this Space’s library show up here. A game or an app made for a TV goes first.</p>
+        <button class="btn" data-first @click=${() => (location.href = 'nomad://library/')}>Open My Library</button>
+      </div>`;
+    return html`<div class="pads">
+        ${pads.length
+          ? pads.map((p: any) => html`<span class="pad">${icon('pad')}Player ${p.player + 1}</span>`)
+          : html`<span class="pad off">${icon('pad')}Press a button on a controller to join. The keyboard works too.</span>`}
+      </div>
+      ${part('Games', this.apps.filter((d) => d.app?.kind === 'game'), 'games')}
+      ${part('Apps', this.apps.filter((d) => d.app?.kind === 'app'), 'tvapps')}
+      ${part(this.apps.some((d) => d.app) ? 'Other drives' : 'Drives', this.apps.filter((d) => !d.app), 'drives')}`;
+  }
+
+  private searchPage() {
+    const words = queryWords(this.query);
+    const has = (t: string) => words.length && matchesWords(t, words);
+    let files = this.assets.filter((a) => shelfOf(a) && has(`${this.nameOf(a)} ${a.name} ${a.folder || ''} ${(a.tags || []).join(' ')}`));
+    let apps = this.apps.filter((d) => has(`${d.title} ${d.description}`));
+    if (!files.length && !apps.length) {
+      // Nothing has every word: what comes close, since words are often heard or typed a little wrong.
+      const near = new Set(matchSpoken(this.query, this.things()).map((t: any) => t.item));
+      files = this.assets.filter((a) => near.has(a));
+      apps = this.apps.filter((d) => near.has(d));
+    }
+    const none = words.length && !files.length && !apps.length;
+    const of = (s: string) => files.filter((a) => shelfOf(a) === s);
+    return html`${this.top()}
+      <div class="rows flat">
+        <h1 class="vh">Search</h1>
+        <label class="find">
+          ${icon('search')}
+          <input
+            type="text"
+            data-first
+            data-key="field"
+            aria-label="Search"
+            placeholder="Search films, music, books, notes and games"
+            .value=${this.query}
+            @input=${(e: any) => {
+              this.query = e.target.value;
+              this.route = `search=${this.query}`;
+              history.replaceState(history.state, '', `#${encodeURIComponent(this.route)}`);
+              this.draw();
+            }}
+            @keydown=${(e: KeyboardEvent) => {
+              if (e.key === 'Enter') this.root.querySelector<HTMLElement>('.rows .card')?.focus();
+            }}
+          />
+          <button class="round small" aria-label="Say what to search for" title="Say what to search for" @click=${() => this.listen('field')}>${icon('mic')}</button>
+        </label>
+        ${none ? html`<p class="none">Nothing here matches “${this.query}”.</p>` : nothing} ${this.grid('Movies and videos', of('video'), 's-video')}
+        ${this.grid('Music', of('audio'), 's-audio')} ${this.grid('Reading', of('read'), 's-read')}
+        ${apps.length ? html`<section><h2>Games and apps</h2><div class="grid">${apps.map((d) => this.appCard(d, 's-apps'))}</div></section>` : nothing}
+      </div>`;
+  }
+
+  private chooserSheet() {
+    const c = this.chooser!;
+    const at = Math.max(0, c.items.findIndex((i) => i.on));
+    return html`<div class="scrim" @click=${() => this.back()}></div>
+      <div class="sheet side" role="dialog" aria-label=${c.title}>
+        <h2>${c.title}</h2>
+        ${c.items.map(
+          (it, i) => html`<button
+            class="pick"
+            ?data-first=${i === at}
+            aria-pressed=${it.on ? 'true' : 'false'}
+            @click=${() => {
+              this.chooser = null;
+              it.pick();
+              this.draw();
+              this.focusFirst();
+            }}
+          >
+            ${it.label}${it.on ? icon('check') : nothing}
+          </button>`,
+        )}
+      </div>`;
+  }
+
+  private micSheet() {
+    const m = this.mic;
+    const offer = m.state === 'offer';
+    const tips = this.view ? ['“Pause”', '“Skip two minutes”', '“Go back 30 seconds”', '“Go home”'] : ['“Play …” and its name', '“Read me …” and its name', '“Show my music”', '“Find …”'];
+    return html`<div class="scrim" @click=${() => this.stopListening(true)}></div>
+      <div class="sheet low" role="dialog" aria-label="Voice">
+        ${offer
+          ? html`<p class="big">Speak to TV mode?</p>
+              <p>${m.offerText()}</p>
+              <div class="h-btns">
+                <button class="btn" data-first @click=${() => m.answerOffer(true)}>Download</button>
+                <button class="btn" @click=${() => this.stopListening(true)}>Not now</button>
+              </div>`
+          : html`<div class="ear ${m.state}" style="--level: ${m.level}">${icon('mic')}</div>
+              <p class="big" aria-live="polite">${this.heard || m.hint() || 'Getting ready…'}</p>
+              ${this.heard || m.state === 'downloading' || this.micFor === 'field' ? nothing : html`<p class="tips">Try ${tips.map((t, i) => html`${i ? ', ' : ''}${t}`)}</p>`}
+              <button class="btn" data-first @click=${() => this.stopListening(m.state !== 'listening')}>${m.state === 'listening' ? 'Done' : 'Cancel'}</button>`}
+      </div>`;
+  }
+}
+
+new App(document.getElementById('app')!);

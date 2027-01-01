@@ -51,6 +51,8 @@ const GLOBAL_SETTINGS = new Set([
   'ai_reader_topics',
   'ai_note_topics',
   'dictation_language',
+  'speech_voice',
+  'speech_speed',
   'ai_sidebar_width',
   'cert_exceptions',
   'crawler_enabled',
@@ -186,6 +188,9 @@ export const setup = async function (opts: { userDataPath: string; homePath?: st
     ai_note_topics: 1,
     // The AI Sidebar's dictation language (bg/dictation): '' is the computer's own language.
     dictation_language: '',
+    // The voice that reads aloud and how fast (bg/speech, lib/speech.ts).
+    speech_voice: 'F1',
+    speech_speed: 1,
     // The drive editor is VS Code's workbench (nomad://editor/vscode/) when on, else the classic
     // editor (Settings → Experimental).
     editor_vscode: 0,

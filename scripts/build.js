@@ -48,6 +48,9 @@ function bundleApplication() {
     // Dictation's process (bg/dictation/index.ts forks it): TinyASR's WebAssembly, downloaded on the
     // user's say-so into <userData>/dictation, so the bundle carries only our own code.
     bundle(p(appDir, 'bg/dictation/worker.ts'), p(appDir, 'bg/dictation/worker.build.js')),
+    // Reading aloud's process (bg/speech/index.ts forks it): it loads sherpa-onnx's addon from
+    // <userData>/speech, downloaded on the user's say-so.
+    bundle(p(appDir, 'bg/speech/worker.ts'), p(appDir, 'bg/speech/worker.build.js')),
     // unoci's CLI, which the machine's `docker` command runs (ADR-0050 amendment 6).
     bundleUnoci(appDir),
     bundle(p(fgDir, 'webview-preload/index.js'), p(fgDir, 'webview-preload/index.build.js'), {
@@ -131,6 +134,10 @@ function bundleApplication() {
       format: 'es',
       exports: true,
       minify: true,
+    }),
+    // nomad://tv, TV mode (ADR-0063).
+    bundle(p(userlandDir, 'tv/js/main.ts'), p(userlandDir, 'tv/js/main.build.js'), {
+      browserify: true,
     }),
     // nomad://notes carries CodeMirror (its editor) and the repo-root shared/vault-apps.mjs.
     bundle(p(userlandDir, 'notes/js/main.js'), p(userlandDir, 'notes/js/main.build.js'), {

@@ -73,6 +73,14 @@ export function setup(o: KeepOptions) {
   setInterval(() => void sweep().catch(() => {}), SWEEP_EVERY).unref();
 }
 
+/** What this computer remembers of a drive's manifest, without opening it: as it is now when the
+ *  drive is open, else as it was the last time. A drive noted before notes kept `app` is opened once. */
+export async function noteFor(key: string): Promise<DriveNote | null> {
+  if (notes[key] && notes[key].app === undefined) await autobases.openWithin(key, 2000).catch(() => {});
+  await note(key).catch(() => {});
+  return notes[key] || null;
+}
+
 // Remember what a drive's manifest says while it's open.
 async function note(key: string) {
   const sess = autobases.getCollaborativeDrive(key);
