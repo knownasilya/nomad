@@ -123,3 +123,17 @@ export function onHostedCount (listener: (count: number) => void): () => void {
   countListeners.add(listener)
   return () => { countListeners.delete(listener) }
 }
+
+// Whether Android's Battery Saver is on. Hosting pauses while it is: the app tells the backend
+// (hosting 'power', in app/index.tsx), which stops announcing and mirroring the hosted drives and
+// starts again when it's off. false on iOS and on a build whose native module predates it.
+export function batterySaverOn (): boolean {
+  try { return !!native?.isPowerSaveMode?.() } catch { return false }
+}
+
+// Called with Battery Saver's state each time it turns on or off. Returns the unsubscribe.
+export function onBatterySaver (listener: (on: boolean) => void): () => void {
+  if (!native) return () => {}
+  const sub = native.addListener('onPowerSaveMode', (e) => listener(!!e?.on))
+  return () => sub.remove()
+}

@@ -55,6 +55,12 @@ class DriveOnline extends LitElement {
     this.family = family;
   }
 
+  // This computer hosts the drive for its owner (can't write it, kept in the library), and hosting
+  // is paused while battery saver is on (bg/hyper/hosting-pause.ts).
+  get hostingPaused() {
+    return !this.info?.writable && this.saved && this.state?.hostingPaused === 'battery-saver';
+  }
+
   get keptBy() {
     return (this.state?.peers || []).filter((p) => p.keeps);
   }
@@ -97,7 +103,11 @@ class DriveOnline extends LitElement {
           <div class="grow">
             <div>This computer</div>
             <div class="hint">
-              ${here ? 'Shares it while Nomad is open' : 'Shares the parts you opened, while this tab is open'}
+              ${this.hostingPaused
+                ? 'Hosting paused while battery saver is on. Shares it again when it’s off.'
+                : here
+                  ? 'Shares it while Nomad is open'
+                  : 'Shares the parts you opened, while this tab is open'}
             </div>
           </div>
         </div>

@@ -60,7 +60,7 @@ import { useCalendarReminders } from '../lib/useCalendarReminders'
 import { useDeviceActivity } from '../lib/deviceActivity'
 import { usePersonaOnboarding } from '../lib/usePersonaOnboarding'
 import { usePersonaLogin } from '../lib/usePersonaLogin'
-import { syncHostingService } from '../lib/hostingService'
+import { batterySaverOn, onBatterySaver, syncHostingService } from '../lib/hostingService'
 import HostingSettings from '../components/HostingSettings'
 import { usePersistence, type SavedSite, type SavedDrive } from '../lib/usePersistence'
 import { useSpaces, PERSONAL_ID, SPACE_COLORS } from '../lib/useSpaces'
@@ -2112,9 +2112,13 @@ export default function Browser () {
   }, [menuOpen, canHostActive, active.driveKey, active.driveType, backend])
 
   // Keep the Android foreground service (which keeps seeding alive in the background) in
-  // step with the backend: no drives hosted, or hosting paused by the daily budget → stop.
-  const syncFromHosting = useCallback((r: { ok: boolean; count?: number; paused?: boolean }) => {
-    if (r.ok) syncHostingService(r.paused ? 0 : (r.count ?? 0))
+  // step with the backend: no drives hosted, or hosting paused (the daily budget, Battery Saver) → stop.
+  // Whether Battery Saver pauses hosting (the Hosting screen's switch), as the backend last said.
+  const pauseInSaver = useRef(true)
+  const syncFromHosting = useCallback((r: { ok: boolean; count?: number; paused?: boolean; pauseInBatterySaver?: boolean }) => {
+    if (!r.ok) return
+    if (typeof r.pauseInBatterySaver === 'boolean') pauseInSaver.current = r.pauseInBatterySaver
+    syncHostingService(r.paused ? 0 : (r.count ?? 0))
   }, [])
 
   const toggleHosting = useCallback(async () => {
@@ -2128,8 +2132,16 @@ export default function Browser () {
 
   // On launch, restore the foreground service if this device was hosting drives —
   // the backend re-announces them on boot; this keeps that alive past backgrounding.
+  // Hosting pauses while Battery Saver is on: the backend hears its state now and each time it
+  // changes. Turning on, the service stops at once: off screen, the backend may be asleep and
+  // answer only when the app is back, and then it pauses too.
   useEffect(() => {
-    backend.hosting('count').then(syncFromHosting)
+    backend.hosting('power', { batterySaver: batterySaverOn() }).then(syncFromHosting)
+    const off = onBatterySaver((on) => {
+      if (on && pauseInSaver.current) void syncHostingService(0)
+      backend.hosting('power', { batterySaver: on }).then(syncFromHosting)
+    })
+    return off
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 

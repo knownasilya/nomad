@@ -851,7 +851,20 @@ export default class DriveManager {
   // browse, and a fresh peer syncing from an announce-only "host" gets an effectively empty
   // drive. Turning hosting off reverts the join to lookup-only, stops mirroring, and returns
   // the entry to normal tab lifecycle.
-  async setHosting (driveType, key, on) {
+  // Calls for one drive run one after another: a pause and a resume close together (Battery Saver,
+  // the daily budget) must end as the last call says, not as whichever open finished last.
+  setHosting (driveType, key, on) {
+    const keyHex = b4a.toString(key, 'hex')
+    if (!this._hostingChain) this._hostingChain = new Map()
+    const prev = this._hostingChain.get(keyHex) || Promise.resolve()
+    const next = prev.catch(() => {}).then(() => this._setHosting(driveType, key, on))
+    this._hostingChain.set(keyHex, next)
+    const done = () => { if (this._hostingChain.get(keyHex) === next) this._hostingChain.delete(keyHex) }
+    next.then(done, done)
+    return next
+  }
+
+  async _setHosting (driveType, key, on) {
     const keyHex = b4a.toString(key, 'hex')
     const entry = await this.open(driveType, key, () => {}, null)
     safe(() => entry.discovery && entry.discovery.destroy())

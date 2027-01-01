@@ -34,7 +34,7 @@ export default {
   // Always-on Peers (ADR-0038): a Peer pairs like a Device but never writes
   listPeers: 'promise', // -> [{ key, name, kind, hold, online, status, summary, spaces: [{ rootDriveKey, name, kept }] }]
   setPeerSpace: 'promise', // (peerKey, rootDriveKey, on)
-  drivePeers: 'promise', // (url) -> { space: { rootDriveKey, name } | null, peers: [{ key, name, kind, online, summary, keeps: 'space' | 'drive' | false }] }
+  drivePeers: 'promise', // (url) -> { space: { rootDriveKey, name } | null, peers: [{ key, name, kind, online, summary, keeps: 'space' | 'drive' | false }], hostingPaused: 'battery-saver' | null }
   setPeerDrive: 'promise', // (peerKey, url, on): keep one drive online on a Peer
   familyDrive: 'promise', // (url) -> { on, canChange, reason, shared, space, words }: Family only (ADR-0054)
   setFamilyDrive: 'promise', // (url, on) -> the same, after turning it on or off

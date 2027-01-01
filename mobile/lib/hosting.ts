@@ -77,10 +77,29 @@ export function hostedName (d: HostedDrive): string {
   return d.title || `${d.key.slice(0, 6)}…${d.key.slice(-4)}`
 }
 
+// Why hosting is paused (the backend's hosting `pausedFor`): Battery Saver is on, or today's limit
+// is used up.
+export type HostingPause = 'battery-saver' | 'budget'
+
+// The pause from a hosting reply: its `pausedFor`, or the budget for a backend from before
+// Battery Saver paused it (it says only `paused`).
+export function pauseOf (msg: { paused?: boolean; pausedFor?: unknown } | null | undefined): HostingPause | null {
+  if (!msg?.paused) return null
+  return msg.pausedFor === 'battery-saver' ? 'battery-saver' : 'budget'
+}
+
+// The Hosting screen's notice while hosting is paused.
+export function pauseNotice (pause: HostingPause): string {
+  return pause === 'battery-saver'
+    ? 'Paused while Battery Saver is on. Hosting starts again when you turn it off.'
+    : 'Paused: today’s limit is used up. Hosting starts again tomorrow, or now if you raise the limit.'
+}
+
 // A row's second line: how far its copy has got, and who it reaches. Paused hosting says so
 // instead, since nothing is shared then.
-export function hostedStatus (d: HostedDrive, paused = false): string {
-  if (paused) return 'Paused until tomorrow'
+export function hostedStatus (d: HostedDrive, pause: HostingPause | null = null): string {
+  if (pause === 'battery-saver') return 'Paused while Battery Saver is on'
+  if (pause) return 'Paused until tomorrow'
   const copy = d.synced ? 'Fully copied' : 'Copying…'
   if (typeof d.peers !== 'number') return copy
   const peers = d.peers === 0 ? 'no peers connected' : d.peers === 1 ? '1 peer connected' : `${d.peers} peers connected`

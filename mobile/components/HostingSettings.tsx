@@ -2,20 +2,20 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ActivityIndicator, Alert, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import ScreenHeader from './ScreenHeader'
-import { ListEmpty, ListRow, ListSection } from './List'
+import { ListEmpty, ListRow, ListSection, SwitchRow } from './List'
 import KeyboardInset from './KeyboardInset'
 import ToastHost from './ToastHost'
 import { radius, space, useTheme, type Theme } from '../lib/theme'
 import type { HostingAction, HostingMsg } from '../lib/useBackend'
 import type { DriveType } from '../lib/hyperUrl'
-import { hostedDrives, hostedName, hostedStatus, hostedUrl, type HostedDrive } from '../lib/hosting'
+import { hostedDrives, hostedName, hostedStatus, hostedUrl, pauseNotice, pauseOf, type HostedDrive } from '../lib/hosting'
 import { onHostedCount } from '../lib/hostingService'
 import { toast } from '../lib/toast'
 
 interface Props {
   visible: boolean
   onClose: () => void
-  hosting: (action: HostingAction, opts?: { driveType?: DriveType; key?: string; on?: boolean; dailyLimitMB?: number }) => Promise<HostingMsg>
+  hosting: (action: HostingAction, opts?: { driveType?: DriveType; key?: string; on?: boolean; dailyLimitMB?: number; pauseInBatterySaver?: boolean }) => Promise<HostingMsg>
   // Reports the latest hosted state so the caller can sync the foreground service.
   onStatus: (msg: HostingMsg) => void
   // Open a hosted drive in the current tab (a tap on its row).
@@ -34,6 +34,7 @@ function fmtMB (bytes: number): string {
 // Hosting costs the phone real bandwidth (mirroring content in and serving peers out), so the user
 // can cap the metered bytes per day. At the cap, hosting pauses (drives stop announcing and
 // mirroring, the hosted list is kept) and resumes on the next day, or at once if the cap is raised.
+// Battery Saver pauses it the same way while it's on, unless its switch here is off.
 export default function HostingSettings ({ visible, onClose, hosting, onStatus, onOpenDrive }: Props) {
   const t = useTheme()
   const s = useMemo(() => makeStyles(t), [t])
@@ -118,9 +119,24 @@ export default function HostingSettings ({ visible, onClose, hosting, onStatus, 
     toast(mb ? `Hosting may use ${mb} MB a day` : 'Hosting has no daily limit')
   }
 
+  const setPauseInSaver = async (on: boolean) => {
+    // Shown at once; put back if the backend says no.
+    setStatus((st) => (st ? { ...st, pauseInBatterySaver: on } : st))
+    const r = await hosting('settings', { pauseInBatterySaver: on })
+    if (!r.ok) {
+      setStatus((st) => (st ? { ...st, pauseInBatterySaver: !on } : st))
+      toast('Couldn’t save the setting')
+      return
+    }
+    take(r)
+    toast(on ? 'Hosting pauses in Battery Saver' : 'Hosting goes on in Battery Saver')
+  }
+
   const usage = status?.usageBytes ?? 0
+  const pauseInSaver = status?.pauseInBatterySaver !== false
   const limit = status?.dailyLimitMB ?? 0
-  const paused = !!status?.paused
+  const pause = pauseOf(status)
+  const paused = !!pause
   const savedLimit = limit ? String(limit) : ''
   const count = drives?.length ?? 0
 
@@ -133,9 +149,9 @@ export default function HostingSettings ({ visible, onClose, hosting, onStatus, 
           onBack={onClose}
         />
         <ScrollView ref={scrollRef} contentContainerStyle={[s.page, { paddingBottom: space.lg + keyboard }]} keyboardShouldPersistTaps='handled'>
-          {paused ? (
+          {pause ? (
             <View style={s.notice}>
-              <Text style={s.noticeText}>Paused: today’s limit is used up. Hosting starts again tomorrow, or now if you raise the limit.</Text>
+              <Text style={s.noticeText}>{pauseNotice(pause)}</Text>
             </View>
           ) : null}
           <ListSection
@@ -155,10 +171,10 @@ export default function HostingSettings ({ visible, onClose, hosting, onStatus, 
                   icon='server'
                   iconColor={paused ? t.textMuted : d.synced ? t.secure : t.accent}
                   title={name}
-                  subtitle={hostedStatus(d, paused)}
+                  subtitle={hostedStatus(d, pause)}
                   divider={i > 0}
                   onPress={() => onOpenDrive(hostedUrl(d), d.type)}
-                  accessibilityLabel={`${name}, ${hostedStatus(d, paused)}. Opens the drive.`}
+                  accessibilityLabel={`${name}, ${hostedStatus(d, pause)}. Opens the drive.`}
                   right={busy ? <ActivityIndicator color={t.textMuted} style={s.stopBtn} /> : (
                     <Pressable
                       onPress={() => stop(d)}
@@ -177,6 +193,16 @@ export default function HostingSettings ({ visible, onClose, hosting, onStatus, 
             {count > 1 ? (
               <ListRow icon='stop-circle' title='Stop hosting all drives' destructive divider onPress={stopAll} />
             ) : null}
+          </ListSection>
+          <ListSection title='Battery Saver' footer='Your own drives keep syncing either way.'>
+            <SwitchRow
+              icon='battery-quarter'
+              title='Pause in Battery Saver'
+              subtitle='Stop sharing these drives while Battery Saver is on, and start again when it’s off.'
+              value={pauseInSaver}
+              onValueChange={setPauseInSaver}
+              disabled={!status}
+            />
           </ListSection>
           <ListSection title='Daily data limit' footer='Leave it empty for no limit. At the limit, hosting pauses until tomorrow.'>
             <View style={s.limit}>
