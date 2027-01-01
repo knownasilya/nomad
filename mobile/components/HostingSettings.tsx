@@ -8,7 +8,7 @@ import ToastHost from './ToastHost'
 import { radius, space, useTheme, type Theme } from '../lib/theme'
 import type { HostingAction, HostingMsg } from '../lib/useBackend'
 import type { DriveType } from '../lib/hyperUrl'
-import { hostedDrives, hostedName, hostedStatus, hostedUrl, type HostedDrive } from '../lib/hosting'
+import { hostedDrives, hostedName, hostedStatus, hostedUrl, pauseNotice, pauseOf, type HostedDrive } from '../lib/hosting'
 import { onHostedCount } from '../lib/hostingService'
 import { toast } from '../lib/toast'
 
@@ -34,6 +34,7 @@ function fmtMB (bytes: number): string {
 // Hosting costs the phone real bandwidth (mirroring content in and serving peers out), so the user
 // can cap the metered bytes per day. At the cap, hosting pauses (drives stop announcing and
 // mirroring, the hosted list is kept) and resumes on the next day, or at once if the cap is raised.
+// Battery Saver pauses it the same way while it's on.
 export default function HostingSettings ({ visible, onClose, hosting, onStatus, onOpenDrive }: Props) {
   const t = useTheme()
   const s = useMemo(() => makeStyles(t), [t])
@@ -120,7 +121,8 @@ export default function HostingSettings ({ visible, onClose, hosting, onStatus, 
 
   const usage = status?.usageBytes ?? 0
   const limit = status?.dailyLimitMB ?? 0
-  const paused = !!status?.paused
+  const pause = pauseOf(status)
+  const paused = !!pause
   const savedLimit = limit ? String(limit) : ''
   const count = drives?.length ?? 0
 
@@ -133,9 +135,9 @@ export default function HostingSettings ({ visible, onClose, hosting, onStatus, 
           onBack={onClose}
         />
         <ScrollView ref={scrollRef} contentContainerStyle={[s.page, { paddingBottom: space.lg + keyboard }]} keyboardShouldPersistTaps='handled'>
-          {paused ? (
+          {pause ? (
             <View style={s.notice}>
-              <Text style={s.noticeText}>Paused: today’s limit is used up. Hosting starts again tomorrow, or now if you raise the limit.</Text>
+              <Text style={s.noticeText}>{pauseNotice(pause)}</Text>
             </View>
           ) : null}
           <ListSection
@@ -155,10 +157,10 @@ export default function HostingSettings ({ visible, onClose, hosting, onStatus, 
                   icon='server'
                   iconColor={paused ? t.textMuted : d.synced ? t.secure : t.accent}
                   title={name}
-                  subtitle={hostedStatus(d, paused)}
+                  subtitle={hostedStatus(d, pause)}
                   divider={i > 0}
                   onPress={() => onOpenDrive(hostedUrl(d), d.type)}
-                  accessibilityLabel={`${name}, ${hostedStatus(d, paused)}. Opens the drive.`}
+                  accessibilityLabel={`${name}, ${hostedStatus(d, pause)}. Opens the drive.`}
                   right={busy ? <ActivityIndicator color={t.textMuted} style={s.stopBtn} /> : (
                     <Pressable
                       onPress={() => stop(d)}

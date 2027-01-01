@@ -547,12 +547,15 @@ hostedDrives = loadHostedDrives()
 // against today's usage; crossing the cap PAUSES hosting — every hosted drive drops back
 // to lookup-only and mirroring stops — until the day rolls over (or the limit is raised).
 // The hosted list itself is untouched by a pause: hosting resumes automatically.
+// Battery Saver pauses it the same way, for as long as it's on: the app says when it turns on or
+// off (hosting 'power', from mobile/lib/hostingService.ts).
 const hostingSettingsPath = join(storagePath, 'hosting-settings.json')
 const hostingUsagePath = join(storagePath, 'hosting-usage.json')
 const hostingToday = () => new Date().toISOString().slice(0, 10)
 let hostingSettings = { dailyLimitMB: 0 } // 0 = unlimited
 let hostingUsage = { day: hostingToday(), bytes: 0 }
 let hostingPaused = false
+let batterySaver = false
 try { if (fs.existsSync(hostingSettingsPath)) hostingSettings = { dailyLimitMB: 0, ...JSON.parse(b4a.toString(fs.readFileSync(hostingSettingsPath))) } } catch {}
 try { if (fs.existsSync(hostingUsagePath)) hostingUsage = { day: hostingToday(), bytes: 0, ...JSON.parse(b4a.toString(fs.readFileSync(hostingUsagePath))) } } catch {}
 function saveHostingSettings () {
@@ -566,27 +569,27 @@ const hostingOverBudget = () =>
   hostingUsage.day === hostingToday() &&
   hostingUsage.bytes >= hostingSettings.dailyLimitMB * 1024 * 1024
 
+// Why hosting is paused: Battery Saver first (it ends on its own, the budget only tomorrow), or null.
+const hostingPauseReason = () => batterySaver ? 'battery-saver' : hostingOverBudget() ? 'budget' : null
+
 function setAllHosting (on) {
   for (const { key, type } of Object.values(hostedDrives)) {
     manager.setHosting(type, b4a.from(key, 'hex'), on).catch(() => {})
   }
 }
 
-// Rolls usage to a new day and reconciles the paused state with the budget. Called on
-// boot, on every metered chunk, and on every hosting RPC — cheap, idempotent.
+// Rolls usage to a new day and reconciles the paused state with the budget and Battery Saver.
+// Called on boot, on every metered chunk, and on every hosting RPC — cheap, idempotent.
 function reconcileHostingBudget () {
   if (hostingUsage.day !== hostingToday()) {
     hostingUsage = { day: hostingToday(), bytes: 0 }
     saveHostingUsage()
   }
-  if (!hostingPaused && hostingOverBudget()) {
-    hostingPaused = true
-    saveHostingUsage()
-    setAllHosting(false)
-  } else if (hostingPaused && !hostingOverBudget()) {
-    hostingPaused = false
-    setAllHosting(true)
-  }
+  const pause = !!hostingPauseReason()
+  if (pause === hostingPaused) return
+  hostingPaused = pause
+  if (pause) saveHostingUsage()
+  setAllHosting(!pause)
 }
 
 let hostingUnsavedBytes = 0
@@ -607,6 +610,8 @@ manager.onHostingBytes = (n) => {
 ;(async () => {
   if (hostingOverBudget()) { hostingPaused = true; return }
   for (const { key, type } of Object.values(hostedDrives)) {
+    // Battery Saver may come on while this runs (the app says so once the backend is up).
+    if (hostingPaused) return
     try { await manager.setHosting(type, b4a.from(key, 'hex'), true) } catch {}
   }
 })()
@@ -1590,9 +1595,10 @@ async function handleSpaceAddDrive ({ reqId, rootDriveKey, ns = null, key, type 
 // service); 'settings' reads — or, with a numeric dailyLimitMB, writes — the daily budget;
 // 'list' answers every hosted drive as `drives` ([{ key, type, title, synced, peers }], for the
 // Hosting screen the notification opens, mobile/lib/hosting.ts); 'stopAll' stops hosting every
-// drive (the notification's Stop hosting).
-// Every reply carries count/paused/usage so the UI can stay in sync from any call.
-async function handleHosting ({ reqId, action, driveType, key, on = false, dailyLimitMB }) {
+// drive (the notification's Stop hosting); 'power' takes whether Battery Saver is on
+// (`batterySaver`), which pauses hosting while it is.
+// Every reply carries count/paused/pausedFor/usage so the UI can stay in sync from any call.
+async function handleHosting ({ reqId, action, driveType, key, on = false, dailyLimitMB, batterySaver: saver }) {
   const ck = `${driveType}:${key}`
   const status = (ok, message) => ({
     reqId,
@@ -1600,6 +1606,7 @@ async function handleHosting ({ reqId, action, driveType, key, on = false, daily
     hosted: !!hostedDrives[ck],
     count: Object.keys(hostedDrives).length,
     paused: hostingPaused,
+    pausedFor: hostingPaused ? hostingPauseReason() : null,
     usageBytes: hostingUsage.day === hostingToday() ? hostingUsage.bytes : 0,
     dailyLimitMB: hostingSettings.dailyLimitMB,
     ...(message ? { message } : {})
@@ -1610,6 +1617,10 @@ async function handleHosting ({ reqId, action, driveType, key, on = false, daily
       hostingSettings.dailyLimitMB = Math.floor(dailyLimitMB)
       saveHostingSettings()
       reconcileHostingBudget() // a lower cap may pause immediately; a higher one may resume
+    } else if (action === 'power' && typeof saver === 'boolean') {
+      if (saver !== batterySaver) console.log('[hosting] Battery Saver', saver ? 'on: pausing hosting' : 'off')
+      batterySaver = saver
+      reconcileHostingBudget()
     } else if (action === 'set') {
       // While paused, only the persisted list changes — the swarm join stays lookup-only
       // and reconcile announces everything once the budget allows again.

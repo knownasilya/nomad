@@ -262,6 +262,21 @@ opening it. So **`getCollaborativeDrive(key)` only says whether a drive is open 
 Code that keeps a session for longer than one job needs an `update` listener or a place in `kept`
 (`main.js`).
 
+### Hosting pauses in battery saver mode
+
+While the computer is in its battery saver mode (macOS Low Power Mode from `pmset -g`, Windows Energy
+Saver through PowerShell only while on battery, Linux's power-saver profile from
+`/sys/firmware/acpi/platform_profile` or `powerprofilesctl`; Electron has no API for it), desktop stops
+hosting drives it can't write: no mirroring or announcing of hosted Hyperdrives (`drives.ts`
+`setMirrorsPaused`), no drive-keep announce of such Autobases, and an open one joins as a client only
+(`autobases.ts` `setHostingPaused`). The user's own drives stay announced. Rules and the watch are
+`app/lib/battery-saver.ts` (tests `tests/unit/battery-saver.test.js`), wiring `app/bg/lib/battery-saver.ts`
+and `app/bg/hyper/hosting-pause.ts`; site info's Online tab says so. The phone pauses its hosted drives
+the same way as the daily budget: `nomad-hosting-service` reports Android's Battery Saver
+(`isPowerSaveMode`, `onPowerSaveMode`), `app/index.tsx` sends hosting `power`, and the backend's
+`hostingPauseReason` answers `pausedFor` (`mobile/lib/hosting.ts` words it). A new place that announces
+or mirrors a drive for others must honor the pause.
+
 ### Internal backend dispatch (bg only — userland never sees this)
 
 `bg/fs.js` picks between two **internal** backend impls per URL; these are NOT public APIs:

@@ -2,7 +2,7 @@
 // that keeps it running (its text, what a tap opens, Stop hosting) and the Hosting screen's rows.
 
 import { describe, it, expect } from 'vitest'
-import { hostingNotification, hostedDrives, hostedName, hostedStatus, hostedUrl } from '../../mobile/lib/hosting.ts'
+import { hostingNotification, hostedDrives, hostedName, hostedStatus, hostedUrl, pauseNotice, pauseOf } from '../../mobile/lib/hosting.ts'
 import { parseWidgetLink } from '../../mobile/lib/widgetLinks.ts'
 
 const K1 = 'a'.repeat(64)
@@ -74,10 +74,29 @@ describe('a row', () => {
     expect(hostedStatus({ key: K1, type: 'hyperdrive', synced: false, peers: 1 })).toBe('Copying… · 1 peer connected')
     expect(hostedStatus({ key: K1, type: 'hyperdrive', synced: true, peers: 0 })).toBe('Fully copied · no peers connected')
     expect(hostedStatus({ key: K1, type: 'hyperdrive' })).toBe('Copying…')
-    expect(hostedStatus({ key: K1, type: 'hyperdrive', synced: true, peers: 3 }, true)).toBe('Paused until tomorrow')
+    expect(hostedStatus({ key: K1, type: 'hyperdrive', synced: true, peers: 3 }, 'budget')).toBe('Paused until tomorrow')
+    expect(hostedStatus({ key: K1, type: 'hyperdrive', synced: true, peers: 3 }, 'battery-saver')).toBe('Paused while Battery Saver is on')
   })
 
   it('opens the drive', () => {
     expect(hostedUrl({ key: K1, type: 'autobase' })).toBe(`hyper://${K1}/`)
+  })
+})
+
+describe('a pause', () => {
+  it('reads why hosting is paused from a reply', () => {
+    expect(pauseOf({ paused: false, pausedFor: null })).toBe(null)
+    expect(pauseOf(null)).toBe(null)
+    expect(pauseOf({ paused: true, pausedFor: 'battery-saver' })).toBe('battery-saver')
+    expect(pauseOf({ paused: true, pausedFor: 'budget' })).toBe('budget')
+    // A backend from before Battery Saver paused hosting says only `paused`: that was the budget.
+    expect(pauseOf({ paused: true })).toBe('budget')
+    // A reason without `paused` isn't a pause.
+    expect(pauseOf({ paused: false, pausedFor: 'battery-saver' })).toBe(null)
+  })
+
+  it('says when hosting starts again', () => {
+    expect(pauseNotice('battery-saver')).toMatch(/Battery Saver.*when you turn it off/)
+    expect(pauseNotice('budget')).toMatch(/tomorrow/)
   })
 })

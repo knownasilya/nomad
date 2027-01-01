@@ -120,6 +120,7 @@ import {
 import * as aiSkills from '../../ai/skills';
 import * as aiPackages from '../../ai/packages';
 import * as secretStore from '../../ai/secret-store';
+import * as hostingPause from '../../hyper/hosting-pause';
 import { packageGrantState } from '../../ai/secrets.mjs';
 import * as pk from '../../../../shared/ai-packages.mjs';
 import {
@@ -406,7 +407,7 @@ export default {
   // library can't be kept: a Peer finds its drives through the libraries.
   async drivePeers(url) {
     const key = driveKeyOf(url);
-    if (!key) return { space: null, peers: [] };
+    if (!key) return { space: null, peers: [], hostingPaused: hostingPause.pausedFor() };
     const where = await driveSpace(key);
     const [list, spaces] = await Promise.all([vault.listPeers(), vault.listSpaces()]);
     const connected = new Set(devicePresence.connectedDevices());
@@ -427,6 +428,8 @@ export default {
           keeps: space ? peerRules.keepsDrive(p, { key, public: !!where.entry?.public }, space.rootDriveKey) : false,
         };
       }),
+      // 'battery-saver' while this computer doesn't host other people's drives (hyper/hosting-pause.ts).
+      hostingPaused: hostingPause.pausedFor(),
     };
   },
 

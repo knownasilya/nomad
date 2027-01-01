@@ -8,6 +8,8 @@ type Events = {
   onDeadline: () => void
   // The notification's Stop hosting was tapped. Take the request with takeStopHosting().
   onStopHosting: () => void
+  // Battery Saver turned on or off.
+  onPowerSaveMode: (e: { on: boolean }) => void
 }
 
 declare class NomadHostingServiceModule extends NativeModule<Events> {
@@ -17,6 +19,8 @@ declare class NomadHostingServiceModule extends NativeModule<Events> {
   stop (): void
   // Whether Stop hosting was tapped since the last call (and forget it).
   takeStopHosting (): boolean
+  // Whether Battery Saver is on now. Builds from before it was added lack it.
+  isPowerSaveMode? (): boolean
 }
 
 export default requireOptionalNativeModule<NomadHostingServiceModule>('NomadHostingService')

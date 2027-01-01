@@ -1,7 +1,10 @@
 package expo.modules.nomadhostingservice
 
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
+import android.os.PowerManager
 import android.util.Log
 import expo.modules.kotlin.exception.Exceptions
 import expo.modules.kotlin.modules.Module
@@ -11,25 +14,59 @@ import expo.modules.kotlin.modules.ModuleDefinition
 // the app needs to keep running off screen (hosted drives, an AI turn, the few minutes after the
 // user switches apps). Without it Android freezes the process soon after it leaves the screen, and
 // the Bare backend's connections (the AI Bridge to the computer, the Inbox's mailbox) drop.
+//
+// It also says whether Battery Saver is on, and when that changes: hosting pauses while it is
+// (mobile/lib/hostingService.ts, the backend's hosting 'power').
 class NomadHostingServiceModule : Module() {
   private val context: Context
     get() = appContext.reactContext ?: throw Exceptions.ReactContextLost()
+
+  private var saverReceiver: BroadcastReceiver? = null
+
+  private fun powerSaveMode(ctx: Context): Boolean =
+    (ctx.getSystemService(Context.POWER_SERVICE) as? PowerManager)?.isPowerSaveMode ?: false
 
   override fun definition() = ModuleDefinition {
     Name("NomadHostingService")
 
     // The service stopped itself at the deadline a start gave it; the notification's Stop hosting
-    // was tapped (the app takes it with takeStopHosting).
-    Events("onDeadline", "onStopHosting")
+    // was tapped (the app takes it with takeStopHosting); Battery Saver turned on or off.
+    Events("onDeadline", "onStopHosting", "onPowerSaveMode")
 
     OnCreate {
       HostingForegroundService.onDeadline = { sendEvent("onDeadline", mapOf<String, Any>()) }
       HostingForegroundService.onStopHosting = { sendEvent("onStopHosting", mapOf<String, Any>()) }
+      val ctx = appContext.reactContext?.applicationContext
+      if (ctx != null) {
+        val receiver = object : BroadcastReceiver() {
+          override fun onReceive(c: Context, intent: Intent) {
+            sendEvent("onPowerSaveMode", mapOf("on" to powerSaveMode(c)))
+          }
+        }
+        try {
+          // A system broadcast: no exported flag is needed, on any Android version.
+          ctx.registerReceiver(receiver, IntentFilter(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED))
+          saverReceiver = receiver
+        } catch (e: Exception) {
+          Log.w(TAG, "could not watch Battery Saver", e)
+        }
+      }
     }
 
     OnDestroy {
       HostingForegroundService.onDeadline = null
       HostingForegroundService.onStopHosting = null
+      val receiver = saverReceiver
+      saverReceiver = null
+      if (receiver != null) {
+        try { appContext.reactContext?.applicationContext?.unregisterReceiver(receiver) } catch (_: Exception) {}
+      }
+    }
+
+    // Whether Battery Saver is on now.
+    Function("isPowerSaveMode") {
+      val ctx = appContext.reactContext ?: return@Function false
+      powerSaveMode(ctx)
     }
 
     // Start the service, or change its notification's text and deadline if it runs (maxMs 0: no

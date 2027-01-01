@@ -45,7 +45,12 @@ export interface KeepOptions {
 let opts: KeepOptions | null = null;
 let notes: Record<string, DriveNote> = {};
 let openSpaceKeys = new Set<string>();
-const announced = new Set<string>();
+// The drives announced from here, with the swarm session each join gave (destroying it takes back
+// only this announce, not an open drive's own join of the same topic).
+const announced = new Map<string, { destroy: () => Promise<void> } | null>();
+// While hosting is paused (battery saver, hosting-pause.ts), drives this computer can't write
+// aren't announced: it stops hosting other people's drives for peers.
+let hostingPaused = false;
 let opening: Promise<void> | null = null;
 let again = false;
 let saveTimer: NodeJS.Timeout | null = null;
@@ -108,9 +113,35 @@ async function announceAll() {
 function announce(key: string) {
   const swarm = daemon.getSwarm();
   if (!swarm || announced.has(key)) return;
-  announced.add(key);
+  if (hostingPaused && knownWritable(key) === false) return;
   // Server only: others find this Device. Looking for peers starts when the drive opens.
-  swarm.join(crypto.discoveryKey(b4a.from(key, 'hex')), { server: true, client: false });
+  announced.set(
+    key,
+    swarm.join(crypto.discoveryKey(b4a.from(key, 'hex')), { server: true, client: false }) || null
+  );
+}
+
+/**
+ * Pause or resume announcing the drives this computer can't write (battery saver; see
+ * hosting-pause.ts). The user's own drives stay announced, so their Devices and the people they
+ * share with still reach them. Resuming announces every drive in the Spaces again.
+ */
+export async function setHostingPaused(paused: boolean) {
+  if (paused === hostingPaused) return;
+  hostingPaused = paused;
+  if (!paused) {
+    if (!opts) return;
+    for (const key of new Set([...(await opts.spaceDrives()).values()].flat())) announce(key);
+    return;
+  }
+  let stopped = 0;
+  for (const [key, session] of announced) {
+    if (knownWritable(key) !== false) continue;
+    announced.delete(key);
+    await session?.destroy().catch(() => {});
+    stopped++;
+  }
+  if (stopped) logger.info('Stopped announcing the drives hosted for others', { drives: stopped });
 }
 
 /** Open what should be open for the Spaces the windows show. Called at start and on each switch. */

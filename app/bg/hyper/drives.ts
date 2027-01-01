@@ -80,6 +80,9 @@ export async function ensureHosting(keys: string[]) {
 
 // keyHex -> { core, onAppend } for hosted drives being actively mirrored.
 const activeMirrors = new Map<string, { core: any; onAppend: () => void }>();
+// While hosting is paused (battery saver, hosting-pause.ts): the hosted drives waiting to mirror again.
+const pausedMirrors = new Set<string>();
+let mirrorsPaused = false;
 
 /**
  * Download a hosted drive's full content and keep downloading as it updates:
@@ -89,6 +92,10 @@ const activeMirrors = new Map<string, { core: any; onAppend: () => void }>();
 export async function mirrorDrive(key: string) {
   const keyStr = fromURLToKey(key);
   if (activeMirrors.has(keyStr)) return;
+  if (mirrorsPaused) {
+    pausedMirrors.add(keyStr); // starts when hosting resumes (setMirrorsPaused)
+    return;
+  }
   const drive = await getOrLoadDrive(keyStr, { persistSession: true });
   if (!drive) return;
   await daemon
@@ -117,12 +124,50 @@ export async function mirrorDrive(key: string) {
  */
 export function unmirrorDrive(key: string) {
   const keyStr = fromURLToKey(key);
+  pausedMirrors.delete(keyStr);
   const m = activeMirrors.get(keyStr);
   if (!m) return;
   activeMirrors.delete(keyStr);
   try {
     m.core.off('append', m.onAppend);
   } catch {}
+}
+
+/**
+ * Pause or resume hosting the mirrored Hyperdrives (battery saver, see hosting-pause.ts). Paused,
+ * a drive stops downloading, and one this computer can't write stops announcing (peers already
+ * connected keep what they have); the user's own drives stay announced, so their Devices still
+ * sync. Resuming mirrors and announces them all again.
+ */
+export async function setMirrorsPaused(paused: boolean) {
+  if (paused === mirrorsPaused) return;
+  mirrorsPaused = paused;
+  if (paused) {
+    for (const keyStr of activeMirrors.keys()) {
+      unmirrorDrive(keyStr);
+      pausedMirrors.add(keyStr);
+      const sess = daemon.getHyperdriveSession(keyStr);
+      if (sess && !sess.writable) {
+        await daemon
+          .configureNetwork(sess.discoveryKey, { announce: false, lookup: true })
+          .catch(() => {});
+      }
+    }
+    return;
+  }
+  const waiting = [...pausedMirrors];
+  pausedMirrors.clear();
+  for (const keyStr of waiting) {
+    if (mirrorsPaused) return; // paused again meanwhile
+    await mirrorDrive(keyStr).catch((e) =>
+      logger.debug(`Failed to host drive ${keyStr}`, { error: e })
+    );
+  }
+}
+
+/** The hosted drives being mirrored now, and those waiting while hosting is paused. */
+export function mirrorState() {
+  return { paused: mirrorsPaused, mirroring: activeMirrors.size, waiting: pausedMirrors.size };
 }
 
 export function createEventStream() {

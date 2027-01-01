@@ -191,6 +191,7 @@ async function _loadCollaborativeDriveInner(keyStr: string, opts: LoadOpts = {})
   const topic = _joinSwarm(base, { lookupOnly: !!opts.lookupOnly });
 
   const sess = _makeSession(keyStr, base, topic);
+  if (opts.lookupOnly) sess.lookupOnly = true; // never announced, paused hosting or not
   sessions[keyStr] = sess;
 
   // base.update() returns immediately with an EMPTY view if no peer has delivered the
@@ -629,6 +630,7 @@ export function requestWriterAccess(bootstrapKey, { writerKey, profileUrl, invit
 function _makeSession(keyStr, base, topic = null) {
   return {
     topic, // its swarm topic (a PeerDiscoverySession), given back when an idle drive closes
+    lookupOnly: false, // joined without announcing, for good (a stranger's Profile Drive)
     key: base.key,
     keyStr,
     discoveryKey: base.discoveryKey,
@@ -652,13 +654,28 @@ function _makeSession(keyStr, base, topic = null) {
   };
 }
 
+// While hosting is paused (battery saver, hosting-pause.ts), an open drive this computer can't write
+// stays joined as a client only: it keeps in step with the drive but stops hosting it for peers.
+let hostingPaused = false;
+
+export async function setHostingPaused(paused: boolean) {
+  if (paused === hostingPaused) return;
+  hostingPaused = paused;
+  for (const sess of Object.values(sessions) as any[]) {
+    if (sess.lookupOnly || sess.writable || typeof sess.topic?.refresh !== 'function') continue;
+    await sess.topic.refresh({ client: true, server: !paused }).catch(() => {});
+  }
+}
+
 function _joinSwarm(base, { lookupOnly = false } = {}) {
   const swarm = daemon.getSwarm();
   if (!swarm) return null;
   const discKeyStr = b4a.toString(base.discoveryKey, 'hex');
   // Use store-level replication — swarm connection handler in daemon.js already calls store.replicate(conn)
   // so just join the discovery key for the autobase
-  const topic = swarm.join(base.discoveryKey, lookupOnly ? { server: false, client: true } : undefined);
+  // Paused hosting (battery saver) joins a drive this computer can't write without announcing it.
+  const serve = !lookupOnly && !(hostingPaused && !base.writable);
+  const topic = swarm.join(base.discoveryKey, serve ? undefined : { server: false, client: true });
 
   // Open the writer-request control channel on this base's peers (existing + future).
   const keyStr = b4a.toString(base.key, 'hex');
