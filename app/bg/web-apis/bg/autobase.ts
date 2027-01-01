@@ -390,6 +390,21 @@ const autobaseAPI = {
     });
   },
 
+  // Whether a file can be written here, before a page sends a big one. Throws when it can't.
+  async checkPut(url, _size) {
+    const { sess, filepath } = await _lookupWithPath(url);
+    assertWritable(sess);
+    assertValidFilePath(filepath);
+    return { sess, filepath };
+  },
+
+  // put() for a big file, from chunks on this computer (fs.ts finishUpload). Internal: not a page API.
+  async putFrom(url, chunks, size) {
+    const { sess, filepath } = await autobaseAPI.checkPut.call(this, url, size);
+    await sess.base.append(await autobases.buildPutBlobOpFrom(sess, filepath, chunks));
+    await sess.base.update();
+  },
+
   async del(url, opts: any = {}) {
     return timer(to(opts), async () => {
       const { sess, filepath } = await _lookupWithPath(url);

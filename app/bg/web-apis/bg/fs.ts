@@ -17,6 +17,8 @@ import autobaseAPI from './autobase';
 import * as filesystem from '../../filesystem/index';
 import * as drives from '../../hyper/drives';
 import * as drafts from '../../hyper/drafts';
+import * as autobases from '../../hyper/autobases';
+import { streamBlobBlocks } from '../../../../shared/fs-core.mjs';
 import * as spaceApps from '../../hyper/space-apps';
 import { skipsDraft } from '../../../../shared/draft-rules.mjs';
 import * as capabilities from '../../hyper/capabilities';
@@ -30,6 +32,8 @@ import * as permissionsUI from '../../ui/permissions';
 import * as wcTrust from '../../wc-trust';
 import * as personas from '../../ui/personas';
 import emitStream from 'emit-stream';
+import { createReadStream } from 'fs';
+import { createUploads } from '../../lib/staged-uploads';
 
 // The backend-routing decisions (alias canonicalisation, autobase-vs-hyperdrive detection, the
 // no-wrong-backend-fallback gate) live in a pure, testable module. Here we just wire in the real
@@ -277,6 +281,39 @@ async function _readMerged(ctx, url, opts) {
   return { handled: true, value: _encode(buf, o) };
 }
 
+// A File or Blob too big for one message, which a page's writeFile/put sends in pieces (fg/fs.ts). Each is
+// checked as it begins, so a page doesn't send a film to a drive it can't write, and written as a
+// stream when its last piece is in (ADR-0018).
+const uploads = createUploads<{ url: string; opts: any }>('nomad-fs-uploads');
+
+// For the hyper:// handler serving a capability URL: the published file as { size, stream(start, end) }
+// (end inclusive), or null when there's none, or its drive's kind isn't known here yet.
+export async function openPublished(ctx, url) {
+  const { url: u, isAutobase } = await _dispatch(ctx, url, 'read');
+  const { hostname, pathname, version } = parseDriveUrl(u);
+  const path = decodeURIComponent(pathname || '/');
+  const timeout = autobases.STREAM_BLOCK_TIMEOUT_MS;
+  if (isAutobase) {
+    const sess = await autobases.getOrLoadCollaborativeDrive(hostname);
+    const record = sess && (await autobases.readRecord(sess, path));
+    if (!record) return null;
+    return {
+      size: autobases.recordByteLength(record),
+      stream: (start, end) => autobases.openRecordStream(record, { start, end }),
+    };
+  }
+  if (!router.backendKnown(u, false)) return null;
+  const { checkoutFS } = await drives.getDriveCheckout(await drives.getOrLoadDrive(hostname), version);
+  const entry = await checkoutFS.drive.entry(path);
+  const blob = entry?.value?.blob;
+  if (!blob) return null;
+  const blobs = await checkoutFS.drive.getBlobs();
+  return {
+    size: blob.byteLength,
+    stream: async (start, end) => streamBlobBlocks(blobs.core.session(), blob, { start, end, timeout }),
+  };
+}
+
 const fsAPI = {
   async getInfo(url, opts = {}) {
     const { api, url: u } = await _dispatch(this, url, 'drive', 'read');
@@ -368,6 +405,30 @@ const fsAPI = {
     const s = await _stageWrite(this, url, 'put', data, opts);
     if (s.staged) return undefined;
     return s.api.writeFile.call(this, s.u, data, opts);
+  },
+  async beginUpload(url, size, opts = {}) {
+    await _assertWrite(this, url);
+    const o = _opts(opts);
+    const { api, url: u, isAutobase, baseKey, path } = await _baseInfo(this, url, 'write');
+    if (o.inline) throw new Error('inline files are limited to 4 KB');
+    if (!(await _wantsDraft(isAutobase, baseKey, o, path))) await api.checkPut.call(this, u, size);
+    return uploads.begin(this, size, { url, opts: o });
+  },
+  async uploadPiece(id, start, data) {
+    return uploads.piece(this, id, { start, data });
+  },
+  async finishUpload(id) {
+    return uploads.finish(this, id, async ({ file, bytes, extra: { url, opts } }) => {
+      await _assertWrite(this, url);
+      const { api, url: u, isAutobase, baseKey, path } = await _baseInfo(this, url, 'write');
+      const chunks = createReadStream(file, { highWaterMark: 1024 * 1024 });
+      if (await _wantsDraft(isAutobase, baseKey, opts, path))
+        await drafts.stagePutFrom(baseKey, path, chunks, bytes, { executable: opts.executable });
+      else await api.putFrom.call(this, u, chunks, bytes, opts);
+    });
+  },
+  async abortUpload(id) {
+    return uploads.abort(this, id);
   },
   async del(url, opts = {}) {
     await _assertWrite(this, url);

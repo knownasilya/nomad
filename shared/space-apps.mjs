@@ -17,6 +17,7 @@
 //   /.space/apps/<driveKey>.json                      access: { type, drive, everyone, members, by, updatedAt }
 //   /.space/proposals/<id>.json                       a proposal: changes sent for approval
 //   /.space/proposal-files/<id><path>                 one changed file: { op, contentB64?, executable? }
+//   /.space/proposal-blobs/<id><path>                 a big one's bytes ({ op, file: true, size } above)
 //
 // The files sit under their own prefix so listing proposals never reads their bytes.
 //
@@ -36,6 +37,7 @@ export const LEVEL_HINTS = {
 export const APPS_PREFIX = '/.space/apps/';
 export const PROPOSALS_PREFIX = '/.space/proposals/';
 export const PROPOSAL_FILES_PREFIX = '/.space/proposal-files/';
+export const PROPOSAL_BLOBS_PREFIX = '/.space/proposal-blobs/';
 
 // A proposal carries its files inline in the Space Library, like a Draft does in the Vault.
 export const MAX_PROPOSAL_FILES = 200;
@@ -114,6 +116,12 @@ export function proposalFilePath(id, path) {
   const p = cleanPath(path);
   if (!p) throw new Error('Not a file path: ' + path);
   return proposalFilesPrefix(id) + p;
+}
+
+// A changed file too big for one record (shared/draft-rules.mjs MAX_INLINE_STAGED_BYTES): its bytes,
+// as a file of their own. The record at proposalFilePath says `{ op: 'put', file: true, size }`.
+export function proposalBlobPath(id, path) {
+  return PROPOSAL_BLOBS_PREFIX + proposalFilePath(id, path).slice(PROPOSAL_FILES_PREFIX.length);
 }
 
 // A drive path as a proposal keeps it: absolute, no '..', no hidden Nomad data.

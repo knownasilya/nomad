@@ -3,7 +3,8 @@
 import { describe, it, expect, afterEach } from 'vitest'
 import http from 'node:http'
 import crypto from 'node:crypto'
-import { createAssetStreams, parseRange, PIECE_BYTES, MAX_TOKENS, TOKEN_TTL_MS } from '../../mobile/backend/lib/asset-stream.mjs'
+import { createAssetStreams, PIECE_BYTES, MAX_TOKENS, TOKEN_TTL_MS } from '../../mobile/backend/lib/asset-stream.mjs'
+import { parseRange } from '../../shared/byte-range.mjs'
 
 describe('parseRange', () => {
   it('reads one byte range, an open end, and a suffix', () => {

@@ -13,11 +13,12 @@ import * as drafts from '../hyper/drafts';
 import * as filesystem from '../filesystem/index';
 import * as capabilities from '../hyper/capabilities';
 import { capCovers, isScoped } from '../hyper/capability-rules.mjs';
-import fsAPI from '../web-apis/bg/fs';
+import fsAPI, { openPublished } from '../web-apis/bg/fs';
 import errorPage from '../lib/error-page';
 import * as mime from '../lib/mime';
 import * as auditLog from '../dbs/audit-log';
 import * as wcTrust from '../wc-trust';
+import { streamBlobBlocks } from '../../../shared/fs-core.mjs';
 import { manifestFallback, isDocumentNavigation } from '../../../shared/frontend-routing.mjs';
 import { isolationHeaders } from '../../lib/cross-origin-isolation';
 
@@ -509,6 +510,7 @@ export const protocolHandler = async function (request: HyperRequest, respond: R
       let length;
       const rangeHeader = request.headers.Range || request.headers.range;
       const range = rangeHeader ? parseRange(entry.size, rangeHeader) : null;
+      if (range === -1 && entry.size > 0) return respondBadRange(respond, entry.size);
       let byteRange: { start: number; end: number } | null = null; // only the first range given
       if (range && range !== -1 && range !== -2 && range.type === 'bytes' && range[0]) {
         byteRange = range[0];
@@ -532,22 +534,20 @@ export const protocolHandler = async function (request: HyperRequest, respond: R
         ...isolation,
       });
 
-      // Read file buffer once (drives are in-process; no streaming needed)
-      const fileBuf = await checkoutFS.drive.get(entry.path);
-      if (!fileBuf) {
-        return respondError(404, 'File Not Found', {
-          errorDescription: 'File Not Found',
-          errorInfo: `Nomad could not find the file at ${urlp.path}`,
-          title: 'File Not Found',
-        });
-      }
-
-      // markdown rendering
+      // markdown rendering (a small text file, read whole)
       if (
         !range &&
         entry.path.endsWith('.md') &&
         mime.acceptHeaderWantsHTML(request.headers.Accept)
       ) {
+        const fileBuf = await checkoutFS.drive.get(entry.path);
+        if (!fileBuf) {
+          return respondError(404, 'File Not Found', {
+            errorDescription: 'File Not Found',
+            errorInfo: `Nomad could not find the file at ${urlp.path}`,
+            title: 'File Not Found',
+          });
+        }
         let content = b4a.toString(fileBuf);
         let contentType = canExecuteHTML ? 'text/html' : 'text/plain';
         content = canExecuteHTML
@@ -573,6 +573,7 @@ export const protocolHandler = async function (request: HyperRequest, respond: R
   </body>
 </html>`
           : content;
+        delete headers['Content-Length'];
         logger.silly(`Serving markdown ${logUrl}`, { url: request.url });
         return respond({
           statusCode: 200,
@@ -581,28 +582,24 @@ export const protocolHandler = async function (request: HyperRequest, respond: R
         });
       }
 
-      if (!mimeType) {
-        mimeType = mime.identify(entry.path, fileBuf.slice(0, 512));
-      }
-      if (!canExecuteHTML && mimeType.includes('text/html')) {
-        mimeType = 'text/plain';
-      }
       headers['Content-Type'] = mimeType;
       logger.silly(`Serving file ${logUrl}`, { url: request.url });
 
-      // apply byte range if requested
-      let body = fileBuf;
-      if (byteRange) body = fileBuf.slice(byteRange.start, byteRange.end + 1);
-
+      // HEAD: the length and Accept-Ranges with no body (players read the length from it).
       if (request.method === 'HEAD') {
-        respond({ statusCode: 204, headers, data: intoStream('') });
-      } else {
-        respond({
-          statusCode,
-          headers,
-          data: new WhackAMoleStream(Readable.from(body)),
-        });
+        return respond({ statusCode, headers, data: intoStream('') });
       }
+      if (!entry.size) {
+        headers['Content-Length'] = '0';
+        return respond({ statusCode: 200, headers, data: intoStream('') });
+      }
+      // Stream the file (ADR-0018), its blocks fetched from the swarm a little ahead of the reader.
+      const blobs = await checkoutFS.drive.getBlobs();
+      const body = streamBlobBlocks(blobs.core.session(), entry.blob, {
+        ...(byteRange ? { start: byteRange.start, end: byteRange.end } : {}),
+        timeout: autobases.STREAM_BLOCK_TIMEOUT_MS,
+      });
+      respond({ statusCode, headers, data: streamBody(body) });
     }
   );
 };
@@ -638,26 +635,53 @@ async function serveCapFile(
     !st ||
     (typeof st.isDirectory === 'function' ? st.isDirectory() : (st.mode & 0o170000) === 0o040000);
   if (isDir) return notFound();
-  let buf;
+  let file: { size: number; stream: (start: number, end: number) => Promise<AsyncIterable<Uint8Array>> };
   try {
-    buf = await fsAPI.get.call(ctx, url, { encoding: 'binary', draft: false });
+    file = await openPublished(ctx, url);
+    if (!file) {
+      // A drive whose kind isn't known here yet: nomad.fs works it out as it reads.
+      const buf = await fsAPI.get.call(ctx, url, { encoding: 'binary', draft: false });
+      if (buf == null) return notFound();
+      file = { size: buf.length, stream: async (start, end) => Readable.from([buf.subarray(start, end + 1)]) };
+    }
   } catch {
     return notFound();
   }
-  if (buf == null) return notFound();
   let mimeType = mime.identify(path);
   if (mimeType.includes('text/html')) mimeType = 'text/plain';
   const headers = {
     'Content-Type': mimeType,
-    'Content-Length': '' + buf.length,
+    'Content-Length': '' + file.size,
+    'Accept-Ranges': 'bytes',
     'Content-Security-Policy': 'sandbox',
     'X-Content-Type-Options': 'nosniff',
     // A picked item is the user's grant to the site that asked for it, so that site may fetch it.
     'Access-Control-Allow-Origin': cap.picked ? '*' : undefined,
     'Cache-Control': 'no-cache',
   };
-  if (request.method === 'HEAD') return respond({ statusCode: 200, headers });
-  return respond({ statusCode: 200, headers, data: intoStream(buf) });
+  // Streamed, with ranges, like any drive's file (ADR-0018), so a picked film plays and seeks.
+  const rangeHeader = request.headers.Range || request.headers.range;
+  const range = rangeHeader ? parseRange(file.size, rangeHeader) : null;
+  if (range === -1 && file.size > 0) return respondBadRange(respond, file.size);
+  let statusCode = 200;
+  let start = 0;
+  let end = file.size - 1;
+  if (range && range !== -1 && range !== -2 && range.type === 'bytes' && range[0]) {
+    ({ start, end } = range[0]);
+    statusCode = 206;
+    headers['Content-Length'] = '' + (end - start + 1);
+    headers['Content-Range'] = `bytes ${start}-${end}/${file.size}`;
+  }
+  if (request.method === 'HEAD') return respond({ statusCode, headers, data: intoStream('') });
+  if (!file.size) return respond({ statusCode, headers, data: intoStream('') });
+  let body;
+  try {
+    body = await file.stream(start, end);
+  } catch (err) {
+    logger.warn(`Failed to read ${path} through a capability`, { err });
+    return notFound();
+  }
+  return respond({ statusCode, headers, data: streamBody(body) });
 }
 
 function intoStream(text: string | Uint8Array): Readable {
@@ -894,36 +918,62 @@ body * { max-width: 100%; }
   };
 
   let statusCode = 200;
-  let readRange = null;
+  let readRange: { start: number; end: number } | null = null;
   const rangeHeader = request.headers.Range || request.headers.range;
   const range = rangeHeader ? parseRange(size, rangeHeader) : null;
+  if (range === -1 && size > 0) return respondBadRange(respond, size);
   if (range && range !== -1 && range !== -2 && range.type === 'bytes' && range[0]) {
     const r = range[0]; // only handle the first range
     statusCode = 206;
     const length = r.end - r.start + 1;
     headers['Content-Length'] = '' + length;
     headers['Content-Range'] = 'bytes ' + r.start + '-' + r.end + '/' + size;
-    readRange = { start: r.start, length };
-  } else if (size) {
+    readRange = { start: r.start, end: r.end };
+  } else {
     headers['Content-Length'] = '' + size;
   }
 
-  const buf = await autobases.resolveRecordContent(record, readRange);
-  if (buf == null) {
+  // HEAD says how big the file is and that it takes ranges, with no body (a player reads the length
+  // from it, so no 204).
+  if (request.method === 'HEAD') {
+    return respond({ statusCode, headers, data: intoStream('') });
+  }
+  // Stream the bytes (ADR-0018): a blob comes from its Hyperblobs core block by block, fetched
+  // from the swarm in order ahead of the read, so a video starts at once and a seek (a new range,
+  // the old request cancelled) stops the old download.
+  let body;
+  try {
+    body = await autobases.openRecordStream(record, readRange || {});
+  } catch (err) {
+    logger.warn(`Failed to read ${urlp.path} in ${driveKey}`, { err });
     return respondError(404, 'File Not Found', {
       errorDescription: 'File Not Found',
       errorInfo: `Could not read ${urlp.path} in this collaborative drive`,
       title: 'File Not Found',
     });
   }
-  if (request.method === 'HEAD') {
-    return respond({ statusCode: 204, headers, data: intoStream('') });
-  }
+  return respond({ statusCode, headers, data: streamBody(body) });
+}
+
+// A Range past the end of the file.
+function respondBadRange(respond: Respond, size: number) {
   return respond({
-    statusCode,
-    headers,
-    data: new WhackAMoleStream(Readable.from(buf)),
+    statusCode: 416,
+    headers: {
+      'Content-Range': 'bytes */' + size,
+      'Content-Length': '0',
+      'Access-Control-Allow-Origin': '*',
+    },
+    data: intoStream(''),
   });
+}
+
+// A response body from a stream of byte chunks (a blob's read stream). Electron cancelling the
+// request (a seek, a closed tab) destroys it, which stops the blob's download.
+function streamBody(chunks: AsyncIterable<Uint8Array>): WhackAMoleStream {
+  const rs = Readable.from(chunks, { objectMode: false });
+  rs.on('error', (err) => logger.debug('hyper:// stream ended early', { err: String(err) }));
+  return new WhackAMoleStream(rs);
 }
 
 /**
@@ -940,6 +990,7 @@ async function _resolveEntry(drive, filepath: string, hasTrailingSlash: boolean)
     return {
       path: entry.key,
       size: entry.value.blob.byteLength || 0,
+      blob: entry.value.blob,
       metadata: entry.value.metadata || {},
       isDirectory() {
         return false;
@@ -966,6 +1017,7 @@ async function _resolveEntry(drive, filepath: string, hasTrailingSlash: boolean)
       return {
         path: prefix + name,
         size: idxEntry.value.blob.byteLength || 0,
+        blob: idxEntry.value.blob,
         metadata: idxEntry.value.metadata || {},
         isDirectory() {
           return false;

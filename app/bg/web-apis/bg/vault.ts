@@ -800,6 +800,13 @@ export default {
   async addAsset(fields: any = {}) {
     return assets.addAsset(this, fields || {});
   },
+  // A video or a song to play as it streams: { url (nomad://assets/stream/<token>), size, mime }.
+  async assetStream(id) {
+    return assets.assetStream(this, id);
+  },
+  async endAssetStream(token) {
+    return assets.endAssetStream(this, token);
+  },
   async assetChunk(id, opts: any = {}) {
     return assets.assetChunk(this, id, { start: opts?.start, length: opts?.length, thumb: !!opts?.thumb });
   },

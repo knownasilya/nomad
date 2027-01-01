@@ -34,7 +34,7 @@ export function vaultRoot(space) {
 // the album did. A picture, a video, a PDF (its first page) and an e-book (its cover) get a
 // THUMB_SIDE JPEG thumbnail where the Device can make one: when it is added, or later, once by
 // whichever Device can write the Space and has the file (needsThumb, withThumb).
-export const MAX_BYTES = 500 * 1024 * 1024
+export const MAX_BYTES = 20 * 1024 * 1024 * 1024
 // What the user's AI saves (saveAsset): it fetches or writes the whole file in memory.
 export const MAX_AI_BYTES = 100 * 1024 * 1024
 // Big files move in pieces this size, between a page and the backend, never whole.

@@ -7,9 +7,12 @@ import fs from 'fs';
 import jetpack from 'fs-jetpack';
 import ICO from 'icojs';
 import { HTML_PREVIEW_CSP } from '../../../shared/assets.mjs';
+import * as assets from '../web-apis/bg/assets';
+import * as autobases from '../hyper/autobases';
 import * as settingsDb from '../dbs/settings';
 import { editorRoute } from '../../lib/editor-route';
 import { ISOLATION_HEADERS } from '../../lib/cross-origin-isolation';
+import { parseRange, rangeResponse } from '../../../shared/byte-range.mjs';
 
 // constants
 // =
@@ -122,6 +125,48 @@ worker-src 'self' nomad: blob: data:;
 const VSCODE_HOST_FRAME_CSP = VSCODE_EDITOR_CSP.replace("script-src 'self'", "script-src 'self' 'unsafe-inline'");
 
 const logger = logLib.child({ category: 'nomad', subcategory: 'nomad-scheme' });
+
+// nomad://assets/stream/<token>: the file's bytes with HTTP Range, streamed from its blob (the
+// scheme has the `stream` privilege, main.js, so <video> seeks with ranges). Cancelling the request
+// (a seek, the viewer closing) cancels the body, which stops the blob's download.
+async function serveAssetStream(request: Request, token: string): Promise<Response> {
+  const target = /^[0-9a-f]{16,128}$/.test(token) ? await assets.streamTarget(token) : null;
+  if (!target) return new Response(null, { status: 404, headers: { 'Cache-Control': 'no-store' } });
+  const size = autobases.recordByteLength(target.record);
+  const r = rangeResponse(parseRange(request.headers.get('range'), size), size);
+  const headers = {
+    'Content-Type': target.mime,
+    'Cache-Control': 'no-store',
+    'Access-Control-Allow-Origin': 'nomad://assets',
+    ...r.headers,
+  };
+  if (r.status === 416 || request.method === 'HEAD' || size === 0) {
+    return new Response(null, { status: r.status, headers });
+  }
+  let chunks;
+  try {
+    chunks = await autobases.openRecordStream(target.record, { start: r.start, end: r.end });
+  } catch (err) {
+    logger.warn('Failed to stream an Asset', { err: String(err) });
+    return new Response(null, { status: 404, headers: { 'Cache-Control': 'no-store' } });
+  }
+  const it = chunks[Symbol.asyncIterator]();
+  const body = new ReadableStream({
+    async pull(controller) {
+      try {
+        const { value, done } = await it.next();
+        if (done) controller.close();
+        else controller.enqueue(new Uint8Array(value.buffer, value.byteOffset, value.byteLength));
+      } catch (err) {
+        controller.error(err);
+      }
+    },
+    cancel() {
+      chunks.destroy();
+    },
+  });
+  return new Response(body, { status: r.status, headers });
+}
 
 // exported api
 // =
@@ -719,6 +764,10 @@ async function nomadProtocol(request: Request): Promise<Response> {
       return cb(200, 'OK', 'font/ttf', path.join(__dirname, `assets/js/editor/vs/${filePath}`));
     }
 
+    // An Asset's video or song as it streams (ADR-0018), behind a token only the viewer got.
+    if (requestUrl.startsWith('nomad://assets/stream/')) {
+      return serveAssetStream(request, requestUrl.slice('nomad://assets/stream/'.length));
+    }
     if (requestUrl === 'nomad://assets/html-frame') {
       return cb(
         200,

@@ -306,6 +306,8 @@ export default function Browser () {
   const webviews = useRef<Record<string, WebView | null>>({})
   // Tabs whose page is in fullscreen now (FULLSCREEN_JS), so Android's back leaves fullscreen first.
   const fullscreenTabs = useRef(new Set<string>())
+  // Tabs whose page uses nomad.input (focusInput).
+  const inputTabs = useRef<Set<string>>(new Set())
   // In-flight nomad.ai.chat() turns from drive pages, by stream id, so a page's cancel can abort them.
   const aiHandles = useRef<Record<string, { cancel: () => void }>>({})
   // Each tab's newest page load that used nomad.peersockets (lib/peersocketBridge.ts).
@@ -947,6 +949,7 @@ export default function Browser () {
     else {
       delete webviews.current[id]
       fullscreenTabs.current.delete(id)
+      inputTabs.current.delete(id)
     }
   }, [])
 
@@ -1011,6 +1014,15 @@ export default function Browser () {
   const swipeRef = useRef<SwipeIndicatorHandle>(null)
   useEffect(() => { swipeRef.current?.reset() }, [activeId])
 
+  // Give a page that uses nomad.input Android's focus while it is on screen, never over the AI panel,
+  // where the user may be typing.
+  const aiOpenRef = useRef(aiOpen)
+  aiOpenRef.current = aiOpen
+  const focusInput = useCallback((id: string) => {
+    if (id === activeIdRef.current && !aiOpenRef.current && inputTabs.current.has(id)) webviews.current[id]?.requestFocus()
+  }, [])
+  useEffect(() => { if (!aiOpen) focusInput(activeId) }, [activeId, aiOpen, focusInput])
+
   // Messages posted by a tab's page WebView (the one on screen or one kept loaded behind it): in-page
   // link navigation, captured console output, in-page nomad.* calls (the NOMAD_SHIM bridge), and
   // view-source. Each goes to the tab it came from.
@@ -1023,6 +1035,12 @@ export default function Browser () {
       if (msg.type === 'pull') {
         const pull = parsePullMessage(msg)
         if (pull && tabId === activeIdRef.current && !fullscreenTabs.current.has(tabId)) pullRef.current?.pull(pull.y, pull.end)
+      }
+      // A page took up nomad.input: a controller's buttons and a TV remote's keys reach only the view
+      // with Android's focus (see focusInput).
+      else if (msg.type === 'input-used') {
+        inputTabs.current.add(tabId)
+        focusInput(tabId)
       }
       // A sideways swipe across the page (SWIPE_NAV_JS), the same way, unless Settings turned it off.
       else if (msg.type === 'swipe') {
@@ -1147,7 +1165,7 @@ export default function Browser () {
         delete aiHandles.current[msg.payload.id]
       }
     },
-    [navigate, confirmAiPermission, favicons.remember, patch, openFeed]
+    [navigate, confirmAiPermission, favicons.remember, patch, openFeed, focusInput]
   )
 
   // Events for a page's topics (backend/lib/peersockets.mjs) go to the WebView of the tab they name.

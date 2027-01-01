@@ -222,6 +222,12 @@ explicit `{ draft:false }` when their own Draft Mode is off so a preview flag ca
 published reads. Publish re-homes staged blobs into the base Drive's writer and is gated to
 Devices that can write the Drive. Overlay semantics are locked by `tests/unit/drafts-overlay.test.js`.
 
+A staged file up to 8 MB (`MAX_INLINE_STAGED_BYTES` in `shared/draft-rules.mjs`) is inline in its Vault
+record; a bigger one is a file of its own at `/.drafts/<baseKey>/blobs/<id>`, which the record names
+(`file`, `size`), since a Vault block over 16 MB can't replicate. Publish, Discard and staging again delete it
+and free its blob. A proposal (ADR-0057) carries a big file the same way, at `/.space/proposal-blobs/`.
+Tests `tests/unit/big-drafts.test.js`.
+
 **Paths that skip the Draft** (#292): a Drive can list files and folders that save live even in Draft
 Mode (a data file an app writes, a counter). The list is device-private, kept beside the Draft mode
 record (`drafts.getLivePaths`/`setLivePaths`, internal `nomad.drives.draftLivePaths`/`setDraftLivePaths`),
@@ -239,6 +245,25 @@ helpers live in `nomad/shared/fs-core.mjs` and are shared byte-for-byte with mob
 `tests/unit/fs-core-golden.test.js`. **Never** change the record/op shape without bumping
 `FS_FORMAT_VERSION`, regenerating the golden, and keeping both runtimes' dep pins identical, or
 replication fails with `DECODING_ERROR`.
+
+### Files stream, never buffer (ADR-0018)
+
+A file's bytes are served as a stream: `openRecordStream` in `bg/hyper/autobases.ts` and `openFile` in the
+phone's `drive-manager.mjs`, over `streamBlobBlocks` in `shared/fs-core.mjs`, which reads a range block by
+block with an 8 MB window of readahead. Never ask the core for the whole range of a request: a player opens
+with `bytes=0-`, so that copies a whole film to the viewer's disk (what Hyperblobs' own read stream does).
+Range rules are `shared/byte-range.mjs`; desktop answers in `bg/protocols/hyper.ts`, the phone in
+`mobile/backend/lib/send-stream.mjs`. A video or recording in Assets plays from
+`nomad://assets/stream/<token>` (`assetStream` in `bg/web-apis/bg/assets.ts`, served by
+`bg/protocols/nomad.ts`). Tests `tests/unit/stream-media.test.js`.
+
+Writes stream too. `nomad.fs.writeFile`/`put` take a File or Blob: a big one goes in pieces (desktop's
+`beginUpload`/`uploadPiece`/`finishUpload` in `fs.ts`, which are in desktop's manifest and not on `nomad.fs`,
+over `app/bg/lib/staged-uploads.ts`, shared with Assets; the phone's are in `NOMAD_SHIM` and
+`mobile/backend/lib/page-uploads.mjs`), kept in a temporary file, then streamed into the blob core with
+`putBlobFrom`. To move a file between drives, `buildCopyOp` in `bg/hyper/autobases.ts` streams core to
+core; it fetches what's missing first, because `putBlobFrom` holds the writer's blob core until the last
+chunk. Tests `tests/unit/big-uploads.test.js`.
 
 ### Sync pauses for input
 
@@ -641,7 +666,7 @@ the AI or a page a way to make or accept one.
 
 ### Assets (ADR-0044)
 
-Every Space has Assets: any file up to 500 MB (photos, video, audio, PDFs, e-books, Markdown, code, CSV, …). A
+Every Space has Assets: any file up to 20 GB (photos, video, audio, PDFs, e-books, Markdown, code, CSV, …). A
 shared Space's are in its Space Library (`/assets/items/<id>.json`, `/assets/files/<id>`,
 `/assets/thumbs/<id>.jpg`, blobs in the adder's own blob core); any other Space's are the user's own,
 in the Vault under the Space's prefix (`vaultRoot(space)`), and `space-library.js` `share()` moves them
@@ -1586,6 +1611,17 @@ tab leaves the drive, or when a newer load of the page speaks), and the rooms ar
 `mobile/backend/lib/peersockets.mjs` over `RPC_PEERSOCKET`. Tests:
 `tests/unit/mobile-peersockets.test.js` (against a channel built like desktop's, with desktop's
 proof verifier) and `mobile-peersockets-shim.test.js`. Change the wire on both sides together.
+
+## nomad.input: controllers, TV remotes and keys in drive pages (ADR-0062)
+
+One set of buttons (`on`, `read`, `players`, `rumble`, `navigate`) for a game or a couch app, all in the page:
+no bg side, no permission. `shared/page-input.mjs` `createInput(win)` is the whole thing. Desktop calls it in
+the webview preload (`fg/external.ts`); a phone page gets it as text, `INPUT_SHIM` in `mobile/lib/inputShim.ts`
+(committed), since Hermes keeps no function source: **rerun `npm run build:page-input`** after changing the
+shared file, and keep `createInput` self-contained. `on()` returns a stop function because nothing but plain
+values and functions cross desktop's contextBridge. On Android a controller's and a remote's presses reach
+only the WebView with Android's focus, so the phone focuses a page that uses it (`input-used`, `focusInput` in
+`app/index.tsx`), never under the AI panel. Tests `tests/unit/page-input.test.js`.
 
 ## Mobile: back goes where you came from
 

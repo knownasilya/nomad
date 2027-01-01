@@ -18,6 +18,7 @@
     "build": "node scripts/build.js",
     "build:note-editor": "node scripts/build-note-editor.mjs",
     "build:canvas": "node scripts/build-canvas.mjs",
+    "build:page-input": "node scripts/build-page-input.mjs",
     "build:doc-viewer": "node scripts/build-doc-viewer.mjs",
     "build:code-editor": "node scripts/build-code-editor.mjs",
     "build:drive-templates": "node scripts/build-drive-templates.mjs",

@@ -201,6 +201,38 @@ declare namespace Nomad {
     watch(): EventTarget;
   }
 
+  /** A button, whether it came from a controller, a TV remote or the keyboard. 'ok' is A or Cross, 'back' is B or Circle. */
+  type InputButton = 'up' | 'down' | 'left' | 'right' | 'ok' | 'back' | 'x' | 'y' | 'l1' | 'r1' | 'l2' | 'r2' | 'l3' | 'r3' | 'menu' | 'view' | 'home' | 'play';
+  interface InputPress {
+    button: InputButton;
+    /** 0 is the first controller, and the keyboard or TV remote. */
+    player: number;
+    /** A held direction or key, pressed again. */
+    repeat: boolean;
+    source: 'keys' | 'gamepad';
+  }
+  type InputState = { [button in InputButton]: boolean } & {
+    /** Whether this player has a controller. */
+    connected: boolean;
+    /** The left stick, or the direction keys: -1 to 1. */
+    stick: { x: number; y: number };
+    stick2: { x: number; y: number };
+  };
+  interface Input {
+    /** Hear buttons. Returns a function that stops it. */
+    on(type: 'press', fn: (e: InputPress) => void): () => void;
+    on(type: 'release', fn: (e: Omit<InputPress, 'repeat'>) => void): () => void;
+    on(type: 'connect' | 'disconnect', fn: (e: { player: number; name: string }) => void): () => void;
+    /** What a player holds now, for a game loop. */
+    read(player?: number): InputState;
+    /** The controllers connected now. */
+    players(): { player: number; name: string }[];
+    /** Shake a player's controller. Resolves to false where it can't. */
+    rumble(player?: number, opts?: { ms?: number; strong?: number; weak?: number }): Promise<boolean>;
+    /** Directions move the focus between controls and 'ok' presses one. Returns a function that stops it. */
+    navigate(opts?: { root?: Element | string; onBack?: () => void }): () => void;
+  }
+
   /** A durable object in this page's own drive: its code is /objects/<name>.js. */
   interface NomadObject extends EventTarget {
     readonly name: string;
@@ -367,7 +399,9 @@ declare namespace Nomad {
     /** Entries under a path. */
     query(path?: string, opts?: object): Promise<any[]>;
     diff(other: string | number, opts?: object): Promise<DiffEntry[]>;
+    /** data: text, bytes, an object (with encoding 'json'), or a File or Blob of any size, which streams into the drive. */
     put(path: string, data: any, opts?: WriteOptions | string): Promise<void>;
+    /** The same as put. */
     writeFile(path: string, data: any, opts?: WriteOptions | string): Promise<void>;
     del(path: string, opts?: object): Promise<void>;
     unlink(path: string, opts?: object): Promise<void>;
@@ -423,7 +457,9 @@ declare namespace Nomad {
     /** Entries under a URL, or a glob query across drives: query({ drive, path, type, sort, limit, … }). */
     query(url: string | QueryOptions, opts?: object): Promise<any[]>;
     diff(url: string, other: string, opts?: object): Promise<any[]>;
+    /** data: text, bytes, an object (with encoding 'json'), or a File or Blob of any size, which streams into the drive. */
     put(url: string, data: any, opts?: WriteOptions | string): Promise<void>;
+    /** The same as put. */
     writeFile(url: string, data: any, opts?: WriteOptions | string): Promise<void>;
     del(url: string, opts?: object): Promise<void>;
     unlink(url: string, opts?: object): Promise<void>;
@@ -501,6 +537,8 @@ declare namespace Nomad {
     shell: Shell;
     panes: Panes;
     peersockets: Peersockets;
+    /** Game controllers, TV remotes and the keyboard as one set of buttons. */
+    input: Input;
     /** Durable objects: state folded from the drive's messages through its /objects/<name>.js. */
     objects: Objects;
     contacts: Contacts;

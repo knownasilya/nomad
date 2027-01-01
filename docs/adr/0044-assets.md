@@ -65,7 +65,7 @@ list the AI wrote. And a Space that isn't shared wants the same place for the us
 
 People keep whole movies there, and e-books.
 
-1. **Up to 500 MB a file** (`MAX_BYTES`). The AI's `saveAsset` stays at 100 MB (`MAX_AI_BYTES`):
+1. **Up to 500 MB a file** (`MAX_BYTES`; 20 GB since 2027-01-01, once files stream, ADR-0018). The AI's `saveAsset` stays at 100 MB (`MAX_AI_BYTES`):
    it carries the bytes in memory.
 2. **Files move in pieces.** A file never crosses IPC or the phone's RPC whole. Desktop's page reads
    with `nomad.vault.assetChunk` (4 MB, `CHUNK_BYTES`) and adds with `beginAssetUpload`,

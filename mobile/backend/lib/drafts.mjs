@@ -1,7 +1,8 @@
 import b4a from 'b4a'
+import { randomBytes } from 'hypercore-crypto'
 import { makeMetadata, decodeInlineJson } from '../../../shared/fs-core.mjs'
 import { DRIVE_AUTOBASE } from '../../rpc-commands.mjs'
-import { cleanLivePaths, stagedSizeError } from '../../../shared/draft-rules.mjs'
+import { MAX_INLINE_STAGED_BYTES, cleanLivePaths, stagedFilePath } from '../../../shared/draft-rules.mjs'
 
 // Mobile side of Drive Draft Mode (ADR-0012). Mirrors app/bg/hyper/drafts.js: Drafts live in the
 // Vault (already multi-writer across the user's devices), so staging on the phone syncs to desktop
@@ -79,32 +80,72 @@ export async function setMode (vault, baseKey, on) {
   return { on: !!on }
 }
 
-// Any kind of file, up to MAX_STAGED_BYTES (shared/draft-rules.mjs: a bigger Vault block can't sync).
-export async function stagePut (vault, baseKey, path, buf, opts = {}) {
-  const tooBig = stagedSizeError(buf ? buf.length : 0)
-  if (tooBig) throw new Error(tooBig)
+// Forget a big staged file once nothing names it, and free its storage.
+async function dropFile (vault, manager, baseKey, entry) {
+  const at = entry && stagedFilePath(baseKey, entry.file)
+  if (!at) return
+  const node = await vault.view.get(at).catch(() => null)
+  await vault.append({ op: 'del', path: at })
+  if (node) await manager.clearBlobFor(vault, node.value.blob)
+}
+
+// A big staged file's record in the Vault. Throws while it hasn't reached this phone.
+async function fileRecord (vault, baseKey, path, entry) {
+  const at = stagedFilePath(baseKey, entry.file)
+  const node = at && await vault.view.get(at)
+  if (!node) throw new Error(`${path} hasn’t arrived on this phone yet. Keep the device it was changed on online, then try again`)
+  return node.value
+}
+
+// Stage a big file from chunks on this phone: a file of its own in the Vault, which the staged
+// record names (shared/draft-rules.mjs).
+export async function stagePutFrom (vault, manager, baseKey, path, chunks, size, opts = {}) {
   requireVault(vault)
+  const old = await readEntry(vault, baseKey, path)
+  const id = b4a.toString(randomBytes(12), 'hex')
+  const blob = await manager.putBlobFromFor(vault, chunks)
+  await vault.append({ op: 'put', path: stagedFilePath(baseKey, id), metadata: makeMetadata({ mtime: Date.now(), ctime: Date.now() }), blob })
+  await vault.append(inlineOp(filePath(baseKey, path), {
+    op: 'put',
+    file: id,
+    size,
+    executable: opts.executable || undefined,
+    stagedAt: Date.now()
+  }))
+  await dropFile(vault, manager, baseKey, old)
+  await vault.update()
+}
+
+// Any kind of file: small ones inline, a big one as a file of its own.
+export async function stagePut (vault, manager, baseKey, path, buf, opts = {}) {
+  if (buf && buf.length > MAX_INLINE_STAGED_BYTES) return stagePutFrom(vault, manager, baseKey, path, [buf], buf.length, opts)
+  requireVault(vault)
+  const old = await readEntry(vault, baseKey, path)
   await vault.append(inlineOp(filePath(baseKey, path), {
     op: 'put',
     contentB64: b4a.toString(buf, 'base64'),
     executable: opts.executable || undefined,
     stagedAt: Date.now()
   }))
+  await dropFile(vault, manager, baseKey, old)
   await vault.update()
 }
 
-export async function stageDel (vault, baseKey, path) {
+export async function stageDel (vault, manager, baseKey, path) {
   requireVault(vault)
+  const old = await readEntry(vault, baseKey, path)
   await vault.append(inlineOp(filePath(baseKey, path), { op: 'del', stagedAt: Date.now() }))
+  await dropFile(vault, manager, baseKey, old)
   await vault.update()
 }
 
 // For the serve overlay (drive-manager): { override:true, buf } when a staged entry exists
-// (buf=null = tombstone), else { override:false } to fall through to the published read.
+// (buf=null = tombstone) or { override:true, record } for a big one, to stream, else { override:false } to fall through to the published read.
 export async function stagedContent (vault, baseKey, path) {
   const entry = await readEntry(vault, baseKey, path)
   if (!entry) return { override: false }
   if (entry.op === 'del') return { override: true, buf: null }
+  if (entry.file) return { override: true, buf: null, record: await fileRecord(vault, baseKey, path, entry) }
   return { override: true, buf: b4a.from(entry.contentB64, 'base64') }
 }
 
@@ -120,6 +161,7 @@ export async function readMergedBytes (vault, manager, baseKey, path) {
   const entry = await readEntry(vault, baseKey, path)
   if (entry) {
     if (entry.op === 'del') return null
+    if (entry.file) return manager.recordContent(await fileRecord(vault, baseKey, path, entry))
     return b4a.from(entry.contentB64, 'base64')
   }
   return manager.bridgeReadBytes(DRIVE_AUTOBASE, b4a.from(baseKey, 'hex'), path)
@@ -157,23 +199,36 @@ export async function publish (vault, manager, drivesNs, baseKey, { paths = null
   requireVault(vault)
   const keyB = b4a.from(baseKey, 'hex')
   const rows = (await listDraft(vault, baseKey)).filter((r) => selected(r.path, paths))
+  // A big file that isn't here yet stops the Publish before anything is live.
+  for (const row of rows) {
+    const entry = await readEntry(vault, baseKey, row.path)
+    if (entry && entry.file) await manager.haveRecord(await fileRecord(vault, baseKey, row.path, entry))
+  }
   const published = []
+  const entries = []
   for (const row of rows) {
     const entry = await readEntry(vault, baseKey, row.path)
     if (!entry) continue
     if (entry.op === 'del') await manager.deletePath(DRIVE_AUTOBASE, keyB, ns, row.path, false)
+    else if (entry.file) await manager.copyRecord(await fileRecord(vault, baseKey, row.path, entry), DRIVE_AUTOBASE, keyB, ns, row.path)
     else await manager.writeFile(DRIVE_AUTOBASE, keyB, ns, row.path, b4a.from(entry.contentB64, 'base64'))
     published.push(row.path)
+    entries.push(entry)
   }
   for (const p of published) await vault.append({ op: 'del', path: filePath(baseKey, p) })
+  for (const entry of entries) await dropFile(vault, manager, baseKey, entry)
   if (published.length) await vault.update()
   return { published, conflicts: [] }
 }
 
-export async function discard (vault, baseKey, { paths = null } = {}) {
+export async function discard (vault, manager, baseKey, { paths = null } = {}) {
   requireVault(vault)
   const rows = (await listDraft(vault, baseKey)).filter((r) => selected(r.path, paths))
-  for (const row of rows) await vault.append({ op: 'del', path: filePath(baseKey, row.path) })
+  for (const row of rows) {
+    const entry = await readEntry(vault, baseKey, row.path)
+    await vault.append({ op: 'del', path: filePath(baseKey, row.path) })
+    await dropFile(vault, manager, baseKey, entry)
+  }
   if (rows.length) await vault.update()
   return { discarded: rows.map((r) => r.path) }
 }

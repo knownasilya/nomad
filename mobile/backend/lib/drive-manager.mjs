@@ -11,7 +11,7 @@ import { renderMarkdownDoc } from './markdown.mjs'
 import { DRIVE_HYPERDRIVE, DRIVE_AUTOBASE } from '../../rpc-commands.mjs'
 import { manifestFallback } from '../../../shared/frontend-routing.mjs'
 import {
-  createFsCore, createBlobStore, createContentReader,
+  createFsCore, createBlobStore, createContentReader, streamBlobBlocks,
   makeMetadata, AUTOBASE_OPTS, BLOBS_CORE_NAME
 } from '../../../shared/fs-core.mjs'
 
@@ -50,7 +50,8 @@ export default class DriveManager {
     this.store = store
     // Draft Mode (ADR-0012): when a Drive is being previewed, the serve path resolves reads through
     // this overlay first so a navigated page shows the merged (unpublished) Draft, not just the
-    // in-page nomad.fs bridge. `read(keyHex, path)` → { override, buf } (buf=null = tombstone).
+    // in-page nomad.fs bridge. `read(keyHex, path)` → { override, buf } (buf=null = tombstone), or
+    // { override, record } for a big staged file.
     this.draftOverlay = draftOverlay
     this.swarm = opts.swarm || new Hyperswarm()
     // Replicate every connection into the shared corestore. All drives —
@@ -270,6 +271,14 @@ export default class DriveManager {
     return _content.readContent(node.value, { store: this.store, range })
   }
 
+  // A file of `base` as a stream of chunks, `start`..`end` inclusive (fs-core
+  // openContentStream), or null when there's no such file.
+  async streamFileOf (base, path, start, end) {
+    const node = await base.view.get(path)
+    if (!node || !node.value) return null
+    return _content.openContentStream(node.value, { store: this.store, start, end, timeout: STREAM_BLOCK_TIMEOUT_MS })
+  }
+
   // How many bytes a file of `base` has, without reading it, or -1 when there's no such file.
   async fileSizeOf (base, path) {
     const node = await base.view.get(path)
@@ -281,6 +290,42 @@ export default class DriveManager {
   // without reading it. Version history reads old records with these (lib/drive-history.mjs).
   async recordContent (record, range) {
     return _content.readContent(record, { store: this.store, range })
+  }
+
+  // Fetch whatever of a record isn't on this phone yet, so copying it never holds a core while the
+  // swarm answers.
+  async haveRecord (record) {
+    if (!record.blob || await this._hasBlob(record.blob)) return
+    for await (const _ of await _content.openContentStream(record, { store: this.store, timeout: STREAM_BLOCK_TIMEOUT_MS })) void _
+  }
+
+  async _hasBlob (p) {
+    const core = this.store.get({ key: b4a.from(p.core, 'hex') })
+    try {
+      await core.ready()
+      return await core.has(p.blockOffset, p.blockOffset + p.blockLength)
+    } finally {
+      await core.close()
+    }
+  }
+
+  // Copy a record's content into a drive as `path`, as a stream.
+  async copyRecord (record, driveType, key, ns, path) {
+    await this.haveRecord(record)
+    await this.writeFileFrom(driveType, key, ns, path, await _content.openContentStream(record, { store: this.store, timeout: STREAM_BLOCK_TIMEOUT_MS }))
+  }
+
+  // Free the storage of a blob this phone wrote into `base` and nothing points at any more.
+  async clearBlobFor (base, pointer) {
+    const blobs = this._blobsForBase(base)
+    await blobs.core.ready()
+    if (!pointer || pointer.core !== b4a.toString(blobs.core.key, 'hex')) return
+    await blobs.clear(pointer).catch(() => {})
+  }
+
+  // Throws unless this phone can write the drive, before a page sends it a big file.
+  async assertCanWrite (driveType, key, ns) {
+    await this._openOwned(driveType, key, ns)
   }
 
   recordLength (record) {
@@ -310,7 +355,7 @@ export default class DriveManager {
     const readMaybe = async (p) => {
       if (this.draftOverlay) {
         const ov = await this.draftOverlay.read(keyHex, p)
-        if (ov && ov.override) return ov.buf
+        if (ov && ov.override) return ov.record ? this.recordContent(ov.record) : ov.buf
       }
       return reader.read(p)
     }
@@ -429,6 +474,31 @@ export default class DriveManager {
   async sync (driveType, key) {
     const entry = this.drives.get(this.cacheKey(driveType, b4a.toString(key, 'hex')))
     if (entry && entry._sync) { try { await entry._sync } catch {} }
+  }
+
+  // A drive file to stream as it is, for the http gateway's Range requests (ADR-0018): a video, a
+  // picture, a script. -> { size, mime, stream(start, end) } (end inclusive), or null when resolve()
+  // should answer instead: no such file, Markdown (rendered to a page), or a file the Draft preview
+  // stages (its bytes are in the Draft, not the drive).
+  async openFile (driveType, key, path, ns = null) {
+    const lower = path.toLowerCase()
+    if (lower.endsWith('.md') || lower.endsWith('.markdown')) return null
+    const { reader } = await this.open(driveType, key, () => {}, ns)
+    if (!reader.open) return null
+    if (this.draftOverlay) {
+      const ov = await this.draftOverlay.read(b4a.toString(key, 'hex'), path)
+      if (ov && ov.override && !ov.record) return null
+      if (ov && ov.record) {
+        return {
+          size: _content.contentLength(ov.record),
+          stream: (start, end) => _content.openContentStream(ov.record, { store: this.store, start, end, timeout: STREAM_BLOCK_TIMEOUT_MS }),
+          mime: mime.getType(path) || 'application/octet-stream'
+        }
+      }
+    }
+    const file = await reader.open(path)
+    if (!file) return null
+    return { ...file, mime: mime.getType(path) || 'application/octet-stream' }
   }
 
   // Turn a file into renderable content. Markdown becomes a standalone HTML page; everything else
@@ -974,10 +1044,27 @@ function lastError (keyHex) {
 //   read(path)  -> Buffer | null
 //   list(folder) -> [{ name, path, isDir }]
 
+// How long a streamed read waits for one missing block from the swarm before it gives up.
+const STREAM_BLOCK_TIMEOUT_MS = 30_000
+
 function hyperdriveReader (drive) {
   return {
     async read (path) {
       try { return await drive.get(path) } catch { return null }
+    },
+    // A file to stream: { size, stream(start, end) } (end inclusive), or null (fs-core
+    // streamBlobBlocks, as for an Autobase drive's blobs).
+    async open (path) {
+      let entry
+      try { entry = await drive.entry(path) } catch { return null }
+      if (!entry || !entry.value || !entry.value.blob) return null
+      return {
+        size: entry.value.blob.byteLength,
+        stream: async (start, end) => {
+          const blobs = await drive.getBlobs()
+          return streamBlobBlocks(blobs.core.session(), entry.value.blob, { start, end, timeout: STREAM_BLOCK_TIMEOUT_MS })
+        }
+      }
     },
     async list (folder) {
       return listFromKeys(hyperdriveKeys(drive, folder), folder)
@@ -1011,6 +1098,18 @@ function beeReader (bee, store) {
         // v1 record: resolve inline value or a blob in the owning writer's Hyperblobs core.
         return _content.readContent(node.value, { store })
       } catch { return null }
+    },
+    // A file to stream: { size, stream(start, end) } (end inclusive), or null. A blob streams from
+    // its Hyperblobs core (fs-core openContentStream).
+    async open (path) {
+      let node
+      try { node = await bee.get(path) } catch { return null }
+      if (!node || !node.value) return null
+      const record = node.value
+      return {
+        size: _content.contentLength(record),
+        stream: (start, end) => _content.openContentStream(record, { store, start, end, timeout: STREAM_BLOCK_TIMEOUT_MS })
+      }
     },
     async list (folder) {
       return listFromKeys(beeKeys(bee, folder), folder)

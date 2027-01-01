@@ -12,6 +12,7 @@
 //
 // Run from the app/ dir:  node tools/discovery-e2e.mjs
 
+import DHT from 'hyperdht';
 import createTestnet from 'hyperdht/testnet.js';
 import Hyperswarm from 'hyperswarm';
 import Corestore from 'corestore';
@@ -48,11 +49,13 @@ async function main() {
   const testnet = await createTestnet(3);
   cleanups.push(() => testnet.destroy());
   const bootstrap = testnet.bootstrap;
+  // On loopback like the testnet itself: bound to every address, a container can drop the replies.
+  const localSwarm = () => new Hyperswarm({ dht: new DHT({ bootstrap, host: '127.0.0.1' }) });
 
   // --- Announcer: the app side (mirrors bg/hyper/discovery.js) ---
   const annStore = new Corestore(path.join(os.tmpdir(), 'nomad-e2e-ann-' + process.pid));
   await annStore.ready();
-  const announcer = new Hyperswarm({ bootstrap });
+  const announcer = localSwarm();
   cleanups.push(() => announcer.destroy());
   const annPaired = new WeakSet();
   announcer.on('connection', (conn) => {
@@ -81,7 +84,7 @@ async function main() {
   const crawlStore = new Corestore(path.join(os.tmpdir(), 'nomad-e2e-crawl-' + process.pid));
   await crawlStore.ready();
   const idx = createIndex();
-  const crawler = new Hyperswarm({ bootstrap });
+  const crawler = localSwarm();
   cleanups.push(() => crawler.destroy());
   const crawlPaired = new WeakSet();
   crawler.on('connection', (conn) => {

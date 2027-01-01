@@ -128,6 +128,8 @@ protocol.registerSchemesAsPrivileged([
       allowServiceWorkers: true,
       supportFetchAPI: true,
       corsEnabled: true,
+      // Media over nomad:// (an Asset's video, nomad://assets/stream/) plays with Range requests.
+      stream: true,
     },
   },
   {

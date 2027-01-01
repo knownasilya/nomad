@@ -471,6 +471,34 @@ export const NOMAD_SHIM = `(function(){
   function read(method, url, o){
     return rpc(method, url, [o || {}]).then(function(v){ return wantsBinary(o) && typeof v === 'string' ? fromBase64(v) : v; });
   }
+  // put/writeFile of a File, a Blob or bytes: base64 over the bridge, in pieces when it is big, which
+  // the backend streams into the drive (backend/lib/page-uploads.mjs). Text goes as it is.
+  var PIECE = 768 * 1024;
+  function toBase64(blob){
+    return new Promise(function(resolve, reject){
+      var r = new FileReader();
+      r.onload = function(){ var s = String(r.result); resolve(s.slice(s.indexOf(',') + 1)); };
+      r.onerror = function(){ reject(r.error || new Error('Could not read that file')); };
+      r.readAsDataURL(blob);
+    });
+  }
+  function write(method, url, data, o){
+    o = typeof o === 'string' ? { encoding: o } : o || {};
+    if (data instanceof ArrayBuffer || ArrayBuffer.isView(data)) data = new Blob([data]);
+    if (!(data instanceof Blob)) return rpc(method, url, [data, o]);
+    if (data.size <= PIECE) {
+      return toBase64(data).then(function(b){ return rpc(method, url, [b, Object.assign({}, o, { encoding: 'base64' })]); });
+    }
+    return rpc('beginUpload', url, [data.size, o]).then(function(id){
+      function next(at){
+        if (at >= data.size) return rpc('finishUpload', url, [id]);
+        return toBase64(data.slice(at, at + PIECE))
+          .then(function(b){ return rpc('uploadPiece', url, [id, at, b]); })
+          .then(function(){ return next(at + PIECE); });
+      }
+      return next(0).catch(function(err){ rpc('abortUpload', url, [id]).catch(function(){}); throw err; });
+    });
+  }
   // desktop's createStat (app/bg/web-apis/fg/stat.ts), for readdir's includeStats.
   function check(mode, mask){ return function(){ return (mask & mode) === mask; }; }
   function createStat(d){
@@ -503,8 +531,8 @@ export const NOMAD_SHIM = `(function(){
       list: function(p, o){ return rpc('list', join(url, p || '/'), [o || {}]); },
       readdir: function(p, o){ return readdir(join(url, p || '/'), o); },
       query: function(p, o){ return rpc('query', join(url, p || '/'), [o || {}]); },
-      put: function(p, data, o){ return rpc('put', join(url, p), [data, o || {}]); },
-      writeFile: function(p, data, o){ return rpc('writeFile', join(url, p), [data, o || {}]); },
+      put: function(p, data, o){ return write('put', join(url, p), data, o); },
+      writeFile: function(p, data, o){ return write('writeFile', join(url, p), data, o); },
       del: function(p, o){ return rpc('del', join(url, p), [o || {}]); },
       configure: function(info, o){ return rpc('configure', url, [info, o || {}]); },
       createInvite: function(o){ return rpc('createInvite', url, [o || {}]); },
@@ -593,8 +621,8 @@ export const NOMAD_SHIM = `(function(){
   fs.list = function(url, o){ return rpc('list', abs(url), [o || {}]); };
   fs.readdir = function(url, o){ return readdir(abs(url), o); };
   fs.query = function(url, o){ return rpc('query', abs(url), [o || {}]); };
-  fs.put = function(url, data, o){ return rpc('put', abs(url), [data, o || {}]); };
-  fs.writeFile = function(url, data, o){ return rpc('writeFile', abs(url), [data, o || {}]); };
+  fs.put = function(url, data, o){ return write('put', abs(url), data, o); };
+  fs.writeFile = function(url, data, o){ return write('writeFile', abs(url), data, o); };
   fs.del = function(url, o){ return rpc('del', abs(url), [o || {}]); };
   fs.isCollaborativeDrive = function(url){ return rpc('isCollaborativeDrive', abs(url), []); };
   fs.listWriters = function(url){ return rpc('listWriters', abs(url), []); };
@@ -655,7 +683,9 @@ export const NOMAD_SHIM = `(function(){
     // nomad.peersockets: PEERSOCKETS_SHIM, injected just before this.
     peersockets: window.__nomadPeersockets,
     // nomad.objects: OBJECTS_SHIM, injected just before this.
-    objects: window.__nomadObjects
+    objects: window.__nomadObjects,
+    // nomad.input (ADR-0062): INPUT_SHIM (lib/inputShim.ts), injected just before this.
+    input: window.__nomadInput
   };
   // schemas/markdown live on their own api names, so they use a small variant.
   function rpcApi(api, method, url, args){
