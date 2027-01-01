@@ -30,6 +30,7 @@ const GUIDE_IDS = [
   ['nomad.ai', 'nomad.ai'],
   ['nomad.panes', 'nomad.panes'],
   ['nomad.peersockets', 'nomad.peersockets'],
+  ['nomad.input', 'nomad.input'],
   ['nomad.objects', 'nomad.objects'],
   ['nomad.session', 'nomad.session'],
   ['nomad.markdown', 'smaller-apis'],

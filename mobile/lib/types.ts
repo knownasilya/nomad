@@ -683,7 +683,9 @@ export const NOMAD_SHIM = `(function(){
     // nomad.peersockets: PEERSOCKETS_SHIM, injected just before this.
     peersockets: window.__nomadPeersockets,
     // nomad.objects: OBJECTS_SHIM, injected just before this.
-    objects: window.__nomadObjects
+    objects: window.__nomadObjects,
+    // nomad.input (ADR-0062): INPUT_SHIM (lib/inputShim.ts), injected just before this.
+    input: window.__nomadInput
   };
   // schemas/markdown live on their own api names, so they use a small variant.
   function rpcApi(api, method, url, args){

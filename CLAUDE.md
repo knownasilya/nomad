@@ -1612,6 +1612,17 @@ tab leaves the drive, or when a newer load of the page speaks), and the rooms ar
 `tests/unit/mobile-peersockets.test.js` (against a channel built like desktop's, with desktop's
 proof verifier) and `mobile-peersockets-shim.test.js`. Change the wire on both sides together.
 
+## nomad.input: controllers, TV remotes and keys in drive pages (ADR-0062)
+
+One set of buttons (`on`, `read`, `players`, `rumble`, `navigate`) for a game or a couch app, all in the page:
+no bg side, no permission. `shared/page-input.mjs` `createInput(win)` is the whole thing. Desktop calls it in
+the webview preload (`fg/external.ts`); a phone page gets it as text, `INPUT_SHIM` in `mobile/lib/inputShim.ts`
+(committed), since Hermes keeps no function source: **rerun `npm run build:page-input`** after changing the
+shared file, and keep `createInput` self-contained. `on()` returns a stop function because nothing but plain
+values and functions cross desktop's contextBridge. On Android a controller's and a remote's presses reach
+only the WebView with Android's focus, so the phone focuses a page that uses it (`input-used`, `focusInput` in
+`app/index.tsx`), never under the AI panel. Tests `tests/unit/page-input.test.js`.
+
 ## Mobile: back goes where you came from
 
 The phone's navigation is a stack (`mobile/lib/navStack.ts`, tests in `tests/unit/mobile-nav-stack.test.js`).

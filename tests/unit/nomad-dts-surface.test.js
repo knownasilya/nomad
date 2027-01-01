@@ -70,6 +70,7 @@ beforeAll(async () => {
     Shell: membersOf(nomad.shell),
     Panes: membersOf(nomad.panes),
     Peersockets: membersOf(nomad.peersockets),
+    Input: membersOf(nomad.input),
     Objects: membersOf(nomad.objects),
     NomadObject: membersOf(nomad.objects.get('counter')),
     Contacts: membersOf(nomad.contacts),

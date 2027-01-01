@@ -4,6 +4,7 @@ import { WebView } from 'react-native-webview'
 import { PAGE_CANVAS } from '../lib/siteTheme'
 import { useTheme, radius, type Theme } from '../lib/theme'
 import { type DirEntry, CONSOLE_SHIM, FAVICON_JS, NOMAD_SHIM, OBJECTS_SHIM, PEERSOCKETS_SHIM, SESSION_SHIM, THEME_COLOR_JS, PAGE_BG_JS, FULLSCREEN_JS } from '../lib/types'
+import { INPUT_SHIM } from '../lib/inputShim'
 import { shortKey } from '../lib/hyperUrl'
 import { PULL_REFRESH_JS } from '../lib/pullToRefresh'
 import { SWIPE_NAV_JS } from '../lib/swipeNav'
@@ -54,7 +55,7 @@ export default function HyperView ({ render, onNavigate, onMessage, registerWebV
   }
   const webProps = {
     originWhitelist: ['*'],
-    injectedJavaScriptBeforeContentLoaded: CONSOLE_SHIM + SESSION_SHIM + PEERSOCKETS_SHIM + OBJECTS_SHIM + NOMAD_SHIM,
+    injectedJavaScriptBeforeContentLoaded: CONSOLE_SHIM + SESSION_SHIM + PEERSOCKETS_SHIM + OBJECTS_SHIM + INPUT_SHIM + NOMAD_SHIM,
     // The page's icon (shortcuts, tab cards), its title as it changes (the tab's label), its color (the top bar) and the color at its bottom (the
     // navigation bar), and whether it is a file by itself (the menu's Save image).
     injectedJavaScript: FAVICON_JS + PAGE_TITLE_JS + THEME_COLOR_JS + PAGE_BG_JS + FULLSCREEN_JS + PULL_REFRESH_JS + SWIPE_NAV_JS + PAGE_FILE_JS,
@@ -99,7 +100,7 @@ export default function HyperView ({ render, onNavigate, onMessage, registerWebV
         key={`${render.keyHex}:${epoch}`}
         ref={registerWebView}
         {...webProps}
-        injectedJavaScriptBeforeContentLoaded={pageJs + CONSOLE_SHIM + SESSION_SHIM + PEERSOCKETS_SHIM + OBJECTS_SHIM + NOMAD_SHIM}
+        injectedJavaScriptBeforeContentLoaded={pageJs + CONSOLE_SHIM + SESSION_SHIM + PEERSOCKETS_SHIM + OBJECTS_SHIM + INPUT_SHIM + NOMAD_SHIM}
         source={{ uri: render.uri }}
         style={s.page}
         setSupportMultipleWindows={false}
@@ -142,7 +143,7 @@ export default function HyperView ({ render, onNavigate, onMessage, registerWebV
         key={`wv${epoch}`}
         ref={registerWebView}
         {...webProps}
-        injectedJavaScriptBeforeContentLoaded={pageJs + CONSOLE_SHIM + SESSION_SHIM + PEERSOCKETS_SHIM + OBJECTS_SHIM + NOMAD_SHIM}
+        injectedJavaScriptBeforeContentLoaded={pageJs + CONSOLE_SHIM + SESSION_SHIM + PEERSOCKETS_SHIM + OBJECTS_SHIM + INPUT_SHIM + NOMAD_SHIM}
         source={{ html: render.html, baseUrl: render.url }}
         style={s.page}
         setSupportMultipleWindows={false}

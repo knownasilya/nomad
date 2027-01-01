@@ -310,6 +310,33 @@ nomad.panes.addEventListener('pane-detached',  e => { })
 nomad.panes.addEventListener('pane-navigated', e => { /* e.detail.url */ })
 \`\`\`
 
+## nomad.input — Game controllers, TV remotes and keys
+
+One set of buttons for a game or an app used from a couch: a controller, a TV remote's direction pad and
+the keyboard all give the same presses. No permission. A page sees a controller once one of its buttons
+is pressed there.
+
+\`\`\`js
+// Buttons: up down left right ok back x y l1 r1 l2 r2 l3 r3 menu view home play
+// (ok is A or Cross, back is B or Circle; the left stick gives directions too)
+const stop = nomad.input.on('press', e => { /* e.button, e.player, e.repeat, e.source: 'keys' | 'gamepad' */ })
+nomad.input.on('release', e => { /* e.button, e.player */ })
+nomad.input.on('connect', e => { /* e.player, e.name */ }) // and 'disconnect'
+stop() // on() returns the function that stops it; there is no addEventListener
+
+// In a game loop: what a player holds now. Player 0 is the first controller and the keyboard
+// (arrows or WASD, Enter or Space is ok, Escape is back).
+const p = nomad.input.read(0) // { connected, stick: { x, y }, stick2: { x, y }, up, ok, x, ... }
+const list = nomad.input.players() // [{ player, name }]
+await nomad.input.rumble(0, { ms: 200, strong: 0.6, weak: 0.6 }) // false where it can't
+
+// Menus: directions move the focus between the page's buttons and links, ok presses one.
+const stopMenu = nomad.input.navigate({ root: '#menu', onBack: () => closeMenu() })
+\`\`\`
+
+Give focused controls a clear \`:focus-visible\` style, since that is the only pointer a TV has. Call the
+function \`navigate\` returned before a game starts reading directions itself.
+
 ## nomad.peersockets — Real-time peer messaging
 
 Messages are scoped to the current Hyperdrive and its connected peers.
