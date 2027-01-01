@@ -199,6 +199,51 @@ export async function assetChunk(ctx, id, { start = 0, length = as.CHUNK_BYTES, 
   return data ? { size, data } : null;
 }
 
+// Streaming a video or a song (ADR-0018)
+// =
+// The viewer plays a video or an audio file from nomad://assets/stream/<token> (bg/protocols/nomad.ts),
+// which answers HTTP Range requests from the file's blob as it streams (autobases.openRecordStream), so it starts at once and seeks without reading the whole file. A
+// token is random, belongs to the page that asked, lasts STREAM_TTL_MS and only MAX_STREAMS are kept.
+
+type AssetStream = { owner: number | null; sess: any; path: string; mime: string; at: number };
+const streams = new Map<string, AssetStream>();
+export const STREAM_TTL_MS = 6 * 60 * 60 * 1000;
+export const MAX_STREAMS = 16;
+
+function pruneStreams(now = Date.now()) {
+  for (const [token, s] of streams) if (now - s.at > STREAM_TTL_MS) streams.delete(token);
+  while (streams.size > MAX_STREAMS) streams.delete(streams.keys().next().value as string);
+}
+
+// -> { url, size, mime } for the Asset's file, or null while it hasn't replicated here yet.
+export async function assetStream(ctx, id) {
+  const place = await placeOf(ctx);
+  const at = await fileNode(place, id, false);
+  if (!at) return null;
+  const rec = await autobases.readJson(place.sess, as.pathsOf(place.root).item(id)).catch(() => null);
+  const mime = as.isAsset(rec) && typeof rec.mime === 'string' ? rec.mime : 'application/octet-stream';
+  const token = crypto.randomBytes(24).toString('hex');
+  streams.set(token, { owner: ctx?.sender?.id ?? null, sess: place.sess, path: at.path, mime, at: Date.now() });
+  pruneStreams();
+  return { url: `nomad://assets/stream/${token}`, size: autobases.recordByteLength(at.node), mime };
+}
+
+export function endAssetStream(ctx, token) {
+  const s = typeof token === 'string' ? streams.get(token) : null;
+  if (s && s.owner === (ctx?.sender?.id ?? null)) streams.delete(token);
+}
+
+// For the nomad:// handler: what a stream token serves now ({ record, mime }), read fresh so an
+// Asset given new content plays its new bytes, or null.
+export async function streamTarget(token: string) {
+  pruneStreams();
+  const s = streams.get(token);
+  if (!s) return null;
+  s.at = Date.now(); // one in use doesn't run out
+  const record = await autobases.readRecord(s.sess, s.path).catch(() => null);
+  return record ? { record, mime: s.mime } : null;
+}
+
 // Adding a big file in pieces
 // =
 // The page sends a file in CHUNK_BYTES pieces, which land in a temporary file on this computer;

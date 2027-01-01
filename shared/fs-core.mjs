@@ -279,7 +279,107 @@ export function createBlobStore({ Hyperblobs, b4a }) {
     return range ? blobs.get(id, range) : blobs.get(id);
   }
 
-  return { putBlob, putBlobFrom, resolveBlob };
+  // Stream part of a blob by its pointer. The core is opened through `store` (as resolveBlob does,
+  // so a family-only drive's gate knows it), and the session closes with the stream.
+  /**
+   * @param {any} store  Corestore.
+   * @param {BlobPointer} pointer
+   * @param {BlobStreamOpts} [opts]
+   * @returns {Promise<ChunkStream>}
+   */
+  async function openBlobStream(store, pointer, opts = {}) {
+    const core = store.get({ key: b4a.from(pointer.core, 'hex') });
+    await core.ready();
+    return streamBlobBlocks(core, pointer, opts);
+  }
+
+  return { putBlob, putBlobFrom, resolveBlob, openBlobStream };
+}
+
+// How many blocks past the one being read a stream asks the swarm for: 8 MB of Hyperblobs' 64 KB
+// blocks (ADR-0018).
+export const READAHEAD_BLOCKS = 128;
+
+/** @typedef {{ start?: number, end?: number, timeout?: number, readahead?: number }} BlobStreamOpts */
+/** @typedef {AsyncIterable<any> & { destroy: () => void }} ChunkStream */
+
+// A blob's bytes as a stream of chunks, the way Pear streams stored video (hypercore-byte-stream,
+// behind hypercore-blob-server): seek the core to the first byte, then read block by block while
+// `core.download({ linear: true })` fetches the next ones in order. Pear's stream asks for the whole
+// range at once; a player opens a film with `bytes=0-`, so that would copy all of it to this Device
+// even while the player is paused. This asks for a window of `readahead` blocks that moves with the
+// reader. `start`/`end` are byte offsets in the file, `end` inclusive (HTTP Range's numbers).
+// `timeout` is how long to wait for one missing block. Takes over `core` (a session): it closes when
+// the stream ends, fails, or is destroyed, which also stops the download.
+/**
+ * @param {any} core  A ready Hypercore session.
+ * @param {{ blockOffset: number, blockLength: number, byteOffset: number, byteLength: number }} id
+ * @param {BlobStreamOpts} [opts]
+ * @returns {ChunkStream}
+ */
+export function streamBlobBlocks(core, id, opts = {}) {
+  const { start = 0, end = id.byteLength - 1, timeout, readahead = READAHEAD_BLOCKS } = opts;
+  const getOpts = timeout ? { timeout } : {};
+  let destroyed = false;
+  let range = null;
+
+  function destroy() {
+    if (destroyed) return;
+    destroyed = true;
+    if (range) range.destroy();
+    core.close().catch(() => {});
+  }
+
+  async function* chunks() {
+    try {
+      let left = Math.min(end, id.byteLength - 1) - start + 1;
+      if (left <= 0 || destroyed) return;
+      let index = id.blockOffset;
+      let skip = 0;
+      if (start > 0) {
+        const found = await core.seek(id.byteOffset + start, getOpts);
+        if (!found) throw new Error('This part of the file is not available');
+        index = found[0];
+        skip = found[1];
+      }
+      const last = id.blockOffset + id.blockLength;
+      let asked = index; // the window is asked for up to here
+      while (left > 0 && index < last && !destroyed) {
+        if (asked < last && index + readahead / 2 >= asked) {
+          const upTo = Math.min(index + readahead, last);
+          if (range) range.destroy();
+          range = core.download({ start: index, end: upTo, linear: true });
+          asked = upTo;
+        }
+        let block = await core.get(index++, getOpts);
+        if (destroyed) return;
+        if (!block) throw new Error('This part of the file is not available');
+        if (skip) {
+          block = block.subarray(skip);
+          skip = 0;
+        }
+        if (block.byteLength > left) block = block.subarray(0, left);
+        left -= block.byteLength;
+        yield block;
+      }
+    } catch (err) {
+      if (!destroyed) throw err; // destroyed while waiting for a block: just the end
+    } finally {
+      destroy();
+    }
+  }
+
+  // return() destroys first: a reader can leave before the first read, or while one waits for a block.
+  const it = chunks();
+  const reader = {
+    next: () => it.next(),
+    return: async () => {
+      destroy();
+      return it.return(undefined);
+    },
+    [Symbol.asyncIterator]: () => reader,
+  };
+  return { destroy, [Symbol.asyncIterator]: () => reader };
 }
 
 // --- Reading a record's content (inline value OR blob), backend-agnostic -----------------
@@ -325,7 +425,45 @@ export function createContentReader({ b4a, Hyperblobs }) {
     return 0;
   }
 
-  return { readContent, contentLength };
+  // A record's content as a stream of byte chunks, for serving a file (a video, a big download)
+  // without holding it in memory. `start`/`end` are byte offsets, `end` inclusive (HTTP Range's
+  // numbers). An inline value is one chunk; a blob streams from its core (streamBlobBlocks). Iterate it; break or destroy() to stop early.
+  /**
+   * @param {FsRecord | null} record
+   * @param {BlobStreamOpts & { store?: any }} [opts]
+   * @returns {Promise<ChunkStream>}
+   */
+  async function openContentStream(record, opts = {}) {
+    const { store, start, end } = opts;
+    if (record && record.blob) {
+      if (!blobStore) throw new Error('openContentStream: blob record needs Hyperblobs injected');
+      if (!store) throw new Error('openContentStream: blob record needs opts.store');
+      return blobStore.openBlobStream(store, record.blob, opts);
+    }
+    let buf = record && record.value != null ? b4a.from(record.value, 'base64') : b4a.alloc(0);
+    if (start != null || end != null) {
+      buf = buf.subarray(start || 0, end != null ? end + 1 : buf.length);
+    }
+    return chunkStream(buf.length ? [buf] : []);
+  }
+
+  return { readContent, contentLength, openContentStream };
+}
+
+// An async iterable over a fixed list of chunks, with the destroy() the blob streams have.
+function chunkStream(chunks) {
+  let done = false;
+  return {
+    destroy() {
+      done = true;
+    },
+    async *[Symbol.asyncIterator]() {
+      for (const c of chunks) {
+        if (done) return;
+        yield c;
+      }
+    },
+  };
 }
 
 // Decode an inline writer-record (value = base64 JSON) back to its object. Convenience for

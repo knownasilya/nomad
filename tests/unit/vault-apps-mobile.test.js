@@ -832,6 +832,7 @@ describe('phone Assets', () => {
       const blobOp = async (p, buf) => ({ op: 'put', path: p, metadata: makeMetadata({ mtime: 1, ctime: 1 }), blob: await blobStore.putBlob(core, buf) })
       const blobs = {
         readFileOf: async (b, p, range) => { const n = await b.view.get(p); return n && n.value ? content.readContent(n.value, { store: storeB, range }) : null },
+        streamFileOf: async (b, p, start, end) => { const n = await b.view.get(p); return n && n.value ? content.openContentStream(n.value, { store: storeB, start, end }) : null },
         fileSizeOf: async (b, p) => { const n = await b.view.get(p); return n && n.value ? content.contentLength(n.value) : -1 },
       }
       const { createAssetStreams } = await import('../../mobile/backend/lib/asset-stream.mjs')

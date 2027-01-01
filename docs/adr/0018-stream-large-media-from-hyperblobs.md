@@ -1,6 +1,6 @@
 # Stream large media (video/audio) straight from Hyperblobs
 
-**Status: Proposed.** Drafted 2026-10-09. Brings Nomad in line with the Pears guide
+**Status: Accepted, mostly built (2027-01-01).** See [What was built](#what-was-built). Drafted 2026-10-09. Brings Nomad in line with the Pears guide
 [*Stream stored video in a peer-to-peer app*](https://docs.pears.com/p2p/how-to/stream-and-share-media/stream-stored-video-in-a-peer-to-peer-app/#publish-each-video-as-a-hyperblob).
 That guide publishes each video as a Hyperblob, shares the blob id, and lets a player seek through it
 with HTTP Range requests that pull only the blocks it needs from peers. Nomad already stores files
@@ -155,3 +155,27 @@ follow-ups. It is not part of this decision.
 Follow-ups, not in scope: a per-file "keep offline" pin, upload progress, poster/thumbnail
 conventions (a `walled.garden/video` schema), and live streaming (an append-only core of segments,
 which is the guide's sibling *live* how-to).
+
+## What was built
+
+2027-01-01. Phases 1 to 3, and the import half of phase 4:
+
+- **Reading.** `shared/fs-core.mjs` `streamBlobBlocks` reads a byte range of a blob one 64 KB block at a
+  time over its own core session. `openBlobStream` and `openContentStream` put it behind the blob store and
+  the content reader. Closing the stream (a seek, a closed tab) ends the session and its downloads.
+- **Readahead** is a window of `READAHEAD_BLOCKS` (8 MB) that slides with the reader, kept inside the range.
+  It is our own reader and not `Hyperblobs.createReadStream` or `hypercore-blob-server`, because both
+  prefetch the whole requested range, and a player opens with `bytes=0-`, which would copy a whole film to
+  the viewer's disk. It applies to every streamed file, not only to video and audio: a large download
+  gains as much, and a file smaller than the window is simply fetched.
+- **Ranges** are one shared rule on both platforms (`shared/byte-range.mjs`): `206`, `416` past the end, and
+  `HEAD` with a length.
+- **Serving.** Desktop's `hyper://` handler streams both kinds of drive. The phone's drive gateway and its
+  Assets stream share `mobile/backend/lib/send-stream.mjs`. Markdown, Draft-staged files and capability
+  URLs (`serveCapFile`) are still read whole.
+- **Assets on desktop.** A video or recording plays from `nomad://assets/stream/<token>` while it arrives,
+  as the phone's already did, in place of a blob: URL of the whole file.
+- **Writing.** `importDirectory` streams each file from disk.
+
+Not built: `writeFile(Blob/File)` and its docs, Draft re-home streaming, and folder sync, which still
+reads each file whole.

@@ -112,6 +112,8 @@ export default {
   // Assets (bg/web-apis/bg/assets.ts, shared/assets.mjs), for the caller's Space
   listAssets: 'promise', // () -> { space, spaceName, shared, canAdd, role, maxBytes, assets, folders }
   assetData: 'promise', // (id, { thumb? }) -> data: URL, or null until it replicates. A thumbnail or a file up to MAX_DATA_URL_BYTES
+  assetStream: 'promise', // (id) -> { url (nomad://assets/stream/<token>, Range requests), size, mime }, or null until it replicates
+  endAssetStream: 'promise', // (token) -> the stream URL stops working
   assetChunk: 'promise', // (id, { start, length?, thumb? }) -> { size, data (Uint8Array, at most CHUNK_BYTES) }, or null until it replicates
   addAsset: 'promise', // ({ data (base64), name, mime?, thumb? (base64 JPEG), width?, height?, duration?, takenAt?, caption?, tags?, folder? }) -> asset
   beginAssetUpload: 'promise', // ({ size }) -> upload id: a big file goes in pieces

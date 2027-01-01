@@ -11,7 +11,7 @@ import { renderMarkdownDoc } from './markdown.mjs'
 import { DRIVE_HYPERDRIVE, DRIVE_AUTOBASE } from '../../rpc-commands.mjs'
 import { manifestFallback } from '../../../shared/frontend-routing.mjs'
 import {
-  createFsCore, createBlobStore, createContentReader,
+  createFsCore, createBlobStore, createContentReader, streamBlobBlocks,
   makeMetadata, AUTOBASE_OPTS, BLOBS_CORE_NAME
 } from '../../../shared/fs-core.mjs'
 
@@ -270,6 +270,14 @@ export default class DriveManager {
     return _content.readContent(node.value, { store: this.store, range })
   }
 
+  // A file of `base` as a stream of chunks, `start`..`end` inclusive (fs-core
+  // openContentStream), or null when there's no such file.
+  async streamFileOf (base, path, start, end) {
+    const node = await base.view.get(path)
+    if (!node || !node.value) return null
+    return _content.openContentStream(node.value, { store: this.store, start, end, timeout: STREAM_BLOCK_TIMEOUT_MS })
+  }
+
   // How many bytes a file of `base` has, without reading it, or -1 when there's no such file.
   async fileSizeOf (base, path) {
     const node = await base.view.get(path)
@@ -429,6 +437,24 @@ export default class DriveManager {
   async sync (driveType, key) {
     const entry = this.drives.get(this.cacheKey(driveType, b4a.toString(key, 'hex')))
     if (entry && entry._sync) { try { await entry._sync } catch {} }
+  }
+
+  // A drive file to stream as it is, for the http gateway's Range requests (ADR-0018): a video, a
+  // picture, a script. -> { size, mime, stream(start, end) } (end inclusive), or null when resolve()
+  // should answer instead: no such file, Markdown (rendered to a page), or a file the Draft preview
+  // stages (its bytes are in the Draft, not the drive).
+  async openFile (driveType, key, path, ns = null) {
+    const lower = path.toLowerCase()
+    if (lower.endsWith('.md') || lower.endsWith('.markdown')) return null
+    const { reader } = await this.open(driveType, key, () => {}, ns)
+    if (!reader.open) return null
+    if (this.draftOverlay) {
+      const ov = await this.draftOverlay.read(b4a.toString(key, 'hex'), path)
+      if (ov && ov.override) return null
+    }
+    const file = await reader.open(path)
+    if (!file) return null
+    return { ...file, mime: mime.getType(path) || 'application/octet-stream' }
   }
 
   // Turn a file into renderable content. Markdown becomes a standalone HTML page; everything else
@@ -974,10 +1000,27 @@ function lastError (keyHex) {
 //   read(path)  -> Buffer | null
 //   list(folder) -> [{ name, path, isDir }]
 
+// How long a streamed read waits for one missing block from the swarm before it gives up.
+const STREAM_BLOCK_TIMEOUT_MS = 30_000
+
 function hyperdriveReader (drive) {
   return {
     async read (path) {
       try { return await drive.get(path) } catch { return null }
+    },
+    // A file to stream: { size, stream(start, end) } (end inclusive), or null (fs-core
+    // streamBlobBlocks, as for an Autobase drive's blobs).
+    async open (path) {
+      let entry
+      try { entry = await drive.entry(path) } catch { return null }
+      if (!entry || !entry.value || !entry.value.blob) return null
+      return {
+        size: entry.value.blob.byteLength,
+        stream: async (start, end) => {
+          const blobs = await drive.getBlobs()
+          return streamBlobBlocks(blobs.core.session(), entry.value.blob, { start, end, timeout: STREAM_BLOCK_TIMEOUT_MS })
+        }
+      }
     },
     async list (folder) {
       return listFromKeys(hyperdriveKeys(drive, folder), folder)
@@ -1011,6 +1054,18 @@ function beeReader (bee, store) {
         // v1 record: resolve inline value or a blob in the owning writer's Hyperblobs core.
         return _content.readContent(node.value, { store })
       } catch { return null }
+    },
+    // A file to stream: { size, stream(start, end) } (end inclusive), or null. A blob streams from
+    // its Hyperblobs core (fs-core openContentStream).
+    async open (path) {
+      let node
+      try { node = await bee.get(path) } catch { return null }
+      if (!node || !node.value) return null
+      const record = node.value
+      return {
+        size: _content.contentLength(record),
+        stream: (start, end) => _content.openContentStream(record, { store, start, end, timeout: STREAM_BLOCK_TIMEOUT_MS })
+      }
     },
     async list (folder) {
       return listFromKeys(beeKeys(bee, folder), folder)

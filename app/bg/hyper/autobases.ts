@@ -6,7 +6,7 @@ import b4a from 'b4a';
 import Hyperblobs from 'hyperblobs';
 import { randomBytes, createHash } from 'crypto';
 import { EventEmitter } from 'events';
-import { promises as nodefs } from 'fs';
+import { createReadStream, promises as nodefs } from 'fs';
 import path from 'path';
 import {
   createFsCore,
@@ -402,8 +402,8 @@ export async function importDirectory(sess, srcPath, { ignore = [], dstPath = '/
       if (entry.isDirectory()) {
         await walk(fullSrc, fullDst);
       } else if (entry.isFile()) {
-        const buf = await nodefs.readFile(fullSrc);
-        ops.push(await buildPutBlobOp(sess, fullDst, buf));
+        // Streamed from disk: a folder of films never fits in memory (ADR-0018).
+        ops.push(await buildPutBlobOpFrom(sess, fullDst, createReadStream(fullSrc, { highWaterMark: 1024 * 1024 })));
       }
     }
   }
@@ -505,6 +505,20 @@ export function viewEmpty(sess) {
 // Resolve a record's content bytes (used when you already hold the record). `range` optional.
 export function resolveRecordContent(record, range?: ContentRange) {
   return _content.readContent(record, { store: daemon.getCorestore(), range });
+}
+
+// How long a streamed read waits for one missing block from the swarm before it gives up.
+export const STREAM_BLOCK_TIMEOUT_MS = 30_000;
+
+// A record's content as a stream, `start`/`end` byte offsets (end inclusive), for serving a file
+// without holding it in memory (fs-core openContentStream). Break out of it or destroy() it to stop.
+export function openRecordStream(record, range: { start?: number; end?: number } = {}) {
+  return _content.openContentStream(record, {
+    store: daemon.getCorestore(),
+    start: range.start,
+    end: range.end,
+    timeout: STREAM_BLOCK_TIMEOUT_MS,
+  });
 }
 
 // True when `dirPath` has children in the linearized view (i.e. it is a directory). See fs-core.

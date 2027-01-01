@@ -313,7 +313,8 @@ const assets = createAssets({
     putBlobFor: (base, buf) => manager.putBlobFor(base, buf),
     putBlobFromFor: (base, chunks) => manager.putBlobFromFor(base, chunks),
     readFileOf: (base, path, range) => manager.readFileOf(base, path, range),
-    fileSizeOf: (base, path) => manager.fileSizeOf(base, path)
+    fileSizeOf: (base, path) => manager.fileSizeOf(base, path),
+    streamFileOf: (base, path, start, end) => manager.streamFileOf(base, path, start, end)
   },
   fs,
   roots: appRoots,

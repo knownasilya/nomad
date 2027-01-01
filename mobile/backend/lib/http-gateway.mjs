@@ -2,6 +2,7 @@ import http from 'bare-http1'
 import b4a from 'b4a'
 import mime from 'mime'
 import { isDocumentNavigation } from '../../../shared/frontend-routing.mjs'
+import { sendStream } from './send-stream.mjs'
 
 // Loopback HTTP gateway — the mobile stand-in for desktop's native hyper:// protocol handler.
 //
@@ -93,6 +94,19 @@ export class HttpGateway {
     // when the WebView sends it, Accept sniffing otherwise).
     const wantsHTML = /text\/html/i.test(String(req.headers?.accept || ''))
     const navigation = isDocumentNavigation(req.headers)
+
+    // A file with an extension is served as it is, streamed, with HTTP Range (ADR-0018): a <video>
+    // seeks and starts at once instead of waiting for the whole file. Extensionless paths and
+    // Markdown still go through resolve() (SPA shells, rendered pages); so does a miss.
+    const lastSeg = path.slice(path.lastIndexOf('/') + 1)
+    if (lastSeg.includes('.') && this.manager.openFile) {
+      let file = null
+      try { file = await this.manager.openFile(driveType, key, path) } catch {}
+      if (file) {
+        // no-cache: drives replicate live; let the WebView revalidate
+        return sendStream(req, res, file, { 'Cache-Control': 'no-cache', 'Access-Control-Allow-Origin': '*' })
+      }
+    }
 
     let result
     try {

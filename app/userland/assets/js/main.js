@@ -656,6 +656,13 @@ async function loadFile(id) {
   if (files.has(id)) return files.get(id)
   const pending = (async () => {
     const a = assets().find((x) => x.id === id)
+    // A video or a song plays from a stream with Range requests: it starts at once, and a seek
+    // asks for that part only, instead of waiting for the whole file (ADR-0018).
+    if (a && (a.kind === 'video' || a.kind === 'audio')) {
+      const st = await nomad.vault.assetStream(id).catch(() => undefined) // (undefined: read it whole instead)
+      if (st?.url) return { blob: null, url: st.url, size: st.size, token: st.url.split('/').pop() }
+      if (st === null) return null // not replicated here yet
+    }
     let blob = new Blob([])
     let parts = []
     let partBytes = 0
@@ -691,7 +698,8 @@ async function loadFile(id) {
     while (files.size > KEEP_FILES) {
       const [oldId, old] = files.entries().next().value
       if (oldId === state.open) break
-      if (old?.url) URL.revokeObjectURL(old.url)
+      if (old?.token) nomad.vault.endAssetStream(old.token).catch(() => {})
+      else if (old?.url) URL.revokeObjectURL(old.url)
       files.delete(oldId)
     }
   }

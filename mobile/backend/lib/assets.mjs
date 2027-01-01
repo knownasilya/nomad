@@ -8,7 +8,8 @@
 // Space Library moves them (same blobs, new paths), and until then they are read where they are.
 //
 // `libraryOf(space)` is backend.mjs's (lib/space-library.mjs libraryFor), `vaultOf()` the Vault's
-// Autobase, `blobs` the drive manager's putBlobFor / putBlobFromFor / readFileOf / fileSizeOf.
+// Autobase, `blobs` the drive manager's putBlobFor / putBlobFromFor / readFileOf / streamFileOf /
+// fileSizeOf.
 //
 // A file moves between the app and here as a file on disk, never as one big message: the app
 // hands `add` the path of the file it picked (or the photo it scaled), and `readTo` writes an
@@ -224,7 +225,11 @@ export function createAssets ({ libraryOf, vaultOf = () => null, blobs, fs = nul
     if (size < 0) return null
     const rec = await recordAt(place, as.pathsOf(place.root).item(id)).catch(() => null)
     const mime = (rec && typeof rec.mime === 'string' && /^(video|audio)\//.test(rec.mime)) ? rec.mime : 'application/octet-stream'
-    const { url, token } = await streams.add({ size, mime, read: (start, length) => blobs.readFileOf(place.base, at, { start, length }) })
+    const { url, token } = await streams.add({
+      size,
+      mime,
+      stream: (start, end) => blobs.streamFileOf(place.base, at, start, end)
+    })
     return { url, token, size, mime }
   }
 

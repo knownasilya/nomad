@@ -240,6 +240,17 @@ helpers live in `nomad/shared/fs-core.mjs` and are shared byte-for-byte with mob
 `FS_FORMAT_VERSION`, regenerating the golden, and keeping both runtimes' dep pins identical, or
 replication fails with `DECODING_ERROR`.
 
+### Files stream, never buffer (ADR-0018)
+
+A file's bytes are served as a stream: `openRecordStream` in `bg/hyper/autobases.ts` and `openFile` in the
+phone's `drive-manager.mjs`, over `streamBlobBlocks` in `shared/fs-core.mjs`, which reads a range block by
+block with an 8 MB window of readahead. Never ask the core for the whole range of a request: a player opens
+with `bytes=0-`, so that copies a whole film to the viewer's disk (what Hyperblobs' own read stream does).
+Range rules are `shared/byte-range.mjs`; desktop answers in `bg/protocols/hyper.ts`, the phone in
+`mobile/backend/lib/send-stream.mjs`. A video or recording in Assets plays from
+`nomad://assets/stream/<token>` (`assetStream` in `bg/web-apis/bg/assets.ts`, served by
+`bg/protocols/nomad.ts`). Tests `tests/unit/stream-media.test.js`.
+
 ### Sync pauses for input
 
 The main process's JavaScript runs on the thread that routes clicks, keys and scrolling, and Autobase
