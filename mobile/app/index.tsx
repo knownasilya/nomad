@@ -2095,8 +2095,12 @@ export default function Browser () {
 
   // Keep the Android foreground service (which keeps seeding alive in the background) in
   // step with the backend: no drives hosted, or hosting paused (the daily budget, Battery Saver) → stop.
-  const syncFromHosting = useCallback((r: { ok: boolean; count?: number; paused?: boolean }) => {
-    if (r.ok) syncHostingService(r.paused ? 0 : (r.count ?? 0))
+  // Whether Battery Saver pauses hosting (the Hosting screen's switch), as the backend last said.
+  const pauseInSaver = useRef(true)
+  const syncFromHosting = useCallback((r: { ok: boolean; count?: number; paused?: boolean; pauseInBatterySaver?: boolean }) => {
+    if (!r.ok) return
+    if (typeof r.pauseInBatterySaver === 'boolean') pauseInSaver.current = r.pauseInBatterySaver
+    syncHostingService(r.paused ? 0 : (r.count ?? 0))
   }, [])
 
   const toggleHosting = useCallback(async () => {
@@ -2116,7 +2120,7 @@ export default function Browser () {
   useEffect(() => {
     backend.hosting('power', { batterySaver: batterySaverOn() }).then(syncFromHosting)
     const off = onBatterySaver((on) => {
-      if (on) void syncHostingService(0)
+      if (on && pauseInSaver.current) void syncHostingService(0)
       backend.hosting('power', { batterySaver: on }).then(syncFromHosting)
     })
     return off

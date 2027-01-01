@@ -9,6 +9,7 @@ import {
   parseEnergySaver,
   parseLinuxProfile,
   parsePmset,
+  pausesHosting,
   worthAsking,
 } from '../../app/lib/battery-saver.ts';
 
@@ -199,5 +200,24 @@ describe('the watch', () => {
     const before = m.runs.length;
     await Promise.all([m.watch.check(), m.watch.check(), m.watch.check()]);
     expect(m.runs.length).toBe(before + 1);
+  });
+});
+
+describe('pausesHosting', () => {
+  it('pauses only in battery saver mode', () => {
+    expect(pausesHosting(false, 1)).toBe(false);
+    expect(pausesHosting(true, 1)).toBe(true);
+  });
+
+  it('counts an unset setting as on, its default', () => {
+    expect(pausesHosting(true, undefined)).toBe(true);
+    expect(pausesHosting(true, null)).toBe(true);
+    expect(pausesHosting(true, '1')).toBe(true);
+  });
+
+  it('keeps hosting when the setting is off, however it is stored', () => {
+    expect(pausesHosting(true, 0)).toBe(false);
+    expect(pausesHosting(true, '0')).toBe(false);
+    expect(pausesHosting(true, false)).toBe(false);
   });
 });

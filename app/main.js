@@ -289,7 +289,7 @@ app.on('ready', async function () {
     busy: deviceMove.isMoving,
   });
   // Hosting other people's drives pauses while the computer is in battery saver mode.
-  hostingPause.setup();
+  void hostingPause.setup();
   // A computer that paired into a Vault merges its own Personal Space into the Vault's, once.
   personalMerge.watch();
   // OS notifications for Job results, shared-Space notices, and permission prompts nobody sees

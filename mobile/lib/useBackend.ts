@@ -70,7 +70,7 @@ export interface BookmarksMsg { reqId?: string; ok: boolean; bookmarks: Bookmark
 // `drives` answers 'list' (lib/hosting.ts hostedDrives reads it).
 // `pausedFor`: why hosting is paused ('battery-saver' while Battery Saver is on, 'budget' once today's
 // limit is used up), null while it runs.
-export interface HostingMsg { reqId?: string; ok: boolean; hosted?: boolean; count?: number; paused?: boolean; pausedFor?: HostingPause | null; usageBytes?: number; dailyLimitMB?: number; drives?: unknown[]; message?: string }
+export interface HostingMsg { reqId?: string; ok: boolean; hosted?: boolean; count?: number; paused?: boolean; pausedFor?: HostingPause | null; usageBytes?: number; dailyLimitMB?: number; pauseInBatterySaver?: boolean; drives?: unknown[]; message?: string }
 export type HostingPause = 'battery-saver' | 'budget'
 export type HostingAction = 'get' | 'set' | 'count' | 'settings' | 'list' | 'stopAll' | 'power'
 import type { DriveType } from './hyperUrl'
@@ -176,7 +176,7 @@ export interface Backend {
   // addBookmark: also write a bookmark for it — desktop only shows a pin that has one.
   bookmarkPin: (rootDriveKey: string, ns: string | undefined, href: string, title: string, addBookmark: boolean) => Promise<BookmarksMsg>
   bookmarkUnpin: (rootDriveKey: string, ns: string | undefined, href: string) => Promise<BookmarksMsg>
-  hosting: (action: HostingAction, opts?: { driveType?: DriveType; key?: string; on?: boolean; dailyLimitMB?: number; batterySaver?: boolean }) => Promise<HostingMsg>
+  hosting: (action: HostingAction, opts?: { driveType?: DriveType; key?: string; on?: boolean; dailyLimitMB?: number; pauseInBatterySaver?: boolean; batterySaver?: boolean }) => Promise<HostingMsg>
   // The backend's log lines with id > since (and the previous session's, with `previous`).
   logs: (since?: number, previous?: boolean) => Promise<LogsMsg>
   fsList: (driveType: DriveType, key: string, ns: string, path: string) => Promise<FsResult>
@@ -983,7 +983,7 @@ export function useBackend (handlers: BackendHandlers): Backend {
     hosting: callHosting
   }
 
-  function callHosting (action: HostingAction, opts: { driveType?: DriveType; key?: string; on?: boolean; dailyLimitMB?: number; batterySaver?: boolean } = {}): Promise<HostingMsg> {
+  function callHosting (action: HostingAction, opts: { driveType?: DriveType; key?: string; on?: boolean; dailyLimitMB?: number; pauseInBatterySaver?: boolean; batterySaver?: boolean } = {}): Promise<HostingMsg> {
     return new Promise<HostingMsg>((resolve) => {
       const rpc = rpcRef.current
       if (!rpc) return resolve({ ok: false, message: 'backend not ready' })

@@ -548,15 +548,16 @@ hostedDrives = loadHostedDrives()
 // to lookup-only and mirroring stops — until the day rolls over (or the limit is raised).
 // The hosted list itself is untouched by a pause: hosting resumes automatically.
 // Battery Saver pauses it the same way, for as long as it's on: the app says when it turns on or
-// off (hosting 'power', from mobile/lib/hostingService.ts).
+// off (hosting 'power', from mobile/lib/hostingService.ts). The Hosting screen's "Pause in Battery
+// Saver" switch (`pauseInBatterySaver`, on unless set false) turns that off.
 const hostingSettingsPath = join(storagePath, 'hosting-settings.json')
 const hostingUsagePath = join(storagePath, 'hosting-usage.json')
 const hostingToday = () => new Date().toISOString().slice(0, 10)
-let hostingSettings = { dailyLimitMB: 0 } // 0 = unlimited
+let hostingSettings = { dailyLimitMB: 0, pauseInBatterySaver: true } // 0 = unlimited
 let hostingUsage = { day: hostingToday(), bytes: 0 }
 let hostingPaused = false
 let batterySaver = false
-try { if (fs.existsSync(hostingSettingsPath)) hostingSettings = { dailyLimitMB: 0, ...JSON.parse(b4a.toString(fs.readFileSync(hostingSettingsPath))) } } catch {}
+try { if (fs.existsSync(hostingSettingsPath)) hostingSettings = { dailyLimitMB: 0, pauseInBatterySaver: true, ...JSON.parse(b4a.toString(fs.readFileSync(hostingSettingsPath))) } } catch {}
 try { if (fs.existsSync(hostingUsagePath)) hostingUsage = { day: hostingToday(), bytes: 0, ...JSON.parse(b4a.toString(fs.readFileSync(hostingUsagePath))) } } catch {}
 function saveHostingSettings () {
   try { fs.writeFileSync(hostingSettingsPath, b4a.from(JSON.stringify(hostingSettings))) } catch {}
@@ -570,7 +571,8 @@ const hostingOverBudget = () =>
   hostingUsage.bytes >= hostingSettings.dailyLimitMB * 1024 * 1024
 
 // Why hosting is paused: Battery Saver first (it ends on its own, the budget only tomorrow), or null.
-const hostingPauseReason = () => batterySaver ? 'battery-saver' : hostingOverBudget() ? 'budget' : null
+const hostingPauseReason = () =>
+  batterySaver && hostingSettings.pauseInBatterySaver !== false ? 'battery-saver' : hostingOverBudget() ? 'budget' : null
 
 function setAllHosting (on) {
   for (const { key, type } of Object.values(hostedDrives)) {
@@ -1592,13 +1594,14 @@ async function handleSpaceAddDrive ({ reqId, rootDriveKey, ns = null, key, type 
 // Query/toggle hosting (seeding) for a drive — desktop's "Host This Hyperdrive" toggle in the
 // peers menu. Actions: 'set' flips one drive's hosting and persists it; 'get' reports one
 // drive's persisted state; 'count' reports the hosted total (drives the Android foreground
-// service); 'settings' reads — or, with a numeric dailyLimitMB, writes — the daily budget;
+// service); 'settings' reads — or, with a numeric dailyLimitMB, writes — the daily budget, and with
+// a boolean pauseInBatterySaver, whether Battery Saver pauses hosting;
 // 'list' answers every hosted drive as `drives` ([{ key, type, title, synced, peers }], for the
 // Hosting screen the notification opens, mobile/lib/hosting.ts); 'stopAll' stops hosting every
 // drive (the notification's Stop hosting); 'power' takes whether Battery Saver is on
 // (`batterySaver`), which pauses hosting while it is.
 // Every reply carries count/paused/pausedFor/usage so the UI can stay in sync from any call.
-async function handleHosting ({ reqId, action, driveType, key, on = false, dailyLimitMB, batterySaver: saver }) {
+async function handleHosting ({ reqId, action, driveType, key, on = false, dailyLimitMB, pauseInBatterySaver, batterySaver: saver }) {
   const ck = `${driveType}:${key}`
   const status = (ok, message) => ({
     reqId,
@@ -1609,11 +1612,16 @@ async function handleHosting ({ reqId, action, driveType, key, on = false, daily
     pausedFor: hostingPaused ? hostingPauseReason() : null,
     usageBytes: hostingUsage.day === hostingToday() ? hostingUsage.bytes : 0,
     dailyLimitMB: hostingSettings.dailyLimitMB,
+    pauseInBatterySaver: hostingSettings.pauseInBatterySaver !== false,
     ...(message ? { message } : {})
   })
   try {
     reconcileHostingBudget()
-    if (action === 'settings' && typeof dailyLimitMB === 'number' && dailyLimitMB >= 0) {
+    if (action === 'settings' && typeof pauseInBatterySaver === 'boolean') {
+      hostingSettings.pauseInBatterySaver = pauseInBatterySaver
+      saveHostingSettings()
+      reconcileHostingBudget() // in Battery Saver now, this pauses or resumes at once
+    } else if (action === 'settings' && typeof dailyLimitMB === 'number' && dailyLimitMB >= 0) {
       hostingSettings.dailyLimitMB = Math.floor(dailyLimitMB)
       saveHostingSettings()
       reconcileHostingBudget() // a lower cap may pause immediately; a higher one may resume

@@ -8,10 +8,15 @@
 // connected keep what they have. The user's own drives stay online, so their other Devices and the
 // people they share with still sync; a drive opened in a tab still loads.
 //
+// The `hosting_pause_battery_saver` setting (Settings → Browser Settings, on by default) turns the
+// pause off: with it off, hosting goes on in battery saver mode too.
+//
 // The phone does the same with its own hosted drives (mobile/backend/backend.mjs).
 
 import * as logLib from '../logger';
 import * as batterySaver from '../lib/battery-saver';
+import { pausesHosting } from '../../lib/battery-saver';
+import * as settingsDb from '../dbs/settings';
 import * as drives from './drives';
 import * as driveKeep from './drive-keep';
 import * as autobases from './autobases';
@@ -21,13 +26,34 @@ const logger = logLib
   .child({ category: 'hyper', subcategory: 'hosting-pause' });
 
 let paused = false;
+let saverOn = false;
+let setting: unknown = 1;
+let settingChanged = false;
 let applying: Promise<void> = Promise.resolve();
 
 /** Start watching battery saver. Call once the hyper stack and drive-keep are set up. */
-export function setup() {
+export async function setup() {
+  settingsDb.on('set:hosting_pause_battery_saver', (value: unknown) => {
+    setting = value;
+    settingChanged = true;
+    logger.info('Pause hosting in battery saver set', {
+      on: pausesHosting(true, value),
+    });
+    apply(pausesHosting(saverOn, setting));
+  });
   const watch = batterySaver.start();
-  watch.events.on('change', (on: boolean) => apply(on));
-  if (watch.isOn()) apply(true);
+  watch.events.on('change', (on: boolean) => {
+    saverOn = on;
+    apply(pausesHosting(saverOn, setting));
+  });
+  try {
+    const stored = await settingsDb.get('hosting_pause_battery_saver');
+    if (!settingChanged) setting = stored;
+  } catch {
+    // Unreadable: keep the default, on.
+  }
+  saverOn = watch.isOn();
+  apply(pausesHosting(saverOn, setting));
 }
 
 function apply(on: boolean) {
@@ -38,7 +64,9 @@ function apply(on: boolean) {
     logger.info(
       on
         ? 'Battery saver is on: pausing hosting'
-        : 'Battery saver is off: hosting again',
+        : saverOn
+          ? 'Hosting again: the battery saver pause is turned off'
+          : 'Battery saver is off: hosting again',
     );
     await Promise.allSettled([
       drives.setMirrorsPaused(on),

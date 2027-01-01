@@ -88,6 +88,7 @@ class GeneralSettingsView extends LitElement {
       <div class="form-group">
         <h2>Browser Settings</h2>
         ${this.renderRunBackgroundSettings()} ${this.renderStartupSettings()}
+        ${this.renderBatterySaverSettings()}
         ${this.renderProtocolSettings()} ${this.renderThemeSettings()}
       </div>
       <div class="form-group">
@@ -457,6 +458,31 @@ class GeneralSettingsView extends LitElement {
             @change=${this.onRunBackgroundToggle}
           />
           <label for="runBackground">Let Nomad run in the background</label>
+        </div>
+      </div>
+    `;
+  }
+
+  renderBatterySaverSettings() {
+    // hosting_pause_battery_saver (bg/hyper/hosting-pause.ts): unset counts as on.
+    const on = +(this.settings.hosting_pause_battery_saver ?? 1) !== 0;
+    return html`
+      <div class="section battery-saver">
+        <p>
+          In battery saver mode, Nomad stops sharing drives you host for other
+          people. Your own drives keep syncing either way.
+        </p>
+
+        <div class="radio-item">
+          <input
+            type="checkbox"
+            id="batterySaverPause"
+            ?checked=${on}
+            @change=${this.onBatterySaverPauseToggle}
+          />
+          <label for="batterySaverPause"
+            >Pause hosting in battery saver mode</label
+          >
         </div>
       </div>
     `;
@@ -837,6 +863,17 @@ class GeneralSettingsView extends LitElement {
     this.settings.run_background = this.settings.run_background == 1 ? 0 : 1;
     nomad.browser.setSetting('run_background', this.settings.run_background);
     toast.create('Setting updated');
+  }
+
+  onBatterySaverPauseToggle(e) {
+    const on = e.target.checked;
+    this.settings.hosting_pause_battery_saver = on ? 1 : 0;
+    nomad.browser.setSetting('hosting_pause_battery_saver', on ? 1 : 0);
+    toast.create(
+      on
+        ? 'Hosting pauses in battery saver mode'
+        : 'Hosting goes on in battery saver mode'
+    );
   }
 
   async onLaunchOnStartupToggle(e) {

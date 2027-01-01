@@ -269,7 +269,9 @@ Saver through PowerShell only while on battery, Linux's power-saver profile from
 `/sys/firmware/acpi/platform_profile` or `powerprofilesctl`; Electron has no API for it), desktop stops
 hosting drives it can't write: no mirroring or announcing of hosted Hyperdrives (`drives.ts`
 `setMirrorsPaused`), no drive-keep announce of such Autobases, and an open one joins as a client only
-(`autobases.ts` `setHostingPaused`). The user's own drives stay announced. Rules and the watch are
+(`autobases.ts` `setHostingPaused`). The user's own drives stay announced. The `hosting_pause_battery_saver` setting
+(Settings → Browser Settings, on by default; `pausesHosting`) turns the pause off; the phone's is
+`pauseInBatterySaver` in its hosting settings (the Hosting screen's switch). Rules and the watch are
 `app/lib/battery-saver.ts` (tests `tests/unit/battery-saver.test.js`), wiring `app/bg/lib/battery-saver.ts`
 and `app/bg/hyper/hosting-pause.ts`; site info's Online tab says so. The phone pauses its hosted drives
 the same way as the daily budget: `nomad-hosting-service` reports Android's Battery Saver

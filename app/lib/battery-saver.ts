@@ -150,3 +150,12 @@ export function createWatch(deps: SaverDeps): SaverWatch {
   void check();
   return { events, isOn: () => on, check };
 }
+
+/**
+ * Whether hosting pauses: battery saver is on and the `hosting_pause_battery_saver` setting isn't
+ * off. The setting is stored as 1/0 (or "1"/"0"); anything unset counts as on, its default.
+ */
+export function pausesHosting(saverOn: boolean, setting: unknown): boolean {
+  if (!saverOn) return false;
+  return !(setting === 0 || setting === '0' || setting === false);
+}
