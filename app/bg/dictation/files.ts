@@ -2,7 +2,8 @@
 // the speech models, each downloaded once, checked against the SHA-256 in lib/dictation.ts or
 // lib/dictation-engine.ts (of the bytes as they come, gzipped for the models) and unzipped as it
 // arrives. A half-done download is a `.part` file, never read. `fetch` is passed in (Electron's
-// net.fetch in index.ts), so tests run it against a local server.
+// net.fetch in index.ts), so tests run it against a local server. Reading aloud (bg/speech) keeps its
+// downloads with this too, and passes its own `known`.
 
 import { createHash } from 'crypto';
 import { createWriteStream, promises as fs } from 'fs';
@@ -24,15 +25,15 @@ export interface Files {
   sizes(): Promise<Record<string, number>>;
 }
 
-export function createFiles(dir: string, fetchFn: Fetch): Files {
+export function createFiles(dir: string, fetchFn: Fetch, known: (name: unknown) => boolean = knownFile): Files {
   const path = (name: string) => {
-    if (!knownFile(name)) throw new Error('Not a dictation file');
+    if (!known(name)) throw new Error('Not a dictation file');
     return join(dir, name);
   };
 
   async function list(): Promise<string[]> {
     try {
-      return (await fs.readdir(dir)).filter((n) => !n.endsWith('.part') && knownFile(n));
+      return (await fs.readdir(dir)).filter((n) => !n.endsWith('.part') && known(n));
     } catch {
       return [];
     }

@@ -115,6 +115,11 @@ class BrowserMenu extends LitElement {
             <span class="label">Assets</span>
           </div>
 
+          <div class="menu-item" @click=${(e) => this.onOpenPage(e, 'nomad://tv')}>
+            <img class="favicon" src="asset:favicon:nomad://tv/" />
+            <span class="label">TV Mode</span>
+          </div>
+
           <div class="menu-item" @click=${(e) => this.onOpenPage(e, 'nomad://ai')}>
             <img class="favicon" src="asset:favicon:nomad://ai/" />
             <span class="label">AI</span>

@@ -5,6 +5,8 @@
 // for (hosted: listed for discovery, or open to other editors), and whatever is in use. The rest are
 // still announced and served from disk to whoever asks, with nothing opened (bg/hyper/drive-keep.ts).
 
+import { driveApp } from '../../shared/media.mjs';
+
 /** What this computer remembers of a drive, so it needn't open it to know. */
 export interface DriveNote {
   /** This computer can edit it. */
@@ -15,6 +17,9 @@ export interface DriveNote {
   collaborative: boolean;
   /** When its last open invite link ends (ms), or 0. */
   invitesUntil: number;
+  /** What it is for a TV (index.json `app`, shared/media.mjs driveApp), or null. Not there in a
+   *  note from before this was kept. */
+  app?: { kind: string; players: number; input: string } | null;
 }
 export interface Listing {
   title?: string;
@@ -52,6 +57,7 @@ export function noteOf(
       : null,
     collaborative: !!manifest?.collaborative,
     invitesUntil,
+    app: driveApp(manifest),
   };
 }
 

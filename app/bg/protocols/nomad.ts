@@ -659,6 +659,10 @@ async function nomadProtocol(request: Request): Promise<Response> {
         { fallbackToIndexHTML: true }
       );
     }
+    // TV mode (ADR-0063): the Space's movies, music, reading and apps for a screen across the room.
+    if (requestUrl === 'nomad://tv' || requestUrl.startsWith('nomad://tv/')) {
+      return serveAppAsset(requestUrl, path.join(__dirname, 'userland', 'tv'), cb, { CSP: ASSETS_CSP });
+    }
     // Chat in a shared Space (ADR-0051). ?space=&channel=&thread= and ?space=&dm= are routes.
     if (requestUrl === 'nomad://chat' || requestUrl.startsWith('nomad://chat/')) {
       return serveAppAsset(
