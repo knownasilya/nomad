@@ -15,6 +15,7 @@ import { parseHyperUrl } from './lib/hyper-url.mjs'
 import { listPeers, setPeerSpace, removePeer, peersForDrive, setPeerDrive } from './lib/peers.mjs'
 import { pairDevice, openVault, readVaultIndex, renameDevice, removeDevice, addSpaceToVault, updateSpaceInVault, deleteSpaceInVault, publishOwnSpaces, publishOwnVersion } from './lib/vault.mjs'
 import * as drafts from './lib/drafts.mjs'
+import { createPageUploads } from './lib/page-uploads.mjs'
 import { skipsDraft } from '../../shared/draft-rules.mjs'
 import * as vaultApps from './lib/vault-apps.mjs'
 import * as pe from '../../shared/personas.mjs'
@@ -156,6 +157,7 @@ const manager = new DriveManager(store, {
     drafts.isPreview(keyHex) ? drafts.stagedContent(vault, keyHex, path) : { override: false }
 })
 goodbye(() => manager.close())
+const pageUploads = createPageUploads({ fs, dir: join(storagePath, 'page-uploads') })
 
 // Loopback HTTP gateway — serves drive content to the WebView from http://127.0.0.1:<port>
 // (one port per drive), the mobile stand-in for desktop's native hyper:// protocol handler.
@@ -906,7 +908,7 @@ async function dispatchNomad (api, method, url, args) {
     if (method === 'endDraft') return drafts.setMode(vault, keyHex, false)
     if (method === 'draftStatus') return drafts.draftStatus(vault, keyHex)
     if (method === 'publishDraft') return drafts.publish(vault, manager, drivesNs, keyHex, args[0] || {})
-    if (method === 'discardDraft') return drafts.discard(vault, keyHex, args[0] || {})
+    if (method === 'discardDraft') return drafts.discard(vault, manager, keyHex, args[0] || {})
     if (method === 'setDraftPreview') {
       const on = !!args[0]
       drafts.setPreview(keyHex, on)
@@ -927,13 +929,28 @@ async function dispatchNomad (api, method, url, args) {
     if (method === 'put' || method === 'writeFile') {
       const data = args[0]; const opts = fsRead.readOptions(args[1])
       const buf = opts && opts.encoding === 'base64' ? b4a.from(String(data), 'base64') : b4a.from(String(data == null ? '' : data))
-      if (await draftOn(opts)) { await drafts.stagePut(vault, keyHex, path, buf, opts); return true }
+      if (await draftOn(opts)) { await drafts.stagePut(vault, manager, keyHex, path, buf, opts); return true }
       await manager.writeFile(DRIVE_AUTOBASE, keyBuf(key), drivesNs[keyHex], path, buf)
       return true
     }
+    // A File too big for one message, sent in pieces by the shim (lib/page-uploads.mjs).
+    if (method === 'beginUpload') {
+      const opts = fsRead.readOptions(args[1])
+      if (!(await draftOn(opts))) await manager.assertCanWrite(DRIVE_AUTOBASE, keyBuf(key), drivesNs[keyHex])
+      return pageUploads.begin(url, args[0], opts)
+    }
+    if (method === 'uploadPiece') return pageUploads.piece(url, args[0], args[1], args[2])
+    if (method === 'abortUpload') return pageUploads.abort(url, args[0])
+    if (method === 'finishUpload') {
+      return pageUploads.finish(url, args[0], async ({ chunks, size, opts }) => {
+        if (await draftOn(opts)) await drafts.stagePutFrom(vault, manager, keyHex, path, chunks, size, opts)
+        else await manager.writeFileFrom(DRIVE_AUTOBASE, keyBuf(key), drivesNs[keyHex], path, chunks)
+        return true
+      })
+    }
     if (method === 'del' || method === 'unlink') {
       const opts = args[0] || {}
-      if (await draftOn(opts)) { await drafts.stageDel(vault, keyHex, path); return true }
+      if (await draftOn(opts)) { await drafts.stageDel(vault, manager, keyHex, path); return true }
       await manager.deletePath(DRIVE_AUTOBASE, keyBuf(key), drivesNs[keyHex], path, false)
       return true
     }

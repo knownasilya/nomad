@@ -356,6 +356,40 @@ export async function buildPutBlobOpFrom(sess, path, chunks, opts = {}) {
   return { op: 'put', path, metadata: await _writeMeta(sess, path, opts), blob };
 }
 
+// Copy a record's content into `sess`'s own blob core as a stream (fs-core putBlobFrom). Returns the
+// new pointer, or null for an empty file. What isn't on this Device yet is fetched first, so the
+// core is never locked while the swarm answers.
+export async function copyBlob(sess, record) {
+  if (!(await _hasBlob(record))) for await (const _ of await openRecordStream(record)) void _;
+  return _blobStore.putBlobFrom(_blobsFor(sess), await openRecordStream(record));
+}
+async function _hasBlob(record) {
+  const p = record?.blob;
+  if (!p) return true;
+  const core = daemon.getCorestore().get({ key: b4a.from(p.core, 'hex') });
+  try {
+    await core.ready();
+    return await core.has(p.blockOffset, p.blockOffset + p.blockLength);
+  } finally {
+    await core.close();
+  }
+}
+
+// A put op with a copy of `record`'s content.
+export async function buildCopyOp(sess, path, record, opts = {}) {
+  const blob = await copyBlob(sess, record);
+  return { op: 'put', path, metadata: await _writeMeta(sess, path, opts), blob };
+}
+
+// Free the disk a blob took, when this Device wrote it (`pointer` is in `sess`'s own blob core). For
+// bytes nothing points at any more, such as a published Draft's.
+export async function clearBlob(sess, pointer) {
+  const blobs = _blobsFor(sess);
+  await blobs.core.ready();
+  if (!pointer || pointer.core !== b4a.toString(blobs.core.key, 'hex')) return;
+  await blobs.clear(pointer).catch(() => {});
+}
+
 // Build a put op storing small CONTENT inline (value) — control records (index.json, /.vault/*,
 // bookmarks, drives.json). data may be a string, Buffer, or JSON-serialisable object.
 export async function buildPutInlineOp(sess, path, data, opts = {}) {
@@ -424,9 +458,7 @@ export async function copyFiles(from, fromPrefix, to, toPrefix, only = null) {
     if (!record || (only && !only(path))) continue;
     const dest = toPrefix + path.slice(fromPrefix.length);
     if (record.blob) {
-      const bytes = await _content.readContent(record, { store: daemon.getCorestore() });
-      if (!bytes) continue;
-      await to.base.append(await buildPutBlobOp(to, dest, bytes));
+      await to.base.append(await buildCopyOp(to, dest, record));
     } else {
       await to.base.append({
         op: 'put',

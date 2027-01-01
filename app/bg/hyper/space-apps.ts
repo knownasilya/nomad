@@ -152,15 +152,18 @@ export async function propose(driveKey, { note = '' } = {}) {
     changes: staged.map((c) => ({
       path: c.path,
       op: c.op,
-      size: c.contentB64 ? Math.ceil((c.contentB64.length * 3) / 4) : 0,
+      size: c.size,
     })),
   });
   for (const c of rec.changes) {
     const s = staged.find((x) => x.path === c.path || x.path === c.path.slice(1));
     if (!s) continue;
+    // A big file is copied into the Space Library: the other members can't read this person's Vault.
+    if (s.record) await lib.sess.base.append(await autobases.buildCopyOp(lib.sess, sa.proposalBlobPath(id, c.path), s.record));
     await putIn(lib.sess, sa.proposalFilePath(id, c.path), {
       op: c.op,
-      ...(c.op === 'put' ? { contentB64: s.contentB64, executable: s.executable || undefined } : {}),
+      ...(c.op === 'put' ? { executable: s.executable || undefined } : {}),
+      ...(s.record ? { file: true, size: s.size } : c.op === 'put' ? { contentB64: s.contentB64 } : {}),
     });
   }
   await putIn(lib.sess, sa.proposalPath(id), rec);
@@ -204,7 +207,22 @@ async function clearStale(lib, all) {
 }
 
 async function removeFiles(lib, p) {
-  for (const c of p.changes || []) await delIn(lib.sess, sa.proposalFilePath(p.id, c.path)).catch(() => {});
+  for (const c of p.changes || []) {
+    await delIn(lib.sess, sa.proposalFilePath(p.id, c.path)).catch(() => {});
+    const big = sa.proposalBlobPath(p.id, c.path);
+    const rec = await autobases.readRecord(lib.sess, big).catch(() => null);
+    if (!rec) continue;
+    await delIn(lib.sess, big).catch(() => {});
+    await autobases.clearBlob(lib.sess, rec.blob);
+  }
+}
+
+// A proposal's changed file as a drive record (inline, or a big file's blob), or null while it isn't
+// here yet.
+async function changedRecord(lib, id, path, f) {
+  if (f?.op !== 'put') return null;
+  if (f.file) return autobases.readRecord(lib.sess, sa.proposalBlobPath(id, path)).catch(() => null);
+  return f.contentB64 ? { metadata: {}, blob: null, value: f.contentB64 } : null;
 }
 
 async function readProposal(lib, id) {
@@ -224,13 +242,15 @@ export async function file(space, id, path) {
   const change = rec.changes.find((c) => c.path === path);
   if (!change) throw new Error('That file isn’t in these changes');
   const f = await autobases.readJson(lib.sess, sa.proposalFilePath(id, path));
-  const next = f?.op === 'put' && f.contentB64 ? b4a.from(f.contentB64, 'base64') : null;
+  const content = await changedRecord(lib, id, path, f);
+  const size = content ? autobases.recordByteLength(content) : 0;
+  const next = content && size <= MAX_TEXT ? await autobases.resolveRecordContent(content) : null;
   const drive = await autobases.getOrLoadCollaborativeDrive(rec.drive).catch(() => null);
   const now = drive ? await autobases.readContent(drive, path).catch(() => null) : null;
   return {
     path,
     op: change.op,
-    size: next ? next.length : 0,
+    size,
     text: next && looksText(next) ? b4a.toString(next) : null,
     current: now && looksText(now) ? b4a.toString(now) : null,
     existed: !!now,
@@ -255,10 +275,9 @@ export async function answer(space, id, { approve = false, reason = '' } = {}) {
         continue;
       }
       const f = await autobases.readJson(lib.sess, sa.proposalFilePath(id, c.path));
-      if (!f?.contentB64) throw new Error(`${c.path} hasn’t arrived on this computer yet. Try again in a moment`);
-      await drive.base.append(
-        await autobases.buildPutBlobOp(drive, c.path, b4a.from(f.contentB64, 'base64'), { executable: f.executable })
-      );
+      const content = await changedRecord(lib, id, c.path, f);
+      if (!content) throw new Error(`${c.path} hasn’t arrived on this computer yet. Try again in a moment`);
+      await drive.base.append(await autobases.buildCopyOp(drive, c.path, content, { executable: f.executable }));
     }
     await drive.base.update();
   }
@@ -307,8 +326,11 @@ async function restage(lib, rec) {
       continue;
     }
     const f = await autobases.readJson(lib.sess, sa.proposalFilePath(rec.id, c.path)).catch(() => null);
-    if (!f?.contentB64) continue;
-    await drafts.stagePut(rec.drive, c.path, b4a.from(f.contentB64, 'base64'), { executable: !!f.executable });
+    const content = await changedRecord(lib, rec.id, c.path, f);
+    if (!content) continue;
+    const opts = { executable: !!f.executable };
+    if (content.blob) await drafts.stagePutFrom(rec.drive, c.path, await autobases.openRecordStream(content), f.size, opts);
+    else await drafts.stagePut(rec.drive, c.path, b4a.from(content.value, 'base64'), opts);
     n++;
   }
   if (n) await drafts.beginDraft(rec.drive);

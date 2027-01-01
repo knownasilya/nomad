@@ -2,7 +2,7 @@
 // that the Metro bundle can't reach (it doesn't see the repo's shared/). tests/unit/asset-rules.test.js
 // checks that the two agree. Change both together.
 
-export const MAX_BYTES = 500 * 1024 * 1024
+export const MAX_BYTES = 20 * 1024 * 1024 * 1024
 export const MAX_SIDE = 2560
 export const THUMB_SIDE = 480
 export const QUALITY = 0.85

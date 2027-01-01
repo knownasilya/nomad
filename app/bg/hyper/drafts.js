@@ -12,6 +12,8 @@
 //
 // A StagedEntry is the inline JSON `value` of an ordinary Vault control record:
 //   { op:'put', contentB64, executable?, base, stagedAt }   — staged write
+//   { op:'put', file, size, executable?, base, stagedAt }   — a big one: its bytes are the Vault file
+//                                                             /.drafts/<baseKey>/blobs/<file>
 //   { op:'del', base, stagedAt }                            — staged delete (tombstone)
 // `base` is the base Drive's record ({metadata,blob,value}|null) observed at stage time; comparing it
 // to the base's CURRENT record at Publish is how we detect "the base changed under me" (ADR-0012 §8).
@@ -23,7 +25,8 @@ import { EventEmitter } from 'events';
 import b4a from 'b4a';
 import * as autobases from './autobases';
 import * as vault from './vault';
-import { cleanLivePaths, stagedSizeError } from '../../../shared/draft-rules.mjs';
+import { randomBytes } from 'crypto';
+import { MAX_INLINE_STAGED_BYTES, cleanLivePaths, stagedFilePath, stagedSize } from '../../../shared/draft-rules.mjs';
 
 const DRAFTS_ROOT = '/.drafts';
 
@@ -102,15 +105,14 @@ export const endDraft = (baseKey) => setMode(baseKey, false);
 // --- Staging ----------------------------------------------------------------
 
 // Stage a write. `bytes` is a Buffer/Uint8Array of the NEW content.
-// Any kind of file: text, pictures, models. Its bytes go inline (base64) into the Vault view, so a
-// file over MAX_STAGED_BYTES is refused (shared/draft-rules.mjs: a bigger Vault block can't sync).
-// TODO(blobs): route bigger files into a dedicated, PURGEABLE `draft-blobs` Hyperblobs core in the
-// Vault namespace (ADR-0012 consequence) and store a pointer in the entry instead of contentB64.
+// Any kind of file: text, pictures, models. Its bytes go inline (base64) into the Vault view, or to
+// a file of their own when there are too many for one Vault block (shared/draft-rules.mjs).
 export async function stagePut(baseKey, path, bytes, { executable = false } = {}) {
   const buf = b4a.isBuffer(bytes) ? bytes : b4a.from(bytes);
-  const tooBig = stagedSizeError(buf.length);
-  if (tooBig) throw new Error(tooBig);
+  if (buf.length > MAX_INLINE_STAGED_BYTES)
+    return stagePutFrom(baseKey, path, [buf], buf.length, { executable });
   const v = await vaultSess();
+  const old = await stagedEntry(baseKey, path);
   await autobases.putInline(v, filePath(baseKey, path), {
     op: 'put',
     contentB64: b4a.toString(buf, 'base64'),
@@ -118,17 +120,58 @@ export async function stagePut(baseKey, path, bytes, { executable = false } = {}
     base: await baseRecord(baseKey, path),
     stagedAt: Date.now(),
   });
+  await dropFile(v, baseKey, old);
   emitChanged(baseKey);
+}
+
+// Stage a big file from chunks on this Device (a page's upload, one of a proposal's files). The
+// entry is written once its bytes are all in.
+export async function stagePutFrom(baseKey, path, chunks, size, { executable = false } = {}) {
+  const v = await vaultSess();
+  const old = await stagedEntry(baseKey, path);
+  const id = randomBytes(12).toString('hex');
+  await v.base.append(await autobases.buildPutBlobOpFrom(v, stagedFilePath(baseKey, id), chunks));
+  await autobases.putInline(v, filePath(baseKey, path), {
+    op: 'put',
+    file: id,
+    size,
+    executable: executable || undefined,
+    base: await baseRecord(baseKey, path),
+    stagedAt: Date.now(),
+  });
+  await dropFile(v, baseKey, old);
+  emitChanged(baseKey);
+}
+
+// Forget a big staged file once nothing names it, and free its disk.
+async function dropFile(v, baseKey, entry) {
+  const at = entry && stagedFilePath(baseKey, entry.file);
+  if (!at) return;
+  const record = await autobases.readRecord(v, at).catch(() => null);
+  await autobases.deletePath(v, at);
+  await autobases.clearBlob(v, record?.blob);
+}
+
+// A staged write's content as a drive record, for the same readers as a published file: inline, or
+// the big file's blob. Throws while a big file hasn't reached this Device.
+async function stagedRecord(baseKey, path, entry) {
+  if (!entry.file) return { metadata: { mtime: 0, ctime: 0 }, blob: null, value: entry.contentB64 };
+  const at = stagedFilePath(baseKey, entry.file);
+  const record = at && (await autobases.readRecord(await vaultSess(), at));
+  if (!record) throw new Error(`${path} hasn’t arrived on this device yet. Keep the one it was changed on online, then try again`);
+  return record;
 }
 
 // Stage a delete (a tombstone — reads as absent in the merged view; base is untouched until Publish).
 export async function stageDel(baseKey, path) {
   const v = await vaultSess();
+  const old = await stagedEntry(baseKey, path);
   await autobases.putInline(v, filePath(baseKey, path), {
     op: 'del',
     base: await baseRecord(baseKey, path),
     stagedAt: Date.now(),
   });
+  await dropFile(v, baseKey, old);
   emitChanged(baseKey);
 }
 
@@ -140,6 +183,7 @@ export async function readMerged(baseKey, path, range) {
   const entry = await stagedEntry(baseKey, path);
   if (entry) {
     if (entry.op === 'del') return null;
+    if (entry.file) return autobases.resolveRecordContent(await stagedRecord(baseKey, path, entry), range);
     return sliceRange(b4a.from(entry.contentB64, 'base64'), range);
   }
   return autobases.readContent(await baseSess(baseKey), path, range);
@@ -179,8 +223,9 @@ export async function listDraft(baseKey) {
   return out;
 }
 
-// Every staged change with its bytes: [{ path, op, contentB64?, executable? }], for sending a Draft
-// for approval (space-apps.ts, #302).
+// Every staged change with its bytes: [{ path, op, size, contentB64? or record?, executable? }], for
+// sending a Draft for approval (space-apps.ts, #302). A big file comes as its Vault `record`.
+/** @returns {Promise<Array<{ path: string, op: string, size: number, executable?: boolean, contentB64?: string, record?: any }>>} */
 export async function stagedChanges(baseKey) {
   const out = [];
   for (const row of await listDraft(baseKey)) {
@@ -189,7 +234,9 @@ export async function stagedChanges(baseKey) {
     out.push({
       path: row.path,
       op: entry.op,
-      ...(entry.op === 'put' ? { contentB64: entry.contentB64, executable: entry.executable || undefined } : {}),
+      size: stagedSize(entry),
+      ...(entry.op === 'put' ? { executable: entry.executable || undefined } : {}),
+      ...(entry.op !== 'put' ? {} : entry.file ? { record: await stagedRecord(baseKey, row.path, entry) } : { contentB64: entry.contentB64 }),
     });
   }
   return out;
@@ -232,26 +279,27 @@ export async function publish(baseKey, { paths = null, force = false } = {}) {
   const conflicts = rows.filter((r) => r.conflict).map((r) => r.path);
   const toApply = force ? rows : rows.filter((r) => !r.conflict);
 
-  const publishedPaths = [];
+  // Every file's bytes go into the BASE writer's own Hyperblobs core first — the blob re-home
+  // (ADR-0012), streamed core to core (ADR-0018) — so a big file that can't be read yet stops the
+  // Publish before anything is live. Only the pointers enter the base oplog.
+  const ready = [];
   for (const row of toApply) {
     const entry = await stagedEntry(baseKey, row.path);
     if (!entry) continue;
-    if (entry.op === 'del') {
-      await base.base.append({ op: 'del', path: row.path });
-    } else {
-      // buildPutBlobOp writes the bytes into the BASE writer's own Hyperblobs core — the blob
-      // re-home (ADR-0012); only the pointer enters the base oplog. A follower can then resolve it.
-      const bytes = b4a.from(entry.contentB64, 'base64');
-      await base.base.append(
-        await autobases.buildPutBlobOp(base, row.path, bytes, { executable: entry.executable })
-      );
-    }
-    publishedPaths.push(row.path);
+    const op =
+      entry.op === 'del'
+        ? { op: 'del', path: row.path }
+        : await autobases.buildCopyOp(base, row.path, await stagedRecord(baseKey, row.path, entry), { executable: entry.executable });
+    ready.push({ path: row.path, entry, op });
   }
-  if (publishedPaths.length) await base.base.update(); // one linearisation for the whole batch
+  for (const { op } of ready) await base.base.append(op);
+  if (ready.length) await base.base.update(); // one linearisation for the whole batch
 
-  for (const p of publishedPaths) await autobases.deletePath(v, filePath(baseKey, p));
-  // TODO(blobs): purge the corresponding bytes from the dedicated draft-blobs core here.
+  const publishedPaths = ready.map((r) => r.path);
+  for (const { path, entry } of ready) {
+    await autobases.deletePath(v, filePath(baseKey, path));
+    await dropFile(v, baseKey, entry);
+  }
 
   // Nothing left staged (all published, no conflicts held back) → clear the preview flag so the
   // urlbar/tab don't stay stuck previewing a Draft that's now empty (same reasoning as discard).
@@ -265,8 +313,11 @@ export async function publish(baseKey, { paths = null, force = false } = {}) {
 export async function discard(baseKey, { paths = null } = {}) {
   const v = await vaultSess();
   const rows = (await listDraft(baseKey)).filter((r) => selected(r.path, paths));
-  for (const row of rows) await autobases.deletePath(v, filePath(baseKey, row.path));
-  // TODO(blobs): purge draft-blobs for these paths.
+  for (const row of rows) {
+    const entry = await stagedEntry(baseKey, row.path);
+    await autobases.deletePath(v, filePath(baseKey, row.path));
+    await dropFile(v, baseKey, entry);
+  }
   // Once nothing remains staged, drop the preview flag — it's keyed by Drive and survives the discard
   // on its own, which would otherwise strand the urlbar/tab in "previewing" state for a Draft that no
   // longer exists (pane.draftPreviewing reads isPreview).
@@ -306,13 +357,13 @@ export function anyPreview() {
 }
 
 // A v1-shaped node { key, value } for the MERGED view at `path`, or null (missing/tombstoned).
-// Staged content is returned as an INLINE record so the serve path's resolveRecordContent /
-// recordByteLength / .goto / .md handling all work unchanged. Used only by the preview serve.
+// Staged content comes as an ordinary record (inline, or a big file's blob) so the serve path's
+// streaming / recordByteLength / .goto / .md handling all work unchanged. Used only by the preview serve.
 export async function previewNode(baseKey, path) {
   const entry = await stagedEntry(baseKey, path);
   if (entry) {
     if (entry.op === 'del') return null; // tombstone — reads as absent in the preview
-    return { key: path, value: { metadata: { mtime: 0, ctime: 0 }, blob: null, value: entry.contentB64 } };
+    return { key: path, value: await stagedRecord(baseKey, path, entry) };
   }
   const rec = await baseRecord(baseKey, path);
   return rec ? { key: path, value: rec } : null;
@@ -347,8 +398,7 @@ export async function dirOverlay(baseKey, dirPath) {
       continue;
     }
     const e = await stagedEntry(baseKey, path);
-    const size = e && e.contentB64 ? b4a.from(e.contentB64, 'base64').length : 0;
-    put.set(name, { stat: _stat(FILE_MODE, size, (e && e.stagedAt) || 0) });
+    put.set(name, { stat: _stat(FILE_MODE, stagedSize(e), (e && e.stagedAt) || 0) });
   }
   return { removed, put };
 }
@@ -360,8 +410,7 @@ export async function statMerged(baseKey, path, { baseFound = true } = {}) {
   const entry = await stagedEntry(baseKey, path);
   if (entry) {
     if (entry.op === 'del') return 'deleted';
-    const size = entry.contentB64 ? b4a.from(entry.contentB64, 'base64').length : 0;
-    return _stat(FILE_MODE, size, entry.stagedAt || 0);
+    return _stat(FILE_MODE, stagedSize(entry), entry.stagedAt || 0);
   }
   if (baseFound) return null;
   const prefix = path.endsWith('/') ? path : `${path}/`;

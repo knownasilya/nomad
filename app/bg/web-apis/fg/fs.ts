@@ -9,6 +9,9 @@ import { createStat } from './stat';
 // and top-level helpers take a full hyper:// URL. The bg facade routes each call to the right
 // backend, so userland writes one code path for both Hyperdrives and collaborative drives.
 
+// How much of a File goes to bg in one message (bg/lib/staged-uploads.ts MAX_PIECE_BYTES).
+const PIECE_BYTES = 4 * 1024 * 1024;
+
 const isDriveUrlRe = /^(hyper:\/\/)?[^\/]+/i;
 
 export function setup(rpc) {
@@ -36,6 +39,26 @@ export function setup(rpc) {
     if (!aSlash && !bSlash) return a + '/' + b;
     if (aSlash && bSlash) return a + b.slice(1);
     return a + b;
+  }
+
+  // put/writeFile. A File or Blob (an <input type=file>, a drop, a recording) goes as its bytes: in one
+  // call when small, else in pieces that bg keeps on disk and streams into the drive, so a film never
+  // sits in memory (ADR-0018).
+  async function write(method: 'put' | 'writeFile', url: string, data, opts: any = {}) {
+    if (data instanceof ArrayBuffer) data = new Uint8Array(data);
+    if (typeof Blob === 'undefined' || !(data instanceof Blob)) return fsRPC[method](url, data, opts);
+    const o = typeof opts === 'object' && opts ? opts : {};
+    const bytes = async (from: number, to: number) => new Uint8Array(await data.slice(from, to).arrayBuffer());
+    if (data.size <= PIECE_BYTES) return fsRPC[method](url, await bytes(0, data.size), { ...o, encoding: 'binary' });
+    const id = await fsRPC.beginUpload(url, data.size, o);
+    try {
+      for (let at = 0; at < data.size; at += PIECE_BYTES)
+        await fsRPC.uploadPiece(id, at, await bytes(at, at + PIECE_BYTES));
+      await fsRPC.finishUpload(id);
+    } catch (err) {
+      fsRPC.abortUpload(id).catch(() => {});
+      throw err;
+    }
   }
 
   function createScopedAPI(url) {
@@ -83,10 +106,10 @@ export function setup(rpc) {
       },
 
       async put(path, data, opts = {}) {
-        return fsRPC.put(joinPath(url, path), data, opts);
+        return write('put', joinPath(url, path), data, opts);
       },
       async writeFile(path, data, opts = {}) {
-        return fsRPC.writeFile(joinPath(url, path), data, opts);
+        return write('writeFile', joinPath(url, path), data, opts);
       },
       async del(path, opts = {}) {
         return fsRPC.del(joinPath(url, path), opts);
@@ -212,8 +235,8 @@ export function setup(rpc) {
       ? fsRPC.query(urlOrOpts)
       : fsRPC.query(massageUrl(urlOrOpts), opts);
   api.diff = async (url, other, opts = {}) => fsRPC.diff(massageUrl(url), other, opts);
-  api.put = async (url, data, opts = {}) => fsRPC.put(massageUrl(url), data, opts);
-  api.writeFile = async (url, data, opts = {}) => fsRPC.writeFile(massageUrl(url), data, opts);
+  api.put = async (url, data, opts = {}) => write('put', massageUrl(url), data, opts);
+  api.writeFile = async (url, data, opts = {}) => write('writeFile', massageUrl(url), data, opts);
   api.del = async (url, opts = {}) => fsRPC.del(massageUrl(url), opts);
   api.unlink = async (url, opts = {}) => fsRPC.unlink(massageUrl(url), opts);
   api.mkdir = async (url, opts = {}) => fsRPC.mkdir(massageUrl(url), opts);

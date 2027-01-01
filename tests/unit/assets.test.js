@@ -131,7 +131,7 @@ for (const [name, m] of [['shared', as], ['phone', phone]]) {
       expect(m.formatBytes(1.5 * 1048576)).toBe('1.5 MB')
       expect(m.formatBytes(25 * 1048576)).toBe('25 MB')
       expect(m.formatBytes(1.5 * 1073741824)).toBe('1.5 GB')
-      expect(m.formatBytes(m.MAX_BYTES)).toBe('500 MB')
+      expect(m.formatBytes(m.MAX_BYTES)).toBe('20 GB')
       expect(m.formatDuration(65)).toBe('1:05')
       expect(m.formatDuration(3725)).toBe('1:02:05')
     })

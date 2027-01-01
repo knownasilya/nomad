@@ -1,28 +1,37 @@
 // Rules for a Drive's Draft (ADR-0012) that desktop (app/bg/hyper/drafts.js) and the phone
 // (mobile/backend/lib/drafts.mjs) share. Tests: tests/unit/draft-rules.test.js.
 //
-// A staged file is kept inline in the Vault: its bytes as base64 inside a JSON record, which the
-// Vault stores as base64 again, so one staged file is one Vault block of about 1.78 times its size.
-// A peer can't replicate a block over 16 MB (secret-stream's atomic write limit), and one too big
-// would stop the Vault syncing to the user's other Devices. So a staged file is at most
-// MAX_STAGED_BYTES, any kind of file: text, pictures, models.
+// A small staged file is kept inline in the Vault: its bytes as base64 inside a JSON record, which the
+// Vault stores as base64 again, so it is one Vault block of about 1.78 times its size. A peer can't
+// replicate a block over 16 MB (secret-stream's atomic write limit), and one too big would stop the
+// Vault syncing to the user's other Devices. So a file over MAX_INLINE_STAGED_BYTES is a file of its
+// own in the Vault (stagedFilePath), its bytes in the writer's blob core like any file's (ADR-0018),
+// and the staged record names it:
+//   { op: 'put', contentB64, … }        a small file
+//   { op: 'put', file: <id>, size, … }  a big one, at /.drafts/<baseKey>/blobs/<id>
 
-export const MAX_STAGED_BYTES = 8 * 1024 * 1024
+export const MAX_INLINE_STAGED_BYTES = 8 * 1024 * 1024
 
-/** @param {number} n */
-function mb (n) {
-  return `${Math.round((n / (1024 * 1024)) * 10) / 10} MB`
+const FILE_ID = /^[0-9a-f]{16,64}$/
+
+/**
+ * Where a big staged file's bytes are in the Vault, or null when `id` isn't one.
+ * @param {string} baseKey
+ * @param {unknown} id
+ */
+export function stagedFilePath (baseKey, id) {
+  return typeof id === 'string' && FILE_ID.test(id) ? `/.drafts/${baseKey}/blobs/${id}` : null
 }
 
 /**
- * Why a file of `size` bytes can't be staged in a Draft, or '' when it can.
- * @param {number} size
- * @returns {string}
+ * How many bytes a staged entry holds, without reading them.
+ * @param {{ contentB64?: string, file?: string, size?: number } | null} entry
  */
-export function stagedSizeError (size) {
-  const n = Number(size) || 0
-  if (n <= MAX_STAGED_BYTES) return ''
-  return `That file is too large for a Draft (${mb(n)}; a Draft holds files up to ${mb(MAX_STAGED_BYTES)})`
+export function stagedSize (entry) {
+  if (!entry) return 0
+  if (entry.file) return Number(entry.size) || 0
+  const b = entry.contentB64 || ''
+  return Math.floor((b.length * 3) / 4) - (b.endsWith('==') ? 2 : b.endsWith('=') ? 1 : 0)
 }
 
 // Paths that skip the Draft (#292). While a Drive is in Draft Mode, a write to one of these goes

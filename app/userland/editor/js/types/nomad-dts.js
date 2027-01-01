@@ -367,7 +367,9 @@ declare namespace Nomad {
     /** Entries under a path. */
     query(path?: string, opts?: object): Promise<any[]>;
     diff(other: string | number, opts?: object): Promise<DiffEntry[]>;
+    /** data: text, bytes, an object (with encoding 'json'), or a File or Blob of any size, which streams into the drive. */
     put(path: string, data: any, opts?: WriteOptions | string): Promise<void>;
+    /** The same as put. */
     writeFile(path: string, data: any, opts?: WriteOptions | string): Promise<void>;
     del(path: string, opts?: object): Promise<void>;
     unlink(path: string, opts?: object): Promise<void>;
@@ -423,7 +425,9 @@ declare namespace Nomad {
     /** Entries under a URL, or a glob query across drives: query({ drive, path, type, sort, limit, … }). */
     query(url: string | QueryOptions, opts?: object): Promise<any[]>;
     diff(url: string, other: string, opts?: object): Promise<any[]>;
+    /** data: text, bytes, an object (with encoding 'json'), or a File or Blob of any size, which streams into the drive. */
     put(url: string, data: any, opts?: WriteOptions | string): Promise<void>;
+    /** The same as put. */
     writeFile(url: string, data: any, opts?: WriteOptions | string): Promise<void>;
     del(url: string, opts?: object): Promise<void>;
     unlink(url: string, opts?: object): Promise<void>;

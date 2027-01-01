@@ -11,7 +11,7 @@
 //   PDFs had them) gets it here once: as its tile comes into view, if the file is small enough to
 //   read for it (MAKE_THUMB_BYTES), else when it is opened (makeMissingThumb).
 // - Files move in pieces of CHUNK_BYTES both ways (nomad.vault.assetChunk to read; beginAssetUpload/
-//   assetUploadChunk/finishAssetUpload to add), so a 500 MB movie never crosses IPC whole. The viewer
+//   assetUploadChunk/finishAssetUpload to add), so a movie never crosses IPC whole. The viewer
 //   shows how much has arrived while a big file comes in.
 // - Previews: pictures, video and audio play from a blob: URL of the file's bytes; a PDF renders
 //   with pdf.js (js/pdf.build.js, copied in by scripts/build.js; pages drawn as they scroll in,
@@ -49,6 +49,8 @@ const SMALL_PICTURE = 3 * 1024 * 1024
 // when it is opened (the viewer reads it anyway).
 const MAKE_THUMB_BYTES = 64 * 1024 * 1024
 const CSV_ROWS = 500
+// Kinds the viewer draws from the whole file.
+const DRAWN_WHOLE = ['image', 'pdf', 'book', 'model', 'html']
 
 const params = () => new URLSearchParams(location.search)
 const state = {
@@ -398,7 +400,7 @@ const isMedia = (a) => a.kind === 'image' || a.kind === 'video'
 const hasPicture = (a) => isMedia(a) && (a.thumb || (a.kind === 'image' && a.bytes <= SMALL_PICTURE))
 const hasCover = (a) => !isMedia(a) && !!a.thumb
 // No thumbnail yet, and this page can make one now as the tile shows.
-const canMakeThumb = (a) => canAdd() && as.needsThumb(a) && a.bytes <= MAKE_THUMB_BYTES && !thumbTried.has(a.id)
+const canMakeThumb = (a) => canAdd() && as.needsThumb(a) && (a.kind === 'video' || a.bytes <= MAKE_THUMB_BYTES) && !thumbTried.has(a.id)
 
 function renderFolderTile(f) {
   return el(
@@ -587,9 +589,21 @@ function makeMissingThumb(a, blob = null) {
   thumbTried.add(a.id)
   thumbQueue = thumbQueue.then(async () => {
     try {
-      const data = blob || (await readWhole(a.id))
-      if (!data) return thumbTried.delete(a.id) // not replicated yet: the next render asks again
-      const thumb = await thumbFor(a, new File([data], a.name, { type: a.mime }))
+      let thumb
+      if (a.kind === 'video' && !blob) {
+        // A frame needs a little of the film, so it plays from a stream, never read whole.
+        const st = await nomad.vault.assetStream(a.id)
+        if (!st?.url) return thumbTried.delete(a.id) // not replicated yet: the next render asks again
+        try {
+          thumb = (await frameOf(st.url))?.thumb
+        } finally {
+          nomad.vault.endAssetStream(st.url.split('/').pop()).catch(() => {})
+        }
+      } else {
+        const data = blob || (await readWhole(a.id))
+        if (!data) return thumbTried.delete(a.id) // not replicated yet: the next render asks again
+        thumb = await thumbFor(a, new File([data], a.name, { type: a.mime }))
+      }
       if (!thumb) return
       const rec = await nomad.vault.setAssetThumb(a.id, thumb)
       if (!rec) return
@@ -657,8 +671,9 @@ async function loadFile(id) {
   const pending = (async () => {
     const a = assets().find((x) => x.id === id)
     // A video or a song plays from a stream with Range requests: it starts at once, and a seek
-    // asks for that part only, instead of waiting for the whole file (ADR-0018).
-    if (a && (a.kind === 'video' || a.kind === 'audio')) {
+    // asks for that part only, instead of waiting for the whole file (ADR-0018). So does a big file
+    // the viewer doesn't draw, which is only downloaded from here.
+    if (a && (a.kind === 'video' || a.kind === 'audio' || (a.bytes > MAKE_THUMB_BYTES && !DRAWN_WHOLE.includes(a.kind)))) {
       const st = await nomad.vault.assetStream(id).catch(() => undefined) // (undefined: read it whole instead)
       if (st?.url) return { blob: null, url: st.url, size: st.size, token: st.url.split('/').pop() }
       if (st === null) return null // not replicated here yet
@@ -922,7 +937,9 @@ function renderPreview(a, f) {
     return kept
   }
   let node
-  if (a.kind === 'image') {
+  if (!f.blob && as.isTextKind(a.kind)) {
+    node = noPreview(a, f, 'It’s too big to show here')
+  } else if (a.kind === 'image') {
     node = el('img', { class: 'picture', src: f.url, alt: a.caption || a.name })
     node.addEventListener('error', () => node.replaceWith(noPreview(a, f, 'This picture can’t be shown here')))
   } else if (a.kind === 'video') {
@@ -1510,7 +1527,15 @@ async function draw(pic, side, quality) {
 async function videoFrame(file) {
   const url = URL.createObjectURL(file)
   try {
-    const v = document.createElement('video')
+    return await frameOf(url)
+  } finally {
+    URL.revokeObjectURL(url)
+  }
+}
+
+async function frameOf(url) {
+  const v = document.createElement('video')
+  try {
     v.muted = true
     v.preload = 'auto'
     v.src = url
@@ -1520,7 +1545,8 @@ async function videoFrame(file) {
     const thumb = await base64((await draw({ width: v.videoWidth, height: v.videoHeight, source: v }, as.THUMB_SIDE, as.THUMB_QUALITY)).blob)
     return { width: v.videoWidth, height: v.videoHeight, duration: Number.isFinite(v.duration) ? v.duration : 0, thumb }
   } finally {
-    URL.revokeObjectURL(url)
+    v.removeAttribute('src') // stops what it was still reading
+    v.load()
   }
 }
 

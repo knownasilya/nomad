@@ -50,7 +50,8 @@ export default class DriveManager {
     this.store = store
     // Draft Mode (ADR-0012): when a Drive is being previewed, the serve path resolves reads through
     // this overlay first so a navigated page shows the merged (unpublished) Draft, not just the
-    // in-page nomad.fs bridge. `read(keyHex, path)` → { override, buf } (buf=null = tombstone).
+    // in-page nomad.fs bridge. `read(keyHex, path)` → { override, buf } (buf=null = tombstone), or
+    // { override, record } for a big staged file.
     this.draftOverlay = draftOverlay
     this.swarm = opts.swarm || new Hyperswarm()
     // Replicate every connection into the shared corestore. All drives —
@@ -291,6 +292,42 @@ export default class DriveManager {
     return _content.readContent(record, { store: this.store, range })
   }
 
+  // Fetch whatever of a record isn't on this phone yet, so copying it never holds a core while the
+  // swarm answers.
+  async haveRecord (record) {
+    if (!record.blob || await this._hasBlob(record.blob)) return
+    for await (const _ of await _content.openContentStream(record, { store: this.store, timeout: STREAM_BLOCK_TIMEOUT_MS })) void _
+  }
+
+  async _hasBlob (p) {
+    const core = this.store.get({ key: b4a.from(p.core, 'hex') })
+    try {
+      await core.ready()
+      return await core.has(p.blockOffset, p.blockOffset + p.blockLength)
+    } finally {
+      await core.close()
+    }
+  }
+
+  // Copy a record's content into a drive as `path`, as a stream.
+  async copyRecord (record, driveType, key, ns, path) {
+    await this.haveRecord(record)
+    await this.writeFileFrom(driveType, key, ns, path, await _content.openContentStream(record, { store: this.store, timeout: STREAM_BLOCK_TIMEOUT_MS }))
+  }
+
+  // Free the storage of a blob this phone wrote into `base` and nothing points at any more.
+  async clearBlobFor (base, pointer) {
+    const blobs = this._blobsForBase(base)
+    await blobs.core.ready()
+    if (!pointer || pointer.core !== b4a.toString(blobs.core.key, 'hex')) return
+    await blobs.clear(pointer).catch(() => {})
+  }
+
+  // Throws unless this phone can write the drive, before a page sends it a big file.
+  async assertCanWrite (driveType, key, ns) {
+    await this._openOwned(driveType, key, ns)
+  }
+
   recordLength (record) {
     return _content.contentLength(record)
   }
@@ -318,7 +355,7 @@ export default class DriveManager {
     const readMaybe = async (p) => {
       if (this.draftOverlay) {
         const ov = await this.draftOverlay.read(keyHex, p)
-        if (ov && ov.override) return ov.buf
+        if (ov && ov.override) return ov.record ? this.recordContent(ov.record) : ov.buf
       }
       return reader.read(p)
     }
@@ -450,7 +487,14 @@ export default class DriveManager {
     if (!reader.open) return null
     if (this.draftOverlay) {
       const ov = await this.draftOverlay.read(b4a.toString(key, 'hex'), path)
-      if (ov && ov.override) return null
+      if (ov && ov.override && !ov.record) return null
+      if (ov && ov.record) {
+        return {
+          size: _content.contentLength(ov.record),
+          stream: (start, end) => _content.openContentStream(ov.record, { store: this.store, start, end, timeout: STREAM_BLOCK_TIMEOUT_MS }),
+          mime: mime.getType(path) || 'application/octet-stream'
+        }
+      }
     }
     const file = await reader.open(path)
     if (!file) return null

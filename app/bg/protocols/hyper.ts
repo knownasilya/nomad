@@ -13,7 +13,7 @@ import * as drafts from '../hyper/drafts';
 import * as filesystem from '../filesystem/index';
 import * as capabilities from '../hyper/capabilities';
 import { capCovers, isScoped } from '../hyper/capability-rules.mjs';
-import fsAPI from '../web-apis/bg/fs';
+import fsAPI, { openPublished } from '../web-apis/bg/fs';
 import errorPage from '../lib/error-page';
 import * as mime from '../lib/mime';
 import * as auditLog from '../dbs/audit-log';
@@ -635,26 +635,53 @@ async function serveCapFile(
     !st ||
     (typeof st.isDirectory === 'function' ? st.isDirectory() : (st.mode & 0o170000) === 0o040000);
   if (isDir) return notFound();
-  let buf;
+  let file: { size: number; stream: (start: number, end: number) => Promise<AsyncIterable<Uint8Array>> };
   try {
-    buf = await fsAPI.get.call(ctx, url, { encoding: 'binary', draft: false });
+    file = await openPublished(ctx, url);
+    if (!file) {
+      // A drive whose kind isn't known here yet: nomad.fs works it out as it reads.
+      const buf = await fsAPI.get.call(ctx, url, { encoding: 'binary', draft: false });
+      if (buf == null) return notFound();
+      file = { size: buf.length, stream: async (start, end) => Readable.from([buf.subarray(start, end + 1)]) };
+    }
   } catch {
     return notFound();
   }
-  if (buf == null) return notFound();
   let mimeType = mime.identify(path);
   if (mimeType.includes('text/html')) mimeType = 'text/plain';
   const headers = {
     'Content-Type': mimeType,
-    'Content-Length': '' + buf.length,
+    'Content-Length': '' + file.size,
+    'Accept-Ranges': 'bytes',
     'Content-Security-Policy': 'sandbox',
     'X-Content-Type-Options': 'nosniff',
     // A picked item is the user's grant to the site that asked for it, so that site may fetch it.
     'Access-Control-Allow-Origin': cap.picked ? '*' : undefined,
     'Cache-Control': 'no-cache',
   };
-  if (request.method === 'HEAD') return respond({ statusCode: 200, headers });
-  return respond({ statusCode: 200, headers, data: intoStream(buf) });
+  // Streamed, with ranges, like any drive's file (ADR-0018), so a picked film plays and seeks.
+  const rangeHeader = request.headers.Range || request.headers.range;
+  const range = rangeHeader ? parseRange(file.size, rangeHeader) : null;
+  if (range === -1 && file.size > 0) return respondBadRange(respond, file.size);
+  let statusCode = 200;
+  let start = 0;
+  let end = file.size - 1;
+  if (range && range !== -1 && range !== -2 && range.type === 'bytes' && range[0]) {
+    ({ start, end } = range[0]);
+    statusCode = 206;
+    headers['Content-Length'] = '' + (end - start + 1);
+    headers['Content-Range'] = `bytes ${start}-${end}/${file.size}`;
+  }
+  if (request.method === 'HEAD') return respond({ statusCode, headers, data: intoStream('') });
+  if (!file.size) return respond({ statusCode, headers, data: intoStream('') });
+  let body;
+  try {
+    body = await file.stream(start, end);
+  } catch (err) {
+    logger.warn(`Failed to read ${path} through a capability`, { err });
+    return notFound();
+  }
+  return respond({ statusCode, headers, data: streamBody(body) });
 }
 
 function intoStream(text: string | Uint8Array): Readable {

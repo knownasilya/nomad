@@ -1,4 +1,5 @@
 import path from 'path';
+import { pipeChunks } from '../../lib/staged-uploads';
 import { parseDriveUrl } from '../../../lib/urls';
 import b4a from 'b4a';
 import { pick } from '../../../lib/async';
@@ -331,6 +332,32 @@ const hyperdriveAPI = {
         return checkoutFS.drive.put(filepath, buf, putOpts);
       })
     );
+  },
+
+  // Whether a file of `size` bytes can be written here, before a page sends it. Throws when it can't.
+  async checkPut(url, size) {
+    const urlp = parseDriveUrl(url);
+    const filepath = normalizeFilepath(urlp.pathname || '');
+    const { drive, checkoutFS, isHistoric } = await lookupDrive(this.sender, urlp.hostname, urlp.version);
+    if (isHistoric) throw new ArchiveNotWritableError('Cannot modify a historic version');
+    await assertWritePermission(drive, this.sender, filepath);
+    await assertQuotaPermission(drive, archivesDb.extractOrigin(this.sender.getURL()), size);
+    assertValidFilePath(filepath);
+    return { checkoutFS, filepath };
+  },
+
+  // put() for a big file, from chunks on this computer (fs.ts finishUpload). Internal: not a page API.
+  async putFrom(url, chunks, size, opts: any = {}) {
+    const { checkoutFS, filepath } = await hyperdriveAPI.checkPut.call(this, url, size);
+    return auditLog.record(this.sender.getURL(), 'put', { url, filepath }, size, async () => {
+      const now = Date.now();
+      const existing = await checkoutFS.drive.entry(filepath).catch(() => null);
+      const ctime = existing?.value?.metadata?.ctime || now;
+      await pipeChunks(
+        checkoutFS.drive.createWriteStream(filepath, { metadata: { ctime, mtime: now, ...opts.metadata } }),
+        chunks
+      );
+    });
   },
 
   // v11 API: del(url, opts) — replaces unlink()

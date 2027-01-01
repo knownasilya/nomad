@@ -1,6 +1,6 @@
 # Stream large media (video/audio) straight from Hyperblobs
 
-**Status: Accepted, mostly built (2027-01-01).** See [What was built](#what-was-built). Drafted 2026-10-09. Brings Nomad in line with the Pears guide
+**Status: Accepted, built (2027-01-01).** See [What was built](#what-was-built). Drafted 2026-10-09. Brings Nomad in line with the Pears guide
 [*Stream stored video in a peer-to-peer app*](https://docs.pears.com/p2p/how-to/stream-and-share-media/stream-stored-video-in-a-peer-to-peer-app/#publish-each-video-as-a-hyperblob).
 That guide publishes each video as a Hyperblob, shares the blob id, and lets a player seek through it
 with HTTP Range requests that pull only the blocks it needs from peers. Nomad already stores files
@@ -171,11 +171,19 @@ which is the guide's sibling *live* how-to).
 - **Ranges** are one shared rule on both platforms (`shared/byte-range.mjs`): `206`, `416` past the end, and
   `HEAD` with a length.
 - **Serving.** Desktop's `hyper://` handler streams both kinds of drive. The phone's drive gateway and its
-  Assets stream share `mobile/backend/lib/send-stream.mjs`. Markdown, Draft-staged files and capability
-  URLs (`serveCapFile`) are still read whole.
+  Assets stream share `mobile/backend/lib/send-stream.mjs`. Markdown is still read whole.
 - **Assets on desktop.** A video or recording plays from `nomad://assets/stream/<token>` while it arrives,
   as the phone's already did, in place of a blob: URL of the whole file.
 - **Writing.** `importDirectory` streams each file from disk.
 
-Not built: `writeFile(Blob/File)` and its docs, Draft re-home streaming, and folder sync, which still
-reads each file whole.
+- **Writes.** `nomad.fs.writeFile`/`put` take a `Blob` or `File`, in pieces when it is over 4 MB (768 KB on
+  the phone), staged in a temporary file and then streamed into the blob core, so the core is never
+  locked while a page sends. Folder sync and moving a Space's files into its Space Library stream too.
+- **Drafts.** A staged file over 8 MB is a file of its own in the Vault, at `/.drafts/<baseKey>/blobs/<id>`,
+  which the staged record names, so a Draft has no size limit. Publish copies it core to core, after every
+  staged file is in reach, and frees the staged copy. An older Nomad can't read such an entry: update the
+  user's other Devices before publishing or previewing from them.
+- **Capability URLs** answer ranges and stream, with the same sandbox headers as before.
+- **Assets** take files up to 20 GB.
+
+Not built: `rename` and `copy` in `nomad.fs` still read each file whole.

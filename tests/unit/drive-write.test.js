@@ -10,7 +10,7 @@ import {
   priorContent,
   settleStagedRun,
 } from '../../app/bg/ai/drive-write'
-import { MAX_STAGED_BYTES, stagedSizeError } from '../../shared/draft-rules.mjs'
+import { MAX_INLINE_STAGED_BYTES, stagedFilePath, stagedSize } from '../../shared/draft-rules.mjs'
 
 const PNG = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13])
 const b64 = (bytes) => Buffer.from(bytes).toString('base64')
@@ -85,11 +85,18 @@ describe('what a Linux command left in a Draft', () => {
 })
 
 describe('the size a Draft holds', () => {
-  it('takes any file up to the limit, and says why past it', () => {
-    expect(stagedSizeError(0)).toBe('')
-    expect(stagedSizeError(MAX_STAGED_BYTES)).toBe('')
-    expect(stagedSizeError(MAX_STAGED_BYTES + 1)).toMatch(/too large for a Draft \(8 MB; a Draft holds files up to 8 MB\)/)
+  it('keeps an inline file small enough for a Vault block', () => {
     // A staged file is about 1.78 times its size in its Vault block, which must stay under 16 MB.
-    expect(MAX_STAGED_BYTES * 1.78).toBeLessThan(256 ** 3 - 1)
+    expect(MAX_INLINE_STAGED_BYTES * 1.78).toBeLessThan(256 ** 3 - 1)
+  })
+  it('says how big a staged file is without reading it', () => {
+    for (const n of [0, 1, 2, 3, 100]) expect(stagedSize({ op: 'put', contentB64: b64(new Uint8Array(n)) })).toBe(n)
+    expect(stagedSize({ op: 'put', file: 'a'.repeat(24), size: 9e9 })).toBe(9e9)
+    expect(stagedSize({ op: 'del' })).toBe(0)
+    expect(stagedSize(null)).toBe(0)
+  })
+  it('names a big file’s own place, and nothing else', () => {
+    expect(stagedFilePath('k', 'a'.repeat(24))).toBe('/.drafts/k/blobs/' + 'a'.repeat(24))
+    for (const bad of ['../files/x', '', null, undefined, 5]) expect(stagedFilePath('k', bad)).toBe(null)
   })
 })

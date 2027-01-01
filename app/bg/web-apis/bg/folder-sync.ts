@@ -1,5 +1,5 @@
 import { dialog } from 'electron';
-import { promises as nodefs } from 'fs';
+import { createReadStream, createWriteStream, promises as nodefs } from 'fs';
 import path from 'path';
 import b4a from 'b4a';
 import watch from 'recursive-watch';
@@ -13,6 +13,7 @@ import * as folderSyncDb from '../../dbs/folder-sync';
 import * as modals from '../../ui/subwindows/modals';
 import { UserDeniedError } from 'beaker-error-constants';
 import { globToRegex } from '../../../lib/strings';
+import { pipeChunks } from '../../lib/staged-uploads';
 
 const DEFAULT_IGNORED_FILES = '/index.json\n/.git\n/node_modules\n.DS_Store';
 
@@ -120,9 +121,24 @@ export default {
     const drive = await getDrive(url);
     const current = await folderSyncDb.get(driveKeyHex(drive));
     if (!current?.localPath) return;
+    const localFilePath = path.join(current.localPath, filepath);
+    if (isAutobaseSession(drive)) {
+      const record = isSystemPath(filepath) ? null : await autobases.readRecord(drive, filepath);
+      if (!record) return;
+      // Beside it first, so a file that doesn't finish arriving never replaces the one that's there.
+      const part = localFilePath + '.nomad-part';
+      await nodefs.mkdir(path.dirname(localFilePath), { recursive: true });
+      try {
+        await pipeChunks(createWriteStream(part), await autobases.openRecordStream(record));
+        await nodefs.rename(part, localFilePath);
+      } catch (err) {
+        await nodefs.rm(part, { force: true });
+        throw err;
+      }
+      return;
+    }
     const buf = await readDriveFile(drive, filepath);
     if (!buf) return;
-    const localFilePath = path.join(current.localPath, filepath);
     await nodefs.mkdir(path.dirname(localFilePath), { recursive: true });
     await nodefs.writeFile(localFilePath, buf);
   },
@@ -213,10 +229,16 @@ async function readDriveFile(drive, filepath) {
   return buf || null;
 }
 
-async function writeDriveFile(drive, filepath, buf) {
+// A file on this computer into the drive, streamed: a synced folder can hold films (ADR-0018).
+async function writeDriveFile(drive, filepath, localFile) {
   if (isSystemPath(filepath)) return;
-  if (isAutobaseSession(drive)) return autobases.writeFile(drive, filepath, buf);
-  return drive.drive.put(filepath, buf);
+  const chunks = createReadStream(localFile, { highWaterMark: 1024 * 1024 });
+  if (isAutobaseSession(drive)) {
+    await drive.base.append(await autobases.buildPutBlobOpFrom(drive, filepath, chunks));
+    await drive.base.update();
+    return;
+  }
+  return pipeChunks(drive.drive.createWriteStream(filepath), chunks);
 }
 
 async function deleteDriveFile(drive, filepath) {
@@ -280,8 +302,7 @@ function sync(url) {
       try {
         if (change.change === 'add' || change.change === 'mod') {
           const localFile = path.join(current.localPath, change.path);
-          const buf = await nodefs.readFile(localFile);
-          await writeDriveFile(drive, change.path, buf);
+          await writeDriveFile(drive, change.path, localFile);
           stream.push({ op: 'writeFile', path: change.path });
         } else if (change.change === 'del') {
           await deleteDriveFile(drive, change.path);

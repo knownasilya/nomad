@@ -8,11 +8,11 @@
 // photos (ADR-0043) are Assets: a Device that can write the Space Library moves them the first time
 // it lists them, and until then they are read where they are.
 
+import { createUploads } from '../../lib/staged-uploads';
 import b4a from 'b4a';
 import fs from 'fs';
-import path from 'path';
 import crypto from 'crypto';
-import { app, nativeImage } from 'electron';
+import { nativeImage } from 'electron';
 import * as autobases from '../../hyper/autobases';
 import * as spaceLibrary from '../../hyper/space-library';
 import * as vault from '../../hyper/vault';
@@ -246,43 +246,9 @@ export async function streamTarget(token: string) {
 
 // Adding a big file in pieces
 // =
-// The page sends a file in CHUNK_BYTES pieces, which land in a temporary file on this computer;
-// the last one moves it into the Space's blob core in one go (so the core is never held while
-// pieces cross over IPC). An upload belongs to the page that began it and is dropped after
-// UPLOAD_IDLE_MS without a piece.
-
-type Upload = { owner: number | null; space: string; file: string; handle: fs.promises.FileHandle; got: number; size: number; timer: any };
-const uploads = new Map<string, Upload>();
-const UPLOAD_IDLE_MS = 10 * 60 * 1000;
-let _uploadsDir: string | null = null;
-
-async function uploadsDir() {
-  if (!_uploadsDir) {
-    const dir = path.join(app.getPath('temp'), 'nomad-asset-uploads');
-    // Anything here is left from an earlier run.
-    await fs.promises.rm(dir, { recursive: true, force: true }).catch(() => {});
-    await fs.promises.mkdir(dir, { recursive: true });
-    _uploadsDir = dir;
-  }
-  return _uploadsDir;
-}
-
-async function dropUpload(id) {
-  const u = uploads.get(id);
-  if (!u) return;
-  uploads.delete(id);
-  clearTimeout(u.timer);
-  await u.handle.close().catch(() => {});
-  await fs.promises.rm(u.file, { force: true }).catch(() => {});
-}
-
-function uploadOf(ctx, id) {
-  const u = typeof id === 'string' ? uploads.get(id) : null;
-  if (!u || u.owner !== (ctx?.sender?.id ?? null)) throw new Error('That upload was stopped. Add the file again.');
-  clearTimeout(u.timer);
-  u.timer = setTimeout(() => dropUpload(id), UPLOAD_IDLE_MS);
-  return u;
-}
+// The page sends a file in CHUNK_BYTES pieces (bg/lib/staged-uploads.ts), kept in a temporary file
+// until the last one.
+const uploads = createUploads<{ space: string }>('nomad-asset-uploads');
 
 // -> an upload id, once the file's size is one Assets keeps and the caller's Space can take it.
 export async function beginAssetUpload(ctx, { size }: any = {}) {
@@ -290,45 +256,25 @@ export async function beginAssetUpload(ctx, { size }: any = {}) {
   if (!place.writable) throw new Error('You can view this Space, but not add to it');
   const err = as.sizeError({ bytes: Number(size) || 0 });
   if (err) throw new Error(err);
-  const id = crypto.randomBytes(12).toString('hex');
-  const file = path.join(await uploadsDir(), id);
-  const handle = await fs.promises.open(file, 'w');
-  uploads.set(id, { owner: ctx?.sender?.id ?? null, space: place.space, file, handle, got: 0, size: Number(size), timer: null });
-  uploadOf(ctx, id);
-  return id;
+  return uploads.begin(ctx, Number(size), { space: place.space });
 }
 
 // The next piece, from `start` (the bytes so far). -> the bytes so far.
-export async function assetUploadChunk(ctx, id, { start, data }: any = {}) {
-  const u = uploadOf(ctx, id);
-  const buf = b4a.isBuffer(data) ? data : b4a.from(data || []);
-  if (Number(start) !== u.got) throw new Error('A piece of the file went missing. Add it again.');
-  if (buf.length > as.CHUNK_BYTES || u.got + buf.length > u.size) {
-    await dropUpload(id);
-    throw new Error('That file changed while it was being added');
-  }
-  await u.handle.write(buf, 0, buf.length, u.got);
-  u.got += buf.length;
-  return u.got;
+export function assetUploadChunk(ctx, id, piece: any = {}) {
+  return uploads.piece(ctx, id, piece);
 }
 
 // The last step: the record, with the file from the upload (`fields` as addAsset's, without `data`).
-export async function finishAssetUpload(ctx, id, fields: any = {}) {
-  const u = uploadOf(ctx, id);
-  try {
-    await u.handle.close();
-    if (u.got !== u.size) throw new Error('Part of the file didn’t arrive. Add it again.');
-    const place = await placeFor(u.space, { write: true });
+export function finishAssetUpload(ctx, id, fields: any = {}) {
+  return uploads.finish(ctx, id, async ({ file: stored, bytes, extra }) => {
+    const place = await placeFor(extra.space, { write: true });
     const { data, file, thumbFile, source, sourceUrl, ...rest } = fields || {};
-    return await addTo(place, { ...rest, stored: { file: u.file, bytes: u.got } });
-  } finally {
-    await dropUpload(id);
-  }
+    return addTo(place, { ...rest, stored: { file: stored, bytes } });
+  });
 }
 
-export async function abortAssetUpload(ctx, id) {
-  if (uploads.get(id)?.owner === (ctx?.sender?.id ?? null)) await dropUpload(id);
-  return true;
+export function abortAssetUpload(ctx, id) {
+  return uploads.abort(ctx, id);
 }
 
 // Put a file (and a thumbnail) in, then its record, in one update.
