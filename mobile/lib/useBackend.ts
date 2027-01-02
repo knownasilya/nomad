@@ -222,7 +222,7 @@ export interface Backend {
   onChatEvent: (listener: (event: ChatEvent) => void) => () => void
 }
 
-export type RemoteAction = 'computers' | 'use' | 'leave' | 'pad' | 'text' | 'volume' | 'tv'
+export type RemoteAction = 'computers' | 'use' | 'leave' | 'pad' | 'text' | 'say' | 'volume' | 'tv'
   | 'screen' | 'again' | 'rumble' // on a TV, the other end (backend/lib/remote-screen.mjs)
 // What a computer shows (shared/remote-pad.mjs screenFrame); null for one out of reach.
 export interface RemoteScreen { on: boolean; screen: 'tv' | 'page' | 'none'; title: string; field: { label: string; text: string; secret: boolean } | null }
@@ -230,7 +230,8 @@ export interface RemoteComputer { key: string; name: string; screen: RemoteScree
 export type RemoteEvent = { kind: 'computers'; computers: RemoteComputer[] } | { kind: 'rumble'; ms: number; strong: number }
   // On a TV: what the user's phones press and type.
   | { kind: 'phone'; name: string } | { kind: 'pad'; id: string; pad: unknown; pressed: string[] } | { kind: 'gone'; id: string }
-  | { kind: 'text'; text: string; done: boolean } | { kind: 'volume'; by: number } | { kind: 'tv' }
+  | { kind: 'text'; text: string; done: boolean } | { kind: 'volume'; by: number } | { kind: 'tv' } | { kind: 'say'; text: string }
+  | { kind: 'guest'; id: string; name: string; pad: unknown } | { kind: 'guests' } // a guest's phone (ADR-0066)
 
 // Chat in a shared Space (ADR-0051, backend/lib/space-chat.mjs over RPC_APPS `chat`; records and
 // rules are shared/space-chat.mjs).

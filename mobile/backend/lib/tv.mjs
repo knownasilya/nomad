@@ -17,7 +17,7 @@ const AGAIN_MS = 60_000 // a drive nobody had is looked for again after this lon
 const MAX_COVER = 2 * 1024 * 1024
 // Drives that are records about something, not an app to open on a TV (as desktop's).
 const NOT_APPS = /^walled\.garden\/(person|calendar)$/
-const TYPES = { html: 'text/html; charset=utf-8', js: 'text/javascript; charset=utf-8', css: 'text/css; charset=utf-8', svg: 'image/svg+xml' }
+const TYPES = { html: 'text/html; charset=utf-8', js: 'text/javascript; charset=utf-8', css: 'text/css; charset=utf-8', svg: 'image/svg+xml', b64: 'text/plain; charset=utf-8' }
 
 /**
  * vaultOf()                 the Vault's Autobase, or null

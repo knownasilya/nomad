@@ -1912,6 +1912,7 @@ export default function Browser () {
     if (tvShownRef.current) tvRef.current?.run(script)
     else webviews.current[activeIdRef.current]?.injectJavaScript(script)
   }, [])
+  const guestsSeen = useRef(new Set<string>())
   const onTvPage = useCallback((data: string) => {
     let msg: any
     try { msg = JSON.parse(data) } catch { return }
@@ -1924,6 +1925,13 @@ export default function Browser () {
     if (!ON_TV) return
     return backend.onRemote((e) => {
       if (e.kind === 'tv') return showTv()
+      if (e.kind === 'say') { showTv(); tvRef.current?.say(e.text); return }
+      // A guest's phone is a controller for a game and nothing else: TV mode never hears it.
+      if (e.kind === 'guest') {
+        if (tvShownRef.current) return
+        if (!guestsSeen.current.has(e.id)) { guestsSeen.current.add(e.id); toast(`${e.name} joined with their phone`) }
+        return runOnScreen(tvPhoneScript({ kind: 'pad', id: e.id, pad: e.pad, pressed: [] }))
+      }
       // Back on a page that takes no controller steps the tab, as the TV's own remote does.
       if (e.kind === 'pad' && e.pressed.includes('back') && !tvShownRef.current && !inputTabs.current.has(activeIdRef.current)) {
         if (!goBackActive()) showTv()
@@ -1934,11 +1942,13 @@ export default function Browser () {
     })
   }, [backend, showTv, goBackActive, runOnScreen])
   // What's on screen changed: the phones hear of it, and the page there hears of them.
+  const remoteRef = useRef(backend.remote) // `backend` is a new object on every render
+  remoteRef.current = backend.remote
   useEffect(() => {
     if (!ON_TV) return
     runOnScreen('window.__tvPhone&&window.__tvPhone.again(true);true;')
-    void backend.remote('again')
-  }, [backend, tvShown, activeId, runOnScreen])
+    void remoteRef.current('again')
+  }, [tvShown, activeId, runOnScreen])
 
   // Android hardware back navigates back instead of exiting the app (lib/navStack.ts backAction).
   // The recent-sites card, where an address is typed, is a Modal and closes on back by itself.

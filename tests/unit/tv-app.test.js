@@ -132,6 +132,13 @@ describe('a phone as the TV’s remote', () => {
     expect(events.at(-1)).toEqual({ kind: 'gone', id: 'phone1' })
   })
 
+  it('hands on what was said into the phone', () => {
+    const { frame, events } = screen()
+    frame({ t: REMOTE.USE, name: 'Pixel' })
+    frame({ t: REMOTE.SAY, text: 'Show my music' })
+    expect(events.at(-1)).toEqual({ kind: 'say', text: 'Show my music' })
+  })
+
   it('tells the phone its name and what is on', async () => {
     const { s, frame, sent } = screen()
     frame({ t: REMOTE.USE, name: 'Pixel' })
@@ -212,6 +219,21 @@ describe('the app as Android sees it', () => {
     // Google TV's banner is 320x180: a PNG says its size at byte 16.
     const png = fs.readFileSync('mobile/assets/images/tv-banner.png')
     expect([png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual([320, 180])
+  })
+
+  // The film reader asks for exact pieces, in many places at once: more than it asked for breaks it.
+  it('reads a file in the pieces its page asks for', async () => {
+    const asked = []
+    const ranges = []
+    vi.stubGlobal('window', { ReactNativeWebView: { postMessage: (m) => { const { id, name } = JSON.parse(m); asked.push(name); queueMicrotask(() => window.__tvReply(id, true, { url: 'http://127.0.0.1:1/a/token' })) } } })
+    vi.stubGlobal('fetch', async (_, { headers }) => { ranges.push(headers.Range); return new Response(new Uint8Array(3), { status: 206, headers: { 'Content-Range': 'bytes 0-2/900' } }) })
+    await import('../../app/userland/tv/js/on-tv.ts')
+    const { vault } = window.nomad
+    const got = await Promise.all([vault.assetChunk('film', { start: 897, length: 3 }), vault.assetChunk('film', { start: 0, length: 3 }), vault.assetChunk('film')])
+    vi.unstubAllGlobals()
+    expect(ranges).toEqual(['bytes=897-899', 'bytes=0-2', 'bytes=0-4194303'])
+    expect(got[0].size).toBe(900)
+    expect(asked).toEqual(['assetStream'])
   })
 
   it('carries every file its TV mode page asks for', () => {

@@ -86,6 +86,7 @@ export function createRemotePad ({ makeLink, listDevices, ownName, emit }) {
     if (action === 'pad') return pad(state)
     if (!using) return false
     if (action === 'text') return link.send(using, { t: REMOTE.TEXT, text: String(text ?? ''), done: !!done })
+    if (action === 'say') return link.send(using, { t: REMOTE.SAY, text: String(text ?? '') })
     if (action === 'volume') return link.send(using, { t: REMOTE.VOLUME, by })
     if (action === 'tv') return link.send(using, { t: REMOTE.TV })
     throw new Error('Unknown remote action: ' + action)

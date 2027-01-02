@@ -5,6 +5,9 @@
 // Presses go to the page in front: the active tab of the window in use. Its preload
 // (fg/webview-preload/phone-remote.ts) makes them a controller for nomad.input, or keys on a page that
 // doesn't use it. Never to the browser's own windows, so a phone can't answer a permission prompt.
+//
+// A guest's phone (ADR-0066, guest-pads.ts) is here too, and can do one thing: be a controller for a
+// drive's page. It gets no keys, text, volume or TV mode, and no page on nomad:// or the web hears it.
 
 import os from 'os';
 import { BrowserWindow, ipcMain, type WebContents } from 'electron';
@@ -36,6 +39,7 @@ interface Phone {
   pad: any; // the last PAD
   at: number; // when it came
   wc: WebContents | null; // the page that has it
+  guest?: boolean;
 }
 
 const phones = new Map<string, Phone>(); // Device key -> a phone in use
@@ -46,6 +50,7 @@ let field: any = null;
 let pressedAt = 0;
 let lastScreen = '';
 let looking: any = null;
+let guests: { rumble(id: string, ms: number, strong: number): boolean; game(title: string): void } | null = null;
 
 const enabled = async () => Number(await settingsDb.get(SETTING)) !== 0;
 
@@ -67,7 +72,7 @@ function install() {
       log: (...args: any[]) => logger.info(args.join(' ')),
     });
     vault.events.on('changed', () => {
-      for (const key of phones.keys()) leave(key);
+      leaveAll();
       link.reset();
       link.install();
     });
@@ -79,7 +84,9 @@ function install() {
     ipcMain.on('nomad-phone-remote:key', (e, key) => pressKey(e.sender, key));
     ipcMain.on('nomad-phone-remote:rumble', (e, r) => {
       const phone = phones.get(r?.id);
-      if (phone?.wc === e.sender) link.send(r.id, { t: REMOTE.RUMBLE, ms: r.ms, strong: r.strong });
+      if (phone?.wc !== e.sender) return;
+      if (phone.guest) guests?.rumble(r.id, r.ms, r.strong);
+      else link.send(r.id, { t: REMOTE.RUMBLE, ms: r.ms, strong: r.strong });
     });
     settingsDb.on('set:' + SETTING, () => void settingChanged());
   }
@@ -87,7 +94,7 @@ function install() {
 }
 
 async function settingChanged() {
-  if (!(await enabled())) for (const key of phones.keys()) leave(key);
+  if (!(await enabled())) leaveAll();
   lastScreen = '';
   for (const key of link.devices()) void greet(key);
 }
@@ -129,7 +136,7 @@ async function sendScreen() {
   const json = JSON.stringify(frame);
   if (json === lastScreen) return;
   lastScreen = json;
-  for (const key of phones.keys()) link.send(key, frame);
+  for (const [key, phone] of phones) if (!phone.guest) link.send(key, frame);
 }
 
 async function onFrame(key: string, f: any) {
@@ -142,8 +149,7 @@ async function onFrame(key: string, f: any) {
     phones.set(key, phone);
     logger.info('A phone is the remote', { device: key.slice(0, 8) });
     say(`${phone.name} is the remote now`);
-    look();
-    if (!looking) looking = setInterval(look, LOOK_MS);
+    startLooking();
   }
   if (f.t === REMOTE.USE) {
     phone.name = f.name;
@@ -151,11 +157,42 @@ async function onFrame(key: string, f: any) {
   }
   if (f.t === REMOTE.PAD) return onPad(key, phone, f);
   if (f.t === REMOTE.TV) return showTv();
+  if (f.t === REMOTE.SAY) return obey(f.text);
   const wc = front();
   if (!wc) return;
   if (f.t === REMOTE.VOLUME) return wc.send('nomad-phone-remote:volume', f.by);
   if (f.t === REMOTE.TEXT) return onText(wc, f);
 }
+
+function startLooking() {
+  look();
+  if (!looking) looking = setInterval(look, LOOK_MS);
+}
+
+// Guests (guest-pads.ts)
+// =
+
+export function setGuests(g: typeof guests) {
+  guests = g;
+}
+
+export function guestPad(key: string, name: string, pad: any) {
+  let phone = phones.get(key);
+  if (!phone) {
+    phone = { name, pad, at: Date.now(), wc: null, guest: true };
+    phones.set(key, phone);
+    say(`${name} joined with their phone`);
+    startLooking();
+  }
+  phone.name = name;
+  phone.pad = pad;
+  phone.at = Date.now();
+  give(key, phone, front());
+}
+
+export const guestGone = (key: string) => leave(key);
+
+const isGame = (wc: WebContents | null) => !!wc && /^hyper:\/\/(?!private\/)/.test(wc.getURL());
 
 function onPad(key: string, phone: Phone, f: any) {
   const pressed = newlyPressed(phone.pad.buttons, f.buttons);
@@ -169,10 +206,11 @@ function onPad(key: string, phone: Phone, f: any) {
 
 // What the phone holds, to the page in front. The page that had it before lets go.
 function give(key: string, phone: Phone, wc: WebContents | null) {
+  if (phone.guest && !isGame(wc)) wc = null;
   if (phone.wc && phone.wc !== wc && !phone.wc.isDestroyed()) phone.wc.send('nomad-phone-remote:gone', key);
   phone.wc = wc;
   const { buttons, x, y, x2, y2 } = phone.pad;
-  wc?.send('nomad-phone-remote:pad', { id: key, name: phone.name, buttons: buttons.filter((b: string) => b !== 'home'), x, y, x2, y2 });
+  wc?.send('nomad-phone-remote:pad', { id: key, name: phone.name, guest: !!phone.guest, buttons: buttons.filter((b: string) => b !== 'home'), x, y, x2, y2 });
 }
 
 function onText(wc: WebContents, f: any) {
@@ -183,6 +221,19 @@ function onText(wc: WebContents, f: any) {
     // No field in use: on TV mode it's a search.
     const words = encodeURIComponent(`search=${f.text}`);
     wc.executeJavaScript(`location.hash = ${JSON.stringify('#' + words)}; undefined`).catch(() => {});
+  }
+}
+
+// What the user said into their phone is TV mode's to do, and brings it in front.
+async function obey(text: string) {
+  if (!front()?.getURL().startsWith(TV)) await showTv();
+  for (let i = 0; i < 40; i++) {
+    const wc = front();
+    if (wc?.getURL().startsWith(TV)) {
+      const took = await wc.executeJavaScript(`!!window.__tvSay && (window.__tvSay(${JSON.stringify(text)}), true)`).catch(() => false);
+      if (took) return;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 250));
   }
 }
 
@@ -244,10 +295,11 @@ function look() {
   const now = Date.now();
   for (const [key, phone] of phones) {
     // Not heard from: its screen went off, or it's out of reach. It holds nothing.
-    if (now - phone.at > PAD_SILENT_MS && (phone.pad.buttons.length || phone.pad.x || phone.pad.y)) phone.pad = padFrame();
-    else if (phone.wc === wc) continue;
+    if (!phone.guest && now - phone.at > PAD_SILENT_MS && (phone.pad.buttons.length || phone.pad.x || phone.pad.y)) phone.pad = padFrame();
+    else if (phone.wc === (phone.guest && !isGame(wc) ? null : wc)) continue;
     give(key, phone, wc);
   }
+  guests?.game(isGame(wc) ? wc!.getTitle() || 'a game' : '');
   void sendScreen();
 }
 
@@ -257,6 +309,10 @@ function watch() {
   if (!watched || watched.isDestroyed()) return;
   watched.send('nomad-phone-remote:watch', true);
   for (const [key, phone] of phones) if (phone.wc === watched) give(key, phone, watched);
+}
+
+function leaveAll() {
+  for (const [key, phone] of phones) if (!phone.guest) leave(key);
 }
 
 function leave(key: string) {

@@ -1661,13 +1661,17 @@ argument, so the AI Sidebar and TV mode share it.
 
 **Read aloud in Assets and Notes** is `app-stdlib/read-aloud/bar.ts` (bundled to `js/read-aloud.build.js`, loaded on the
 first click) over TV mode's `speaker.ts` and `texts.ts`, keeping the same places. `nomad.speech.warm()` starts the voice
-early. **Ask your AI** (`nomad.tv.ask`, pure parts `app/bg/ai/tv-picks.ts`) sends only names and card facts, on a press.
+early. **Ask your AI** (`nomad.tv.ask`, pure parts `shared/tv-picks.mjs`) sends only names and card facts, on a press.
 
 **Covers and pictures**: a song's cover and names come from its tags (`shared/media-tags.mjs`, Bare-safe, ranged reads),
 a video's picture from a frame (`assets/js/media-thumb.ts`, kept with `setAssetThumb`; the phone makes a song's in its
 backend as it's added). **Formats**: `assets/js/film.ts` `openFilm` opens every film for a `<video>`; one Chromium can't
 read goes through `assets/js/formats/` (mediabunny and FFmpeg's Dolby decoder, `formats.build.js`, loaded only then;
-rules `formats/rules.ts`, tests `film-formats.test.js`, licences `formats/LICENSES.md`).
+rules `formats/rules.ts`, tests `film-formats.test.js`, licences `formats/LICENSES.md`). AVI, WMV, MPEG and DTS sound are
+read by `formats/engine/`: FFmpeg as WebAssembly behind a small C file (`film.c`), in a worker, built by `engine/build.sh` into
+the committed `assets/js/film.wasm` and `engine/film.js` (only after changing `film.c`; the script says which Emscripten and
+FFmpeg). The same engine reads the subtitles inside a film (`formats/subtitles.ts`: text as cues, a disc's pictures on a
+canvas, which only TV mode has). Tests `film-engine.test.js`, `film-subtitles.test.js`.
 
 **3D chess**: `app/drive-templates/chess/three.js` is the part of three.js its board uses, made in nomad.dev by
 `node scripts/build-chess-three.mjs`: rerun it after upgrading three or importing another name, then sync the templates.
@@ -1679,13 +1683,23 @@ My Library → More → Remote on the phone presses buttons and types on one of 
 Phone: `mobile/backend/lib/remote-pad.mjs`, `components/Remote.tsx`, `lib/gamePad.ts`. Desktop: `app/bg/ui/phone-remote.ts`
 and `fg/webview-preload/phone-remote.ts`; to `nomad.input` the phone is one more controller. Presses reach only the page
 in front, never a prompt or the browser's own windows: keep it so, or a phone could answer a permission for the user.
+Its **Speak** recognizes on the phone and sends the words (`SAY`), which TV mode obeys (`window.__tvSay`). Buttons and a
+game's rumble shake the phone through `modules/nomad-haptics` (`lib/haptics.ts`).
+
+**Guests' phones** (ADR-0066) are controllers with no Nomad: TV mode's Invite players starts a small web server on the home
+network, `shared/guest-pads.mjs` (HTTP and WebSocket by hand over Node's `net` or `bare-tcp`, passed in), whose one page is
+`app/fg/guest-pad/`, bundled with the phone's `lib/gamePad.ts` into `shared/guest-page.mjs` (committed) by
+**`npm run build:guest-page`**. Desktop `app/bg/ui/guest-pads.ts`, the TV `mobile/backend/backend.mjs`. A guest's presses reach
+only a hyper:// page that isn't private, as a controller: never give one keys, text, TV mode or a web page. Tests
+`guest-pads.test.js`, `guest-page.test.js`.
 
 The phone's APK is the TV app too: `ON_TV` (`mobile/lib/onTv.ts`) shows `components/TvMode.tsx` over the browser, which
 stays mounted and holds the games and apps TV mode opens. Its screen is desktop's `app/userland/tv/`, bundled with
 `app-entry.ts` and `on-tv.ts` (the page's `nomad.*` there) into `mobile/lib/tvPage.ts` (committed) by
 **`npm run build:tv-page`**: rerun it after changing TV mode, or the film or book code in Assets. A new `nomad.*` call in
 TV mode needs its answer in `on-tv.ts` and `TvMode.tsx` too. Backend: `mobile/backend/lib/tv.mjs` (home, places, the page's
-files), `remote-screen.mjs` (a phone as its remote), `tv-link.mjs` (the code). Native: `modules/nomad-tv` (the TV's voice),
+files), `remote-screen.mjs` (a phone as its remote), `tv-link.mjs` (the code). Native: `modules/nomad-tv` (the TV's voice, and
+its own speech recognizer for spoken commands, `lib/tvEar.ts`); Ask your AI goes to a computer over the AI Bridge (`askForTv`),
 `plugins/withAndroidTv.js` (the manifest). Tests `tests/unit/tv-app.test.js`.
 
 Linking a TV is `shared/tv-link.mjs` (tests `tv-link.test.js`): the TV shows a code and a QR code of

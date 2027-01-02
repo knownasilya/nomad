@@ -110,6 +110,7 @@ export const setup = function (rpc) {
   internal.speech = Object.assign({}, speechRPC);
   internal.speech.watch = () => fromEventStream(speechRPC.watch());
   internal.tv = Object.assign({}, tvRPC);
+  internal.tv.watchPlayers = () => fromEventStream(tvRPC.watchPlayers());
   // Widgets pinned to the sidebar (ADR-0060 amendment 2): site info, the home page and the shelf.
   internal.sidebarWidgets = Object.assign({}, sidebarWidgetsRPC);
   internal.sidebarWidgets.watch = () => fromEventStream(sidebarWidgetsRPC.watch());

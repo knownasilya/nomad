@@ -9,6 +9,7 @@ import { DRIVE_TEMPLATES } from '../lib/driveTemplates'
 import { INPUT_SHIM } from '../lib/inputShim'
 import { TV_PHONE_JS, scriptJson } from '../lib/tvPhone'
 import { speechHush, speechSay, speechSet, speechStatus } from '../lib/tvVoice'
+import { onHeard, tvCancel, tvCanListen, tvListen, tvStopListening } from '../lib/tvEar'
 import { confirmInstall, installUpdate, useUpdateState } from '../lib/updater'
 
 // TV mode (ADR-0063) as the home screen of the app on an Android TV (ADR-0065). The page is
@@ -31,6 +32,7 @@ interface Props {
 export interface TvModeHandle {
   back: () => void
   run: (script: string) => void
+  say: (words: string) => void // what the user said into their phone
 }
 
 const GAMES = DRIVE_TEMPLATES.filter((t) => (t.manifest?.app as { kind?: string } | undefined)?.kind === 'game')
@@ -63,7 +65,7 @@ export default function TvMode ({ ref, backend, spaces, activeSpace, setSpace, v
   const run = useCallback((script: string) => web.current?.injectJavaScript(script), [])
   const tell = useCallback((event: string) => run(`window.__tvEvent&&window.__tvEvent(${scriptJson(event)});true;`), [run])
 
-  useImperativeHandle(ref, () => ({ run, back: () => run('window.__tvBack&&window.__tvBack();true;') }), [run])
+  useImperativeHandle(ref, () => ({ run, back: () => run('window.__tvBack&&window.__tvBack();true;'), say: (words) => run(`window.__tvSay&&window.__tvSay(${scriptJson(words)});true;`) }), [run])
 
   useEffect(() => {
     let gone = false
@@ -88,6 +90,10 @@ export default function TvMode ({ ref, backend, spaces, activeSpace, setSpace, v
   const spacesKey = spaces.map((s) => `${s.id}:${s.name}:${s.color}:${s.rootDriveKey}`).join()
   useEffect(() => { tell('changed') }, [tell, spacesKey, activeSpace.id])
   useEffect(() => { tell('update') }, [tell, update])
+
+  useEffect(() => backend.onRemote((e) => { if (e.kind === 'guests') tell('players') }), [backend, tell])
+  useEffect(() => onHeard((e) => run(`window.__tvHeard&&window.__tvHeard(${scriptJson(e)});true;`)), [run])
+  useEffect(() => { if (!visible) tvCancel() }, [visible])
 
   // A remote's keys reach only the view with Android's focus.
   useEffect(() => {
@@ -130,6 +136,15 @@ export default function TvMode ({ ref, backend, spaces, activeSpace, setSpace, v
       saveProgress: ({ progress }) => apps('tv', 'saveProgress', { progress }),
       forgetProgress: ({ id }) => apps('tv', 'forgetProgress', { id }),
       cover: ({ key }) => apps('tv', 'cover', { key }),
+      players: () => apps('tv', 'players'),
+      invitePlayers: () => apps('tv', 'invitePlayers'),
+      stopPlayers: () => apps('tv', 'stopPlayers'),
+      canAsk: () => apps('tv', 'canAsk'),
+      ask: ({ words, things, when }) => apps('tv', 'ask', { words, things, when }),
+      canListen: async () => tvCanListen(),
+      listen: () => tvListen(),
+      stopListening: async () => tvStopListening(),
+      cancelListening: async () => tvCancel(),
       gameCover: async ({ id }) => GAMES.find((t) => t.id === id)?.files.find((f) => f.path === '/cover.svg')?.text || null,
       addGame: ({ id }) => onAddGame(String(id)),
       open: async ({ url, title }) => { if (/^hyper:\/\//.test(String(url))) onOpen(String(url), String(title || '')) },

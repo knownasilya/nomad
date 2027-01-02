@@ -46,7 +46,15 @@ remote, a way to link a TV without typing a 100-character invite, and something 
 
 - Whoever holds the TV's remote can open every Space in the Vault, and see its films and Notes, as with any
   screen left signed in. There is no lock or child mode yet. Removing the TV in Settings → Devices ends it.
-- No dictation, spoken commands or Ask your AI on a TV yet; the phone types into its search.
 - Linking by QR code needs a phone already linked. The address works once nomad.dev's `/tv/` page is live.
 - Fire TV sticks with Android can install it; Vega OS ones can't. Nothing else runs it: Samsung, LG and Roku need
   something of their own.
+
+## Amendment 1 (2027-01-02): voice and Ask your AI
+
+- **Spoken commands** use the TV's own speech recognizer, because Android keeps the remote's microphone from an app that
+  records for itself. On most TVs it is Google's and may send what is said to Google, so TV mode says that where it
+  listens. The phone's Speak (ADR-0064) is the private way. A TV with no recognizer shows no microphone.
+- **Ask your AI** goes to one of the user's computers over the AI Bridge, as a page's turn with no tools: the names and facts on
+  the cards, on a press, as on desktop. The computer must share its AI (its setting, off by default). The TV asks again
+  each time a search opens, since it stays connected for days.

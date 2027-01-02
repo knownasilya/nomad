@@ -41,15 +41,18 @@ someone in an armchair should be able to say what they want, and have a document
 - **Pictures**: a song's cover and name come from the tags in its file (`shared/media-tags.mjs`), a video's from a
   frame of it. Still nothing is looked up online.
 - **Freer speech**: when no name fits what was said, "Ask your AI" sends the names and facts on the Space's cards, never
-  a file or a Note's text, to the AI the user has set, and shows what it picks (`app/bg/ai/tv-picks.ts`). It asks only
+  a file or a Note's text, to the AI the user has set, and shows what it picks (`shared/tv-picks.mjs`). It asks only
   on a press, since that AI may be a cloud one.
 - **More formats**: MPEG-TS, and films with Dolby Digital sound, play through Media Source Extensions: the picture is
   moved into MP4 as it is, the sound decoded and made Opus (`app/userland/assets/js/formats/`). The reader is mediabunny
   (MPL-2.0) and the decoder FFmpeg's as WebAssembly (LGPL-2.1); their licences are in `formats/LICENSES.md`. AVI, WMV
-  and DTS sound still don't play, and the page says so.
+  and DTS sound are read by FFmpeg as WebAssembly (LGPL-2.1, `formats/engine/`), and an old film's picture is encoded again
+  as it plays. FFmpeg is free to ship, but DTS and VC-1 are patented in places.
+- **Subtitles inside a film** come from the same reader: text ones as the browser's own cues, a Blu-ray's or DVD's pictures
+  on a canvas over the film.
 - **The phone as a remote** is ADR-0064, and **an Android TV app** ADR-0065.
 
 ## Left out
 
-Film posters and details from the internet, subtitles kept inside an MKV, and converting the formats above. Spoken
+Film posters and details from the internet. Spoken
 commands are English only. A scanned PDF has no text to read.

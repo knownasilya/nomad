@@ -3,7 +3,8 @@
 // - a LEANBACK_LAUNCHER entry and a banner, so the app has a tile there;
 // - touch, a camera, a microphone and the rest as things the app can use and doesn't need: a permission
 //   makes Android assume the hardware is required, and then a TV refuses the app.
-// And it lets the app see the TV's speech engine (modules/nomad-tv), which Android 11 hides otherwise.
+// And it lets the app see the TV's speech engine and speech recognizer (modules/nomad-tv), which Android
+// 11 hides otherwise.
 // At run time Platform.isTV decides (lib/onTv.ts).
 const fs = require('fs')
 const path = require('path')
@@ -35,8 +36,9 @@ function withManifest (config) {
 
     const queries = manifest.queries || (manifest.queries = [{}])
     const intents = queries[0].intent || (queries[0].intent = [])
-    const TTS = 'android.intent.action.TTS_SERVICE'
-    if (!intents.some((i) => i.action?.some((a) => a.$['android:name'] === TTS))) intents.push({ action: [{ $: { 'android:name': TTS } }] })
+    for (const name of ['android.intent.action.TTS_SERVICE', 'android.speech.RecognitionService']) {
+      if (!intents.some((i) => i.action?.some((a) => a.$['android:name'] === name))) intents.push({ action: [{ $: { 'android:name': name } }] })
+    }
 
     AndroidConfig.Manifest.getMainApplicationOrThrow(config.modResults).$['android:banner'] = '@drawable/tv_banner'
     const activity = AndroidConfig.Manifest.getMainActivityOrThrow(config.modResults)

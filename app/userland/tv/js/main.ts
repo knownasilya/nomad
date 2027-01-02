@@ -7,7 +7,7 @@
 // Bundled by scripts/build.js to js/main.build.js.
 
 import { html, nothing, render } from 'lit';
-import { Dictation } from '../../../fg/shell-window/dictation';
+import { Dictation, type DictationHost } from '../../../fg/shell-window/dictation';
 import { coverFileFor, homeRows, matchSpoken, namedIn, playersText, progressText, duration, shelfOf, spokenCommand, titleOf, isStarted, isFinished } from '../../../../shared/media.mjs';
 import { noteTitle } from '../../../../shared/vault-apps.mjs';
 import { matchesWords, queryWords } from '../../app-stdlib/js/search-match.js';
@@ -15,6 +15,7 @@ import { mediaThumb, NotHere } from '../../assets/js/media-thumb';
 import { LOGO, icon, plainArt } from './art';
 import { coverOf, thumbOf } from './files';
 import { Player } from './player';
+import { qrOf } from './qr';
 import { Reader } from './reader';
 
 declare const nomad: any;
@@ -46,7 +47,10 @@ export class App {
   private apps: any[] = [];
   private games: any[] = []; // built-in games to add
   private adding = '';
-  private canAsk = false; // this computer has an AI
+  private canAsk = false; // this computer, or one in reach of this TV, has an AI
+  private canListen = !tvApp; // a TV may have no speech recognizer
+  private guests: { on: boolean; url: string; players: { id: string; name: string; color: string; here: boolean }[] } = { on: false, url: '', players: [] };
+  private inviting: { busy: boolean; error: string } | null = null; // the sheet
   private asked: { words: string; busy: boolean; items: any[]; why: string; error: string } | null = null;
   private space = '';
   private color = '';
@@ -78,21 +82,23 @@ export class App {
   private resumeAfter = false;
 
   constructor(private root: HTMLElement) {
-    const api = nomad.dictation;
-    this.mic = new Dictation(
-      {
-        field: () => ({ value: '', start: 0, end: 0 }),
-        write: (value) => this.hear(value),
-        changed: () => this.micChanged(),
-        toast: (text) => this.toast(text),
-      },
-      api,
-    );
+    const host: DictationHost = {
+      field: () => ({ value: '', start: 0, end: 0 }),
+      write: (value) => this.hear(value),
+      changed: () => this.micChanged(),
+      toast: (text) => this.toast(text),
+    };
+    this.mic = tvApp ? tvApp.ear(host) : new Dictation(host, nomad.dictation);
     this.mic.refresh();
-    nomad.tv.canAsk().then((yes: boolean) => {
-      this.canAsk = yes;
+    tvApp?.canListen().then((yes: boolean) => {
+      this.canListen = yes;
       this.draw();
     });
+    void this.lookForAi();
+    void this.lookForGuests();
+    nomad.tv.watchPlayers().addEventListener(tvApp ? 'players' : 'changed', () => this.lookForGuests());
+    // What the user said into their phone.
+    (window as any).__tvSay = (words: string) => this.say(words);
     window.addEventListener('hashchange', () => this.go());
     window.addEventListener('pagehide', () => this.view?.save(true));
     // The remote's own Back leaves the app from the home page, as in any TV app. A phone's or a
@@ -233,12 +239,15 @@ export class App {
     this.route = decodeURIComponent(location.hash.slice(1));
     if (was === this.route && this.drawn) return;
     this.drawn = true;
-    this.chooser = null;
+    this.chooser = this.inviting = null;
     this.view?.close();
     this.view = null;
     void this.makePictures();
     const m = /^(play|read|search)=(.*)$/s.exec(this.route);
-    if (m && m[1] === 'search') this.query = m[2];
+    if (m && m[1] === 'search') {
+      this.query = m[2];
+      if (tvApp) void this.lookForAi(); // a computer may have come in reach since
+    }
     else if (m) {
       const [id, opt] = m[2].split('&');
       const asset = this.assets.find((a) => a.id === id);
@@ -299,8 +308,8 @@ export class App {
   /** false when there is nowhere to go back to. */
   back(): boolean {
     if (this.micFor) this.stopListening(true);
-    else if (this.chooser) {
-      this.chooser = null;
+    else if (this.chooser || this.inviting) {
+      this.chooser = this.inviting = null;
       this.draw();
       this.focusFirst();
     } else if (history.state?.tv) history.back();
@@ -341,7 +350,7 @@ export class App {
   }
 
   get overlayOpen() {
-    return !!this.chooser || !!this.micFor;
+    return !!this.chooser || !!this.micFor || !!this.inviting;
   }
 
   fullscreen() {
@@ -394,9 +403,9 @@ export class App {
 
   /** Listen for a command, or for words in the search field. */
   listen(into: 'command' | 'field' = 'command') {
-    if (tvApp) return;
     if (this.micFor) return this.stopListening(false);
-    this.chooser = null;
+    if (!this.canListen) return this.toast('To talk to this TV, open Remote in Nomad on your phone and press Speak');
+    this.chooser = this.inviting = null;
     this.micFor = into;
     this.heard = '';
     // It would hear the film, or itself.
@@ -428,6 +437,11 @@ export class App {
       else if (s === 'offer' || s === 'downloading') this.focusFirst();
       // It failed, or the offer was turned down.
       else if (s === 'idle' && this.micFor && (this.micWas === 'preparing' || this.micWas === 'downloading' || this.micWas === 'offer')) this.endListening();
+      // A TV's recognizer ends by itself when the talking stops.
+      else if (s === 'idle' && this.micFor && this.micWas === 'listening') {
+        this.micWas = s;
+        return this.saidAll();
+      }
       this.micWas = s;
     }
     this.draw();
@@ -452,7 +466,11 @@ export class App {
       return this.draw();
     }
     await this.mic.stop();
-    if (this.micFor !== into) return;
+    if (this.micFor === into) this.saidAll();
+  }
+
+  private saidAll() {
+    const into = this.micFor;
     const words = this.heard.trim();
     this.endListening();
     this.draw();
@@ -462,6 +480,15 @@ export class App {
       return;
     }
     if (into === 'field') return this.search(words.replace(/[.?!]+$/, ''));
+    this.obey(words);
+  }
+
+  // Said into the user's phone, its Remote's Speak.
+  private say(words: string) {
+    if (this.micFor) void this.stopListening(true);
+    this.chooser = this.inviting = null;
+    this.resumeAfter = !!this.view?.playing;
+    this.toast(`“${words}”`);
     this.obey(words);
   }
 
@@ -495,6 +522,13 @@ export class App {
     if (localStorage.getItem(ASKED) && this.canAsk && !this.named(c.words).length) void this.ask(true);
   }
 
+  private async lookForAi() {
+    const yes = await nomad.tv.canAsk().catch(() => false);
+    if (yes === this.canAsk) return;
+    this.canAsk = yes;
+    this.draw();
+  }
+
   // The user's own AI picks for what was said or typed: "something short for the kids".
   private async ask(spoken = false) {
     const words = this.query.trim();
@@ -509,7 +543,7 @@ export class App {
     try {
       const now = new Date().toLocaleString([], { weekday: 'long', hour: 'numeric', minute: '2-digit', hour12: true });
       const got = await nomad.tv.ask(words, all.map((a) => this.factsOf(a)), now);
-      if (!got) mine.error = 'This computer has no AI to ask right now.';
+      if (!got) mine.error = tvApp ? 'None of your computers has an AI to ask right now.' : 'This computer has no AI to ask right now.';
       else {
         mine.items = got.picks.map((i: number) => all[i]).filter(Boolean);
         mine.why = got.why;
@@ -567,7 +601,7 @@ export class App {
   }
 
   micButton() {
-    if (tvApp) return nothing;
+    if (!this.canListen) return nothing;
     return html`<button class="round small" data-key="mic" aria-label="Speak" title="Speak (V)" @click=${() => this.listen()}>${icon('mic')}</button>`;
   }
   fullButton() {
@@ -590,7 +624,7 @@ export class App {
 
   private page() {
     return html`<div class="stage" ?inert=${this.overlayOpen}>${this.view ? this.view.template() : this.shelves()}</div>
-      ${this.chooser ? this.chooserSheet() : nothing} ${this.micFor ? this.micSheet() : nothing}
+      ${this.chooser ? this.chooserSheet() : nothing} ${this.micFor ? this.micSheet() : nothing} ${this.inviting ? this.inviteSheet() : nothing}
       <div class="toast ${this.note ? 'on' : ''}" role="status">${this.note}</div>`;
   }
 
@@ -924,6 +958,8 @@ export class App {
         ${pads.length
           ? pads.map((p: any) => html`<span class="pad">${icon('pad')}Player ${p.player + 1}</span>`)
           : html`<span class="pad off">${icon('pad')}Press a button on a controller to join. ${tvApp ? 'Your phone is one too: open Remote in Nomad on it.' : 'The keyboard works too.'}</span>`}
+        ${this.guests.players.map((g) => html`<span class="pad ${g.here ? 'guest' : 'off'}" style="--me: ${g.color}">${icon('pad')}${g.name}</span>`)}
+        <button class="btn" data-key="invite" @click=${() => this.invite()}>${icon('plus')}${this.guests.on ? 'Players’ code' : 'Invite players'}</button>
       </div>
       ${part('Games', this.apps.filter((d) => d.app?.kind === 'game'), 'games')}
       ${this.games.length ? html`<section><h2>Add a game</h2><div class="grid">${this.games.map((g, i) => this.gameCard(g, !i && !this.apps.length))}</div></section>` : nothing}
@@ -969,7 +1005,7 @@ export class App {
               this.root.querySelector<HTMLElement>('.rows .card')?.focus();
             }}
           />
-          ${tvApp
+          ${!this.canListen
             ? nothing
             : html`<button class="round small" aria-label="Say what to search for" title="Say what to search for" @click=${() => this.listen('field')}>${icon('mic')}</button>`}
         </label>
@@ -1025,6 +1061,61 @@ export class App {
       </div>`;
   }
 
+  // Guests' phones (ADR-0066)
+  // =
+
+  private async lookForGuests() {
+    const had = new Set(this.guests.players.map((p) => p.id));
+    this.guests = await nomad.tv.players().catch(() => this.guests);
+    const joined = this.guests.players.find((p) => p.here && !had.has(p.id));
+    // On a computer Nomad's own window says it, over a game too.
+    if (joined && tvApp) this.toast(`${joined.name} joined with their phone`);
+    if (this.inviting && !this.guests.on && !this.inviting.busy && !this.inviting.error) this.inviting = null;
+    this.draw();
+  }
+
+  private async invite() {
+    const mine = (this.inviting = { busy: true as boolean, error: '' });
+    this.draw();
+    this.focusFirst();
+    try {
+      this.guests = await nomad.tv.invitePlayers();
+    } catch (err: any) {
+      mine.error = err?.message || 'Phones can’t join right now';
+    }
+    mine.busy = false;
+    this.draw();
+    this.focusFirst();
+  }
+
+  private async endInvite() {
+    this.inviting = null;
+    await nomad.tv.stopPlayers();
+    this.focusFirst();
+  }
+
+  private inviteSheet() {
+    const { busy, error } = this.inviting!;
+    const { url, players } = this.guests;
+    return html`<div class="scrim" @click=${() => this.back()}></div>
+      <div class="sheet side invite" role="dialog" aria-label="Invite players">
+        <h2>Invite players</h2>
+        ${error
+          ? html`<p role="alert">${error}</p><button class="btn" data-first @click=${() => this.back()}>Close</button>`
+          : busy || !url
+            ? html`<div class="spin" role="status" aria-label="Making a code"></div>`
+            : html`<p>Scan this with a phone’s camera. It opens a controller in the phone’s browser, with nothing to install.</p>
+                <div class="scan">${qrOf(url)}</div>
+                <p class="addr">${url.replace(/^http:\/\//, '')}</p>
+                <p class="fine">Phones need to be on the same Wi-Fi as this ${tvApp ? 'TV' : 'computer'}. They control games and nothing else here.</p>
+                ${players.length ? html`<ul aria-label="Players">${players.map((p) => html`<li class=${p.here ? '' : 'away'} style="--me: ${p.color}">${p.name}${p.here ? nothing : html`<span>Away</span>`}</li>`)}</ul>` : nothing}
+                <div class="h-btns">
+                  <button class="btn" data-first @click=${() => this.back()}>Done</button>
+                  <button class="btn" @click=${() => this.endInvite()}>Stop inviting</button>
+                </div>`}
+      </div>`;
+  }
+
   private micSheet() {
     const m = this.mic;
     const offer = m.state === 'offer';
@@ -1041,6 +1132,7 @@ export class App {
           : html`<div class="ear ${m.state}" style="--level: ${m.level}">${icon('mic')}</div>
               <p class="big" aria-live="polite">${this.heard || m.hint() || 'Getting ready…'}</p>
               ${this.heard || m.state === 'downloading' || this.micFor === 'field' ? nothing : html`<p class="tips">Try ${tips.map((t, i) => html`${i ? ', ' : ''}${t}`)}</p>`}
+              ${tvApp ? html`<p class="fine">This TV’s speech service hears you. On most TVs that’s Google’s.</p>` : nothing}
               <button class="btn" data-first @click=${() => this.stopListening(m.state !== 'listening')}>${m.state === 'listening' ? 'Done' : 'Cancel'}</button>`}
       </div>`;
   }

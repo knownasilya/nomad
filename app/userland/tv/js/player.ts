@@ -3,7 +3,7 @@
 
 import { html, nothing } from 'lit';
 import { createRef, ref } from 'lit/directives/ref.js';
-import { openFilm, type OpenFilm } from '../../assets/js/film';
+import { openFilm, type OpenFilm, type Subtitles } from '../../assets/js/film';
 import { songTags } from '../../assets/js/media-thumb';
 import { nextAfter, resumeAt, subtitlesFor, titleOf, toVtt } from '../../../../shared/media.mjs';
 import { colorsOf, icon } from './art';
@@ -27,7 +27,9 @@ export class Player {
   private media = createRef<HTMLVideoElement>();
   private url = '';
   private thumb = '';
-  private subs: { id: string; label: string }[];
+  private subs: { id: string; label: string; inside?: number }[]; // files beside it, then its own
+  private inside: Subtitles | null = null;
+  private words = createRef<HTMLCanvasElement>(); // where a Blu-ray's subtitles go: they are pictures
   private sub = -1;
   private by = ''; // who a song is by, and its album, from its own tags
   private src = ''; // what plays: the file's stream, or a film put in a shape the browser reads
@@ -86,12 +88,26 @@ export class Player {
         this.film = film;
         this.src = film.url;
         if (film.note) this.app.toast(film.note);
+        this.ownSubtitles(film);
       }
     } catch (err: any) {
       this.error = err?.message || 'This file couldn’t be opened.';
     }
     this.app.draw();
     this.wake();
+  }
+
+  private ownSubtitles(film: OpenFilm) {
+    film
+      .subtitles(() => this.words.value || null)
+      .then((own) => {
+        if (!own) return;
+        if (this.closed) return own.close();
+        this.inside = own;
+        this.subs = this.subs.concat(own.list.map((s, i) => ({ id: `own${i}`, label: s.label, inside: i })));
+        this.app.draw();
+      })
+      .catch((err) => console.warn('[subtitles]', err)); // the film plays without them
   }
 
   private get el() {
@@ -183,6 +199,7 @@ export class Player {
     clearTimeout(this.hideTimer);
     this.save(true);
     this.el?.pause();
+    this.inside?.close();
     this.film?.close();
     if (this.url) nomad.vault.endAssetStream(this.url.split('/').pop())?.catch?.(() => {});
     for (const u of this.subUrls.values()) URL.revokeObjectURL(u);
@@ -216,14 +233,21 @@ export class Player {
     this.error =
       code === 2
         ? 'This file stopped arriving. It comes from the device that added it, so that one needs to be on.'
-        : 'Nomad can’t play this file’s format. MP4, MKV, WebM, MOV, MP3, M4A, FLAC and OGG files work.';
+        : 'Nomad can’t play this file’s format. MP4, MKV, WebM, MOV, AVI, WMV, MP3, M4A, FLAC and OGG files work.';
     this.app.draw();
   }
 
   private async cycleSubs() {
     this.sub = this.sub + 1 >= this.subs.length ? -1 : this.sub + 1;
     const s = this.subs[this.sub];
-    if (s && !this.subUrls.has(s.id)) {
+    const own = s?.inside ?? -1;
+    this.inside?.show(own).catch(() => {
+      if (this.subs[this.sub]?.inside !== own) return;
+      this.sub = -1;
+      this.app.toast('Those subtitles couldn’t be read');
+      this.app.draw();
+    });
+    if (s && own < 0 && !this.subUrls.has(s.id)) {
       try {
         const vtt = toVtt(new TextDecoder().decode(await readFile(s.id)));
         this.subUrls.set(s.id, URL.createObjectURL(new Blob([vtt], { type: 'text/vtt' })));
@@ -235,7 +259,7 @@ export class Player {
     this.app.draw();
     // A track shows only once it is asked to.
     await Promise.resolve();
-    for (const t of Array.from(this.el?.textTracks || [])) t.mode = this.sub >= 0 && t.id === this.subs[this.sub].id ? 'showing' : 'disabled';
+    for (const t of Array.from(this.el?.textTracks || [])) if (t.id) t.mode = this.sub >= 0 && t.id === this.subs[this.sub].id ? 'showing' : 'disabled';
   }
 
   template() {
@@ -283,10 +307,12 @@ export class Player {
               this.save(true);
               if (!this.goNext()) this.app.back();
             }}
+            @nomad-cues=${() => this.placeWords()}
             @error=${() => this.failed()}
           >
             ${[...this.subUrls].map(([id, u]) => html`<track kind="subtitles" id=${id} src=${u} @load=${() => this.placeWords()} />`)}
-          </video>`
+          </video>
+            ${audio ? nothing : html`<canvas class="words" ${ref(this.words)} aria-hidden="true"></canvas>`}`
         : nothing}
       ${audio
         ? html`<div class="cover">

@@ -13,6 +13,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import zlib from 'node:zlib';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 
@@ -33,7 +34,7 @@ async function bundle(entry, format) {
         name: 'tv-files',
         enforce: 'pre', // before TypeScript's own pass changes the quotes
         transform: (code) =>
-          code.includes("'nomad://assets/js/") ? { code: code.replace(/'nomad:\/\/assets\/js\/([\w.]+)'/g, "new URL('js/$1', document.baseURI).href"), map: null } : null,
+          code.includes("'nomad://assets/js/") ? { code: code.replace(/film\.wasm'/g, "film.wasm.b64'").replace(/'nomad:\/\/assets\/js\/([\w.-]+)'/g, "new URL('js/$1', document.baseURI).href"), map: null } : null,
       },
     ],
     build: {
@@ -83,6 +84,9 @@ const files = {
   'css/main.css': read('app/userland/tv/css/main.css').replace('@import url("nomad://app-stdlib/css/colors.css");', ''),
   'js/main.js': await bundle('app/userland/tv/js/app-entry.ts', 'iife'),
   'js/formats.build.js': await bundle('app/userland/assets/js/formats/index.ts', 'es'),
+  // Nomad's own film reader: its worker, and FFmpeg as WebAssembly, packed (formats/engine/index.ts unpacks it).
+  'js/film-engine.build.js': await bundle('app/userland/assets/js/formats/engine/worker.ts', 'iife'),
+  'js/film.wasm.b64': zlib.gzipSync(fs.readFileSync(path.join(root, 'app/userland/assets/js/film.wasm')), { level: 9 }).toString('base64'),
   'js/pdf.build.js': fs.readFileSync(path.join(pdf, 'legacy/build/pdf.min.mjs'), 'utf8'),
   'js/pdf.worker.build.js': fs.readFileSync(path.join(pdf, 'legacy/build/pdf.worker.min.mjs'), 'utf8'),
 };

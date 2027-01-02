@@ -24,6 +24,8 @@ describe('frames', () => {
     expect(decodeRemote({ t: 'use' })).toEqual({ t: 'use', name: 'Phone' })
     expect(decodeRemote({ t: 'text' })).toBe(null)
     expect(decodeRemote({ t: 'text', text: 'x'.repeat(900), done: 1 })).toEqual({ t: 'text', text: 'x'.repeat(500), done: false })
+    expect(decodeRemote({ t: 'say', text: ' play Dune ', url: 'x' })).toEqual({ t: 'say', text: 'play Dune' })
+    expect(decodeRemote({ t: 'say', text: '  ' })).toBe(null)
     expect(decodeRemote({ t: 'volume', by: 50 }).by).toBe(1)
     expect(decodeRemote({ t: 'rumble', ms: 1e9, strong: -4 })).toEqual({ t: 'rumble', ms: 2000, strong: 0 })
     expect(decodeRemote({ t: 'newer' })).toBe(null)

@@ -26,7 +26,8 @@ export function setupPhoneRemote() {
     held.set(pad.id, pad.buttons);
     remotePads.pads = remotePads.pads.filter((p) => p.id !== pad.id).concat({ ...gamepadShape(pad), vibrationActuator: motor(pad.id) });
     if (remotePads.used) remotePads.wake?.();
-    else for (const b of pressed) pageButton(b);
+    // A guest's phone is a controller and nothing else.
+    else if (!pad.guest) for (const b of pressed) pageButton(b);
   });
   // The phone left, or turned to another tab.
   ipcRenderer.on('nomad-phone-remote:gone', (_e, id) => {
