@@ -3,20 +3,23 @@
 // file or a Note's text, and only numbers from the list come back, so whatever a title says the
 // answer can't do more than show some of the user's own things.
 //
-// Pure: the page lists the things, bg/web-apis/bg/tv.ts asks the model. Tests: tests/unit/tv-picks.test.js.
+// Pure: the page lists the things; on a computer bg/web-apis/bg/tv.ts asks the model, and a TV's backend
+// (mobile/backend/backend.mjs) asks one of the user's computers. Tests: tests/unit/tv-picks.test.js.
 
-export interface TvThing {
-  title: string;
-  kind: string; // 'film', 'song', 'book', 'PDF', 'note', 'game', …
-  about?: string; // length, folder, tags, how far the user got
-}
+/**
+ * @typedef {object} TvThing
+ * @property {string} title
+ * @property {string} kind  'film', 'song', 'book', 'PDF', 'note', 'game', …
+ * @property {string} [about]  length, folder, tags, how far the user got
+ */
 
 export const MAX_THINGS = 400;
 export const MAX_PICKS = 6;
 
-const line = (s: unknown, n: number) => String(s ?? '').replace(/\s+/g, ' ').trim().slice(0, n);
+const line = (s, n) => String(s ?? '').replace(/\s+/g, ' ').trim().slice(0, n);
 
-export function picksMessages(words: unknown, things: TvThing[], when: string) {
+/** @param {unknown} words @param {TvThing[]} things @param {string} when */
+export function picksMessages(words, things, when) {
   const list = things
     .slice(0, MAX_THINGS)
     .map((t, i) => `${i + 1}. ${line(t.title, 90)} (${[line(t.kind, 20), line(t.about, 120)].filter(Boolean).join('; ')})`)
@@ -34,20 +37,23 @@ export function picksMessages(words: unknown, things: TvThing[], when: string) {
   ];
 }
 
-/** The answer as places in the list (from 0) and the reason, or null when it isn't an answer. */
-export function readPicks(text: unknown, count: number): { picks: number[]; why: string } | null {
+/**
+ * The answer as places in the list (from 0) and the reason, or null when it isn't an answer.
+ * @param {unknown} text @param {number} count @returns {{ picks: number[], why: string } | null}
+ */
+export function readPicks(text, count) {
   const s = String(text || '').replace(/<think>[\s\S]*?<\/think>/g, '');
   const m = /\{[^{}]*"picks"[^{}]*\}/.exec(s);
   if (!m) return null;
-  let o: any;
+  let o;
   try {
     o = JSON.parse(m[0]);
   } catch {
     return null;
   }
   if (!Array.isArray(o.picks)) return null;
-  const picks = [...new Set(o.picks.map((n: unknown) => Number(n) - 1))].filter(
-    (n): n is number => Number.isInteger(n) && (n as number) >= 0 && (n as number) < Math.min(count, MAX_THINGS),
+  const picks = [...new Set(o.picks.map((n) => Number(n) - 1))].filter(
+    (n) => Number.isInteger(n) && n >= 0 && n < Math.min(count, MAX_THINGS),
   );
   return { picks: picks.slice(0, MAX_PICKS), why: line(o.why, 140) };
 }

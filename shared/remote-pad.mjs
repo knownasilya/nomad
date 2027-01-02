@@ -10,6 +10,7 @@
 //     PAD { buttons, x, y, x2, y2 }    everything held now, on each change. The whole state, so a
 //                                      late or lost frame never leaves a button stuck
 //     TEXT { text, done }              the whole text of the field in use; done presses Enter
+//     SAY { text }                     something the user said, for TV mode to do
 //     VOLUME { by }                    -1..1, louder or quieter
 //     TV {}                            show TV mode
 //     BYE {}                           done
@@ -27,6 +28,7 @@ export const REMOTE = Object.freeze({
   USE: 'use',
   PAD: 'pad',
   TEXT: 'text',
+  SAY: 'say',
   VOLUME: 'volume',
   TV: 'tv',
   BYE: 'bye',
@@ -59,6 +61,10 @@ export function decodeRemote(f) {
       return padFrame(f);
     case REMOTE.TEXT:
       return typeof f.text === 'string' ? { t: f.t, text: str(f.text, MAX_TEXT), done: f.done === true } : null;
+    case REMOTE.SAY: {
+      const text = str(f.text, MAX_TEXT).trim();
+      return text ? { t: f.t, text } : null;
+    }
     case REMOTE.VOLUME:
       return Number.isFinite(f.by) ? { t: f.t, by: axis(f.by) } : null;
     case REMOTE.TV:

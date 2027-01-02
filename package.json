@@ -19,6 +19,7 @@
     "build:note-editor": "node scripts/build-note-editor.mjs",
     "build:canvas": "node scripts/build-canvas.mjs",
     "build:page-input": "node scripts/build-page-input.mjs",
+    "build:guest-page": "node scripts/build-guest-page.mjs",
     "build:doc-viewer": "node scripts/build-doc-viewer.mjs",
     "build:tv-page": "node scripts/build-tv-page.mjs",
     "build:code-editor": "node scripts/build-code-editor.mjs",

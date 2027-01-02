@@ -142,6 +142,12 @@ function bundleApplication() {
       exports: true,
       minify: true,
     }),
+    // The worker its own reader runs in, for AVI, WMV and DTS (js/formats/engine/; js/film.wasm is committed).
+    bundle(p(userlandDir, 'assets/js/formats/engine/worker.ts'), p(userlandDir, 'assets/js/film-engine.build.js'), {
+      browserify: true,
+      format: 'iife',
+      minify: true,
+    }),
     // nomad://tv, TV mode (ADR-0063).
     bundle(p(userlandDir, 'tv/js/main.ts'), p(userlandDir, 'tv/js/main.build.js'), {
       browserify: true,

@@ -7,17 +7,32 @@ import ActionSheet from './ActionSheet'
 import Icon, { type IconName } from './Icon'
 import IconButton from './IconButton'
 import KeyboardInset from './KeyboardInset'
+import DictationButton from './DictationButton'
 import ScreenHeader from './ScreenHeader'
 import Tabs from './Tabs'
 import ToastHost from './ToastHost'
 import { useTheme, radius, space, touch, type Theme } from '../lib/theme'
 import { toast } from '../lib/toast'
+import { dictationUnavailable, useDictation } from '../lib/useDictation'
+import { createHaptics, HAPTICS_KEY, type Feel, type Haptics } from '../lib/haptics'
+import NomadHaptics from '../modules/nomad-haptics'
 import { padLayout, padState, samePad, turned, type PadState, type Touch } from '../lib/gamePad'
 import type { Backend, RemoteComputer } from '../lib/useBackend'
 
 const LAST = 'hb:remote-computer'
 const SEND_EVERY_MS = 33 // a moving stick; a button always goes at once
 const TAP_MS = 60 // the shortest press sent: a game looks at its buttons once a frame
+
+// Without the module (an older build), React Native's plain buzz.
+const CLICK_MS: Record<Feel, number> = { press: 12, release: 5, edge: 6 }
+const motor = NomadHaptics ?? {
+  feel: (kind: Feel) => Vibration.vibrate(CLICK_MS[kind]),
+  rumble: (ms: number) => Vibration.vibrate(ms),
+  stop: () => Vibration.cancel()
+}
+
+// A tablet may have no motor.
+const canShake = (() => { try { return NomadHaptics ? NomadHaptics.motor().has : Platform.OS !== 'web' } catch { return false } })()
 
 interface Props {
   visible: boolean
@@ -47,14 +62,29 @@ function RemoteScreen ({ onClose, remote, onRemote, onOpenDevices }: Props) {
   const [choosing, setChoosing] = useState(false)
   const [typing, setTyping] = useState(false)
   const [keyboard, setKeyboard] = useState(0)
+  const [speaking, setSpeaking] = useState(false)
   const last = useRef<string | null>(null)
-  const press = usePresses(remote)
+  const haptics = useMemo(() => createHaptics(motor), [])
+  const [feels, setFeels] = useState(true)
+  const press = usePresses(remote, haptics)
+
+  useEffect(() => {
+    AsyncStorage.getItem(HAPTICS_KEY).then((v) => { if (v === 'off') { haptics.setOn(false); setFeels(false) } }, () => {})
+    return () => haptics.stop()
+  }, [haptics])
+  const toggleFeels = () => {
+    haptics.setOn(!feels)
+    if (!feels) haptics.press()
+    setFeels(!feels)
+    AsyncStorage.setItem(HAPTICS_KEY, feels ? 'off' : 'on').catch(() => {})
+    toast(feels ? 'Vibration off' : 'Vibration on')
+  }
 
   useEffect(() => {
     let gone = false
     const stop = onRemote((e) => {
       if (e.kind === 'computers') setComputers(e.computers)
-      else if (e.kind === 'rumble' && e.ms) Vibration.vibrate(Math.max(20, Math.min(1000, e.ms)))
+      else if (e.kind === 'rumble') haptics.rumble(e.ms, e.strong)
     })
     AsyncStorage.getItem(LAST).catch(() => null).then(async (v) => {
       last.current = v
@@ -96,9 +126,12 @@ function RemoteScreen ({ onClose, remote, onRemote, onOpenDevices }: Props) {
         title={current ? current.name : 'Remote'}
         subtitle={working ? (screen?.title || (tv ? 'TV mode' : 'Nothing open')) : undefined}
         onBack={onClose}
-        actions={ready.length > 1 ? [{ icon: 'desktop', label: 'Use another screen', onPress: () => setChoosing(true) }] : undefined}
+        actions={ready.length > 1 ? [{ icon: 'desktop' as IconName, label: 'Use another screen', onPress: () => setChoosing(true) }] : []}
+        right={working && canShake
+          ? <IconButton label={feels ? 'Turn vibration off' : 'Turn vibration on'} onPress={toggleFeels}><Shakes on={feels} s={s} t={t} /></IconButton>
+          : null}
       />
-      {working ? <Tabs tabs={[{ key: 'remote', label: 'Remote' }, { key: 'pad', label: 'Controller' }]} value={tab} onChange={(k) => { press.letGo(); setTyping(false); setTab(k) }} /> : null}
+      {working ? <Tabs tabs={[{ key: 'remote', label: 'Remote' }, { key: 'pad', label: 'Controller' }]} value={tab} onChange={(k) => { press.letGo(); setTyping(false); setSpeaking(false); setTab(k) }} /> : null}
 
       {!working
         ? <NoComputer computers={computers} current={current} onOpenDevices={onOpenDevices} s={s} t={t} />
@@ -106,7 +139,9 @@ function RemoteScreen ({ onClose, remote, onRemote, onOpenDevices }: Props) {
           ? <Controller press={press} s={s} t={t} />
           : (
             <View style={[s.remote, keyboard ? { paddingBottom: keyboard } : null]}>
-              {typing
+              {speaking
+                ? <Speaking name={current!.name} remote={remote} onDone={() => setSpeaking(false)} s={s} t={t} />
+                : typing
                 ? <Typing name={current!.name} field={field} tv={tv} remote={remote} onDone={() => setTyping(false)} s={s} t={t} />
                 : <>
                   {field ? (
@@ -126,6 +161,12 @@ function RemoteScreen ({ onClose, remote, onRemote, onOpenDevices }: Props) {
                   </View>
                   <View style={s.row}>
                     <PadKey button='back' icon='arrow-left' label='Back' text='Back' style={s.key} press={press} s={s} t={t} />
+                    {canSpeak ? (
+                      <Pressable style={s.key} onPress={() => { press.letGo(); setSpeaking(true) }} android_ripple={{ color: t.ripple }} accessibilityRole='button'>
+                        <Icon name='microphone' size={20} color={t.text} />
+                        <Text style={s.keyText}>Speak</Text>
+                      </Pressable>
+                    ) : null}
                     <PadKey button='home' icon='tv' label='TV mode' text='TV mode' style={s.key} press={press} s={s} t={t} />
                     <Pressable style={s.key} onPress={openTyping} android_ripple={{ color: t.ripple }} accessibilityRole='button'>
                       <Icon name={tv && !field ? 'search' : 'keyboard'} size={20} color={t.text} />
@@ -162,7 +203,7 @@ type Styles = ReturnType<typeof makeStyles>
 type Presses = ReturnType<typeof usePresses>
 
 // Everything held, sent whole on each change.
-function usePresses (remote: Backend['remote']) {
+function usePresses (remote: Backend['remote'], haptics: Haptics) {
   const ref = useRef({ held: new Map<string, number>(), stick: { x: 0, y: 0 }, sent: 0, later: null as ReturnType<typeof setTimeout> | null, buttons: '' })
   const send = useCallback(() => {
     const r = ref.current
@@ -179,12 +220,13 @@ function usePresses (remote: Backend['remote']) {
     down (button: string) {
       if (ref.current.held.has(button)) return
       ref.current.held.set(button, Date.now())
-      Vibration.vibrate(12)
+      haptics.press()
       send()
     },
     up (button: string) {
       const at = ref.current.held.get(button)
       if (at === undefined) return
+      haptics.release()
       const short = TAP_MS - (Date.now() - at)
       const let_ = () => { if (ref.current.held.get(button) === at) { ref.current.held.delete(button); send() } }
       if (short > 0) setTimeout(let_, short)
@@ -192,6 +234,7 @@ function usePresses (remote: Backend['remote']) {
     },
     stick (x: number, y: number) {
       ref.current.stick = { x, y }
+      haptics.stick(x, y)
       send()
     },
     letGo () {
@@ -199,7 +242,7 @@ function usePresses (remote: Backend['remote']) {
       ref.current.stick = { x: 0, y: 0 }
       send()
     }
-  }), [send])
+  }), [send, haptics])
 }
 
 // A button of the Remote tab. Held as long as it's touched, so a direction repeats.
@@ -247,6 +290,57 @@ function Typing ({ name, field, tv, remote, onDone, s, t }: { name: string; fiel
         {text ? <IconButton icon='times-circle' label='Clear' onPress={() => change('')} /> : null}
         <IconButton icon='check' label='Done' color={t.accent} onPress={() => { remote('text', { text, done: true }); onDone() }} />
       </View>
+    </View>
+  )
+}
+
+// A phone that shakes, or doesn't: Font Awesome 5 has no icon for it.
+function Shakes ({ on, s, t }: { on: boolean; s: Styles; t: Theme }) {
+  const c = on ? t.text : t.textDim
+  return (
+    <View style={s.shakes}>
+      {on ? <><View style={[s.shake, s.shakeOuter, { backgroundColor: c }]} /><View style={[s.shake, { backgroundColor: c }]} /></> : null}
+      <Icon name='mobile-alt' size={18} color={c} />
+      {on ? <><View style={[s.shake, { backgroundColor: c }]} /><View style={[s.shake, s.shakeOuter, { backgroundColor: c }]} /></> : <View style={[s.slash, { backgroundColor: c, borderColor: t.bg }]} />}
+    </View>
+  )
+}
+
+const canSpeak = (() => { try { return !dictationUnavailable() } catch { return false } })()
+const QUIET_MS = 1500 // after the last word, as TV mode's own microphone
+
+// What's said here goes to TV mode on the screen, which does it or looks for it. Recognized on the phone
+// (lib/useDictation.ts), so only the words leave it.
+function Speaking ({ name, remote, onDone, s, t }: { name: string; remote: Backend['remote']; onDone: () => void; s: Styles; t: Theme }) {
+  const [text, setText] = useState('')
+  const d = useDictation({ value: text, onChange: setText })
+  const was = useRef('idle')
+  const ending = useRef(false)
+  const said = useRef('')
+  said.current = text
+  useEffect(() => { d.start() }, [])
+  // It ended, or never began: the phone asked for something and heard no.
+  useEffect(() => {
+    if (d.state === 'idle' && was.current !== 'idle') {
+      const words = said.current.trim()
+      if (words) remote('say', { text: words })
+      else if (was.current !== 'preparing') toast('I didn’t hear anything')
+      onDone()
+    }
+    was.current = d.state
+  }, [d.state])
+  useEffect(() => {
+    if (d.state !== 'listening' || ending.current) return
+    const timer = setTimeout(() => { ending.current = true; void d.stop() }, text ? QUIET_MS : 8000)
+    return () => clearTimeout(timer)
+  }, [d.state, text])
+  return (
+    <View style={s.speaking}>
+      <Text style={s.speakingText} accessibilityLiveRegion='polite'>{text || d.hint || 'Getting ready…'}</Text>
+      <Text style={[s.emptyText, text ? s.unseen : null]} accessibilityElementsHidden={!!text} importantForAccessibility={text ? 'no' : 'auto'}>Try “Play” and a film’s name, “Show my music”, “Pause” or “Skip two minutes”.</Text>
+      <DictationButton d={d} size={28} />
+      <Text style={s.typingLabel}>To {name}</Text>
+      <Pressable style={s.cancel} onPress={() => { said.current = ''; setText(''); if (d.active) d.cancel(); else onDone() }} android_ripple={{ color: t.ripple }} accessibilityRole='button'><Text style={s.keyText}>Cancel</Text></Pressable>
     </View>
   )
 }
@@ -360,7 +454,10 @@ function makeStyles (t: Theme) {
     key: { flex: 1, height: 64, borderRadius: radius.lg, backgroundColor: t.surface, borderWidth: 1, borderColor: t.border, alignItems: 'center', justifyContent: 'center', gap: 4, overflow: 'hidden' },
     keyText: { color: t.textDim, fontSize: 12, fontWeight: '500' },
     volume: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', height: 56, paddingHorizontal: space.md, borderRadius: radius.lg, backgroundColor: t.surface, borderWidth: 1, borderColor: t.border },
-    typing: { flex: 1, justifyContent: 'flex-end', gap: space.sm },
+    speaking: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: space.xl, paddingHorizontal: space.xl },
+  speakingText: { color: t.text, fontSize: 24, lineHeight: 32, fontWeight: '600', textAlign: 'center' },
+  cancel: { minHeight: touch, paddingHorizontal: space.xl, alignItems: 'center', justifyContent: 'center', borderRadius: radius.md, overflow: 'hidden', borderWidth: StyleSheet.hairlineWidth, borderColor: t.border },
+  typing: { flex: 1, justifyContent: 'flex-end', gap: space.sm },
     typingLabel: { color: t.textDim, fontSize: 13 },
     typingRow: { flexDirection: 'row', alignItems: 'center', borderRadius: radius.md, borderWidth: 1, borderColor: t.accent, backgroundColor: t.inputBg, paddingLeft: space.md },
     input: { flex: 1, minHeight: 52, color: t.text, fontSize: 17, ...(Platform.OS === 'web' ? { outlineStyle: 'none' } as object : null) },
@@ -376,6 +473,11 @@ function makeStyles (t: Theme) {
     turnHint: { position: 'absolute', textAlign: 'center', color: t.textMuted, fontSize: 12 },
     empty: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: space.xl, gap: space.md },
     emptyTitle: { color: t.text, fontSize: 18, fontWeight: '600', textAlign: 'center' },
+    unseen: { opacity: 0 },
+    shakes: { flexDirection: 'row', alignItems: 'center', gap: 2.5 },
+    shake: { width: 2, height: 11, borderRadius: 1 },
+    shakeOuter: { height: 6 },
+    slash: { position: 'absolute', left: -6, top: 7, width: 25, height: 5, borderWidth: 1.5, borderRadius: 3, transform: [{ rotate: '45deg' }] },
     emptyText: { color: t.textDim, fontSize: 15, lineHeight: 21, textAlign: 'center', maxWidth: 340 },
     emptyBtn: { minHeight: touch, paddingHorizontal: space.lg, borderRadius: radius.md, backgroundColor: t.accent, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
     emptyBtnText: { color: t.onAccent, fontSize: 15, fontWeight: '600' }

@@ -2,6 +2,8 @@ import RPC from 'bare-rpc'
 import http from 'bare-http1'
 import URL from 'bare-url'
 import fs from 'bare-fs'
+import net from 'bare-tcp'
+import os from 'bare-os'
 import b4a from 'b4a'
 import { join } from 'bare-path'
 import Corestore from 'corestore'
@@ -37,6 +39,10 @@ import { createInvites } from './lib/invites.mjs'
 import { createPhoneSessions } from './lib/sessions.mjs'
 import Protomux from 'protomux'
 import c from 'compact-encoding'
+import { createGuestPads } from '../../shared/guest-pads.mjs'
+import { GUEST_PAGE } from '../../shared/guest-page.mjs'
+import { gamepadShape } from '../../shared/remote-pad.mjs'
+import { picksMessages, readPicks } from '../../shared/tv-picks.mjs'
 import { createDevicePresence } from '../../shared/device-presence.mjs'
 import * as deviceActivity from '../../shared/device-activity.mjs'
 import { createLogStore } from './lib/log-store.mjs'
@@ -428,6 +434,20 @@ const remotePad = (onTv ? createRemoteScreen : createRemotePad)({
   ownName: async () => (await liveNotes.me()).name,
   emit: (event) => send(RPC_REMOTE_EVENT, event)
 })
+// Guests' phones as controllers for the game on a TV (ADR-0066). The UI gives them only to a game
+// (app/index.tsx), and the phone's own screens never see them.
+const guestPads = createGuestPads({
+  net,
+  b4a,
+  page: GUEST_PAGE,
+  interfaces: () => os.networkInterfaces(),
+  random: (n) => b4a.toString(hcrypto.randomBytes(n), 'hex'),
+  emit (e) {
+    if (e.kind === 'pad') send(RPC_REMOTE_EVENT, { kind: 'guest', id: e.id, name: e.name, pad: gamepadShape({ ...e.pad, id: e.id, name: e.name }) })
+    else if (e.kind === 'gone') send(RPC_REMOTE_EVENT, { kind: 'gone', id: e.id })
+    else send(RPC_REMOTE_EVENT, { kind: 'guests' })
+  }
+})
 // nomad.peersockets for drive pages (lib/peersockets.mjs), on desktop's wire. A room proves this
 // phone writes the drive with the drive's own Autobase, the one the page's tab opened.
 const peersockets = createPeersockets({
@@ -707,7 +727,10 @@ async function handleNoteLive (msg) {
 // This phone as a remote. 'pad' is each button press, so it gets no reply.
 async function handleRemote (msg) {
   try {
-    const value = await remotePad.handle(msg)
+    if (msg.action === 'screen') guestPads.setGame(msg.screen === 'page' ? String(msg.title || 'a game').slice(0, 80) : '')
+    if (msg.action === 'again') guestPads.again()
+    const guest = msg.action === 'rumble' && String(msg.id).startsWith('guest:')
+    const value = guest ? guestPads.rumble(msg.id, msg.ms, msg.strong) : await remotePad.handle(msg)
     if (msg.action !== 'pad') send(RPC_REMOTE_RESULT, { reqId: msg.reqId, ok: true, value })
   } catch (err) {
     if (msg.action !== 'pad') send(RPC_REMOTE_RESULT, { reqId: msg.reqId, ok: false, message: err.message || String(err) })
@@ -1131,11 +1154,42 @@ const tv = createTv({
   onLate: vaultChanged
 })
 
+// Ask your AI on a TV, which has none: one of the user's computers answers over the AI Bridge. It's a
+// page's turn there with no tools, so it can read and change nothing.
+async function askForTv ({ words, things, when }) {
+  if (!Array.isArray(things) || !things.length) return { picks: [], why: '' }
+  const { signal, abort } = makeAbort()
+  let text = ''
+  let timer = null
+  const late = new Promise((resolve, reject) => {
+    timer = setTimeout(() => { abort(); reject(new Error('Your AI took too long to answer.')) }, 60e3)
+  })
+  try {
+    await Promise.race([late, aiBridge.requestRemoteChat({
+      messages: picksMessages(words, things, String(when || '')),
+      opts: { tools: false, think: false, maxTokens: 300 },
+      signal,
+      onChunk: (t) => { text += t },
+      onTool () {},
+      onReasoning () {},
+      onHeartbeat () {},
+      onPrompt: async () => false
+    })])
+  } finally { clearTimeout(timer) }
+  const got = readPicks(text, things.length)
+  if (!got) throw new Error('Your AI didn’t give an answer TV mode can use')
+  return got
+}
+const canAskForTv = async () => (await aiBridge.listRuntimes({ timeoutMs: 5000, again: true })).some((c) => c.older || c.runtimes?.some((r) => r.available))
+
 let addingTv = false
 async function handleTv (action, { space, ...args }) {
   if (action === 'page') return tv.page(args.dir)
   // Linked, but the Vault isn't open yet.
   if (action === 'linkCode') return vault || loadVaultKey() ? { linked: true } : tvLink.code(String(args.name || 'TV'))
+  if (action === 'players') return guestPads.state()
+  if (action === 'invitePlayers') return guestPads.start()
+  if (action === 'stopPlayers') return guestPads.stop()
   if (!vault) return loadVaultKey() ? { opening: true } : { unlinked: true }
   // On a phone: the TV whose code was scanned or typed becomes one of the user's Devices.
   if (action === 'add') {
@@ -1145,6 +1199,8 @@ async function handleTv (action, { space, ...args }) {
       return await addTv(args.code, { vault, swarm: manager.swarm, pairing: spaceLib.pairingFor(manager), lib: { Protomux, c, b4a, sodium } })
     } finally { addingTv = false }
   }
+  if (action === 'canAsk') return canAskForTv()
+  if (action === 'ask') return askForTv(args)
   if (action === 'home') return space ? tv.home(space, args.ns) : { opening: true }
   if (action === 'progress') return tv.progress(args.id)
   if (action === 'saveProgress') return tv.saveProgress(args.progress)

@@ -1,6 +1,9 @@
 package expo.modules.nomadtv
 
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.speech.SpeechRecognizer
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import android.util.Base64
@@ -27,6 +30,12 @@ class NomadTvModule : Module() {
 
   override fun definition() = ModuleDefinition {
     Name("NomadTv")
+    Events("onHeard")
+
+    Function("canListen") { SpeechRecognizer.isRecognitionAvailable(context) }
+    Function("listen") { lang: String -> main.post { ear.listen(context, lang) } }
+    Function("stopListening") { main.post { ear.stop() } }
+    Function("cancelListening") { main.post { ear.cancel() } }
 
     AsyncFunction("voices") { promise: Promise ->
       withEngine { engine ->
@@ -63,12 +72,16 @@ class NomadTvModule : Module() {
     }
 
     OnDestroy {
+      main.post { ear.cancel() }
       tts?.shutdown()
       tts = null
       ready = null
       jobs.keys.toList().forEach { fail(it, "Stopped") }
     }
   }
+
+  private val main = Handler(Looper.getMainLooper())
+  private val ear = Ear { kind, more -> sendEvent("onHeard", mapOf("kind" to kind) + more) }
 
   private val context
     get() = appContext.reactContext ?: throw Exceptions.ReactContextLost()

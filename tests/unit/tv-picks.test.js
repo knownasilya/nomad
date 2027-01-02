@@ -1,6 +1,6 @@
-// TV mode's Ask your AI: app/bg/ai/tv-picks.ts.
+// TV mode's Ask your AI: shared/tv-picks.mjs.
 import { describe, it, expect } from 'vitest'
-import { picksMessages, readPicks, MAX_PICKS, MAX_THINGS } from '../../app/bg/ai/tv-picks'
+import { picksMessages, readPicks, MAX_PICKS, MAX_THINGS } from '../../shared/tv-picks.mjs'
 
 describe('what the AI is asked', () => {
   it('lists the things on one line each, numbered, with what a card shows', () => {

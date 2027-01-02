@@ -12,8 +12,11 @@ import * as driveTemplates from '../../hyper/drive-templates';
 import fsAPI from './fs';
 import { completeText } from './ai';
 import { localRuntimeReachable } from '../../hyper/ai-bridge';
-import { picksMessages, readPicks, type TvThing } from '../../ai/tv-picks';
 import { DRIVE_TEMPLATES, isGameTemplate } from '../../../lib/drive-templates';
+import * as guestPads from '../../ui/guest-pads';
+import emitStream from 'emit-stream';
+import { EventEmitter } from 'events';
+import { picksMessages, readPicks } from '../../../../shared/tv-picks.mjs';
 import * as media from '../../../../shared/media.mjs';
 
 // Drives that are records about something, not an app to open on a TV.
@@ -87,13 +90,35 @@ export default {
 
   // The user's own AI picks from `things` for what they said. -> { picks: [places], why }, or null
   // with no AI here. This computer's AI only, as for topics and names.
-  async ask(words: unknown, things: TvThing[], when: unknown) {
+  async ask(words: unknown, things: any[], when: unknown) {
     if (!Array.isArray(things) || !things.length) return { picks: [], why: '' };
     const text = await completeText(picksMessages(words, things, String(when || '')), { maxTokens: 300, timeoutMs: 45e3 });
     if (text === null) return null;
     const got = readPicks(text, things.length);
     if (!got) throw new Error('Your AI didn’t give an answer TV mode can use');
     return got;
+  },
+
+  // Guests' phones as controllers (ADR-0066). -> { on, url, players: [{ id, name, color, here }] }
+  async players() {
+    return guestPads.state();
+  },
+
+  async invitePlayers() {
+    return guestPads.start();
+  },
+
+  async stopPlayers() {
+    guestPads.stop();
+  },
+
+  watchPlayers() {
+    const out = new EventEmitter();
+    const changed = () => out.emit('changed', {});
+    guestPads.events.on('changed', changed);
+    const stream = emitStream(out);
+    stream.on('close', () => guestPads.events.removeListener('changed', changed));
+    return stream;
   },
 
   async progress(id: unknown) {

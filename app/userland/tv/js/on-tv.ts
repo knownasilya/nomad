@@ -5,25 +5,9 @@
 //
 // nomad.tv.app is there only here: what a TV has that a computer doesn't.
 
-import qrcode from 'qrcode-generator';
 import { linkOf } from '../../../../shared/tv-link.mjs';
-
-let drawn: { code: string; el: SVGElement } | null = null;
-function qrOf(text: string): SVGElement {
-  const q = qrcode(0, 'M');
-  q.addData(text);
-  q.make();
-  const n = q.getModuleCount();
-  let d = '';
-  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) if (q.isDark(y, x)) d += `M${x} ${y}h1v1h-1z`;
-  const el = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-  el.setAttribute('viewBox', `0 0 ${n} ${n}`);
-  el.setAttribute('role', 'img');
-  el.setAttribute('aria-label', 'QR code to scan with your phone');
-  el.setAttribute('shape-rendering', 'crispEdges');
-  el.innerHTML = `<path d="${d}"/>`;
-  return el;
-}
+import { Ear } from './ear';
+import { qrOf } from './qr';
 
 const w = window as any;
 const waiting = new Map<number, { resolve(v: any): void; reject(e: Error): void }>();
@@ -49,23 +33,31 @@ w.__tvEvent = (name: string) => changes.dispatchEvent(new Event(name));
 
 const bytesOf = (base64: string) => Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
 
-// A file's loopback address while its pieces are read, so each piece isn't another stream.
-const urls = new Map<string, Promise<string>>();
-async function piece(id: string, start: number) {
-  if (!urls.has(id)) urls.set(id, call('assetStream', { id }).then((s) => s?.url || ''));
-  const url = await urls.get(id)!;
-  if (!url) {
-    urls.delete(id);
+// A file's loopback address while its pieces are read, so each piece isn't another stream. A film is
+// read in many places at once, its end among the first, so it is given back once nothing has read it for a while.
+const PIECE = 4 * 1024 * 1024;
+const KEEP_MS = 60_000;
+const urls = new Map<string, { url: Promise<string>; timer: any }>();
+function giveBack(id: string) {
+  const u = urls.get(id);
+  if (!u) return;
+  urls.delete(id);
+  clearTimeout(u.timer);
+  void u.url.then((url) => url && call('endAssetStream', { token: url.split('/').pop() })).catch(() => {});
+}
+async function piece(id: string, start: number, length: number) {
+  let u = urls.get(id);
+  if (!u) urls.set(id, (u = { url: call('assetStream', { id }).then((s) => s?.url || ''), timer: 0 }));
+  clearTimeout(u.timer);
+  u.timer = setTimeout(giveBack, KEEP_MS, id);
+  const url = await u.url;
+  const res = url ? await fetch(url, { headers: { Range: `bytes=${start}-${start + length - 1}` } }) : null;
+  if (!res?.ok) {
+    giveBack(id);
     return null;
   }
-  const res = await fetch(url, { headers: { Range: `bytes=${start}-${start + 4 * 1024 * 1024 - 1}` } });
   const size = Number(res.headers.get('Content-Range')?.split('/')[1] ?? res.headers.get('Content-Length') ?? 0);
-  const data = res.ok ? await res.arrayBuffer() : new ArrayBuffer(0);
-  if (!res.ok || start + data.byteLength >= size) {
-    urls.delete(id);
-    void call('endAssetStream', { token: url.split('/').pop() });
-  }
-  return { size, data };
+  return { size, data: await res.arrayBuffer() };
 }
 
 // The WAV the TV's voice made, as what nomad.speech.say gives: its samples and their rate.
@@ -99,12 +91,21 @@ w.nomad = {
     forgetProgress: (id: string) => call('forgetProgress', { id }),
     addGame: (id: string) => call('addGame', { id }),
     gameCover: (id: string) => call('gameCover', { id }),
-    canAsk: async () => false,
+    // One of the user's computers answers.
+    canAsk: () => call('canAsk'),
+    ask: (words: string, things: any[], when: string) => call('ask', { words, things, when }),
+    players: () => call('players'),
+    invitePlayers: () => call('invitePlayers'),
+    stopPlayers: () => call('stopPlayers'),
+    watchPlayers: () => changes,
     app: {
       /** { code, ms } to type on a computer, or { linked: true }. */
       linkCode: () => call('linkCode'),
       /** The code as a QR code a phone's camera opens. */
-      qr: (code: string) => (drawn?.code === code ? drawn.el : (drawn = { code, el: qrOf(linkOf(code)) }).el),
+      qr: (code: string) => qrOf(linkOf(code)),
+      /** Whether the TV has a speech recognizer, and what listens with it in place of Dictation. */
+      canListen: () => call('canListen'),
+      ear: (host: any) => new Ear(host, call),
       /** A game or an app, over TV mode. */
       open: (url: string, title: string) => call('open', { url, title }),
       spaces: () => call('spaces'), // [{ id, name, color, on }]
@@ -121,7 +122,7 @@ w.nomad = {
   },
   vault: {
     listNotes: () => call('listNotes'),
-    assetChunk: (id: string, { start = 0 } = {}) => piece(id, start),
+    assetChunk: (id: string, { start = 0, length = PIECE } = {}) => piece(id, start, Math.min(length, PIECE)),
     assetData: (id: string) => call('assetThumb', { id }),
     assetStream: (id: string) => call('assetStream', { id }),
     endAssetStream: (token: string) => call('endAssetStream', { token }),
@@ -137,11 +138,6 @@ w.nomad = {
     warm: async () => {},
     prepare: async () => {},
     stopDownload: async () => {},
-    watch: () => Object.assign(new EventTarget(), { close() {} }),
-  },
-  // A TV's remote keeps its microphone for the TV's own assistant.
-  dictation: {
-    status: async () => ({ supported: false }),
     watch: () => Object.assign(new EventTarget(), { close() {} }),
   },
 };

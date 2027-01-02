@@ -1127,8 +1127,22 @@ async function loadModelView() {
 // A film plays as it is, or through js/formats/ when Chromium can't read it or its sound.
 async function renderFilm(node, a, f) {
   const film = await openFilm(a.id, f.url, node, (why) => node.replaceWith(noPreview(a, f, why.replace(/\.$/, ''))))
-  readers.set(node, { destroy: film.close })
+  let own = null // the subtitles inside it
+  readers.set(node, { destroy: () => { own?.close(); film.close(); own = { close () {} } } })
   node.src = film.url
+  film.subtitles(() => null).then((subs) => {
+    if (!subs) return
+    if (own) return subs.close() // closed meanwhile
+    own = subs
+    // In the player's own menu. Ones that are pictures show in TV mode only.
+    const words = subs.list.flatMap((s, i) => (s.picture ? [] : [i]))
+    const tracks = words.map((i) => subs.trackOf(i))
+    for (const t of tracks) t.mode = 'disabled'
+    node.textTracks.addEventListener('change', () => {
+      const at = tracks.findIndex((t) => t.mode === 'showing')
+      subs.show(at < 0 ? -1 : words[at]).catch(() => say('Those subtitles couldn’t be read'))
+    })
+  }, (err) => console.warn('[subtitles]', err))
   if (film.note) say(film.note)
 }
 

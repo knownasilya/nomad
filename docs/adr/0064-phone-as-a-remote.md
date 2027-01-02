@@ -34,8 +34,14 @@ to the computer through the Vault.
 
 ## Consequences
 
-- A guest's phone can't join a game: it isn't one of the user's Devices. That needs a way in that grants
-  only a game, for an evening, and is left for later.
+- A guest's phone isn't one of the user's Devices, so it can't use this link. ADR-0066 lets it into a game.
 - A page that needs a real key press or click to do something (full screen, sound in a browser set to ask)
   doesn't count a phone's press as one.
 - The computer must be awake with Nomad running.
+
+## Amendment 1 (2027-01-02): Speak, and vibration
+
+- **Speak** on the Remote turns what the user says into words on the phone (TinyASR, as its dictation) and sends the
+  words, `SAY`. TV mode does them as if they were said to it, and comes in front first. An older Nomad ignores the frame.
+- The phone shakes lightly for each button it presses, and as long and as strongly as a game asks with
+  `nomad.input.rumble`. A switch on the screen turns both off.

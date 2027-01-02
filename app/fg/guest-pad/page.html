@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="%CSP%">
+<meta name="theme-color" content="#16171a">
+<link rel="icon" href="data:,">
+<title>Game controller</title>
+<style>
+:root { color-scheme: dark; --me: #4dabf7; }
+* { box-sizing: border-box; margin: 0; }
+html, body { height: 100%; overflow: hidden; overscroll-behavior: none; }
+body { background: #16171a; color: #f2f2f3; font: 17px/1.45 system-ui, sans-serif; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
+[hidden] { display: none !important; }
+#card { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; padding: max(24px, env(safe-area-inset-top)) 24px max(24px, env(safe-area-inset-bottom)); overflow: auto; }
+#card form { width: 100%; max-width: 360px; display: grid; gap: 14px; margin: auto; }
+h1 { font-size: 26px; line-height: 1.2; font-weight: 650; text-wrap: balance; }
+#card p { color: #b6b8bd; }
+label { font-weight: 550; margin-top: 8px; }
+input { width: 100%; height: 52px; padding: 0 16px; font: inherit; font-size: 18px; color: inherit; background: #23252a; border: 1px solid #5b5e66; border-radius: 10px; -webkit-user-select: text; user-select: text; }
+button { height: 52px; font: inherit; font-weight: 600; color: #0e1013; background: #f2f2f3; border: 0; border-radius: 10px; }
+input:focus-visible, button:focus-visible { outline: 3px solid #4dabf7; outline-offset: 2px; }
+#pad { position: fixed; inset: 0; touch-action: none; }
+#turn { position: absolute; transform-origin: 0 0; }
+#turn > * { position: absolute; }
+.o { border-radius: 50%; display: flex; align-items: center; justify-content: center; }
+.base { background: #1f2126; border: 2px solid #3a3d44; }
+.top { background: var(--me); }
+.b { background: #2b2e34; border: 2px solid #4a4e57; font-weight: 650; }
+.b.on { background: var(--me); border-color: var(--me); color: #0e1013; }
+#who { left: 31%; right: 31%; text-align: center; font-size: 15px; color: #b6b8bd; text-wrap: balance; }
+#who b { display: block; font-size: 18px; font-weight: 600; color: var(--me); }
+</style>
+</head>
+<body>
+<div id="card"><form>
+  <h1 id="title">Join the game</h1>
+  <p id="text">This phone becomes a game controller. Hold it on its side.</p>
+  <label id="ask" for="name">Your name</label>
+  <input id="name" maxlength="20" autocomplete="nickname" autocapitalize="words" spellcheck="false">
+  <button id="go">Join</button>
+</form></div>
+<div id="pad" role="application" aria-label="Game controller. Hold the phone on its side." hidden><div id="turn">
+  <div id="base" class="o base"></div><div id="top" class="o top"></div>
+  <div id="who" role="status"></div>
+</div></div>
+<script>%SCRIPT%</script>
+</body>
+</html>

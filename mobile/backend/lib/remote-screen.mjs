@@ -11,6 +11,7 @@ import { REMOTE, REMOTE_PROTOCOL, PAD_SILENT_MS, decodeRemote, gamepadShape, new
  * ownName()       what the Vault calls this TV
  * emit(event)     to the UI: { kind: 'phone', name } a phone is in use now | { kind: 'pad', id, pad, pressed }
  *                 | { kind: 'gone', id } | { kind: 'text', text, done } | { kind: 'volume', by } | { kind: 'tv' }
+ *                 | { kind: 'say', text } for TV mode to do
  */
 export function createRemoteScreen ({ makeLink, ownName, emit }) {
   const phones = new Map() // Device key -> { name, pad, at }
@@ -42,6 +43,7 @@ export function createRemoteScreen ({ makeLink, ownName, emit }) {
     if (f.t === REMOTE.USE) greet(key)
     else if (f.t === REMOTE.TV) emit({ kind: 'tv' })
     else if (f.t === REMOTE.TEXT) emit({ kind: 'text', text: f.text, done: f.done })
+    else if (f.t === REMOTE.SAY) emit({ kind: 'say', text: f.text })
     else if (f.t === REMOTE.VOLUME) emit({ kind: 'volume', by: f.by })
     else if (f.t === REMOTE.PAD) {
       const pressed = newlyPressed(phone.pad.buttons, f.buttons)

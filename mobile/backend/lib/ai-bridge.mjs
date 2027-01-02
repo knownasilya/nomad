@@ -237,8 +237,11 @@ export function createAiBridge ({ swarm, getVault }) {
   // The runtimes and models each of the user's computers can answer with, for the AI panel's
   // picker (#312). One entry per computer that is ready to serve: { provider, device, active,
   // model, runtimes }, or { provider, device: null, older: true } for a Nomad too old to say.
-  async function listRuntimes ({ timeoutMs = 8000 } = {}) {
+  // `again` asks a computer that had no AI to share when it connected once more: a TV stays connected
+  // for days, and the user may turn sharing on, or start their AI, at any time.
+  async function listRuntimes ({ timeoutMs = 8000, again = false } = {}) {
     install()
+    if (again) for (const peer of peers.values()) if (peer.clientState === 'unavailable') peer.clientState = 'idle'
     const out = []
     await Promise.all([...peers.values()].map(async (peer) => {
       if (!(await ensureClientReady(peer))) return
