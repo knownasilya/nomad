@@ -135,6 +135,13 @@ function bundleApplication() {
       exports: true,
       minify: true,
     }),
+    // Films Chromium can't read or hear by itself (js/formats/), loaded when a film is opened.
+    bundle(p(userlandDir, 'assets/js/formats/index.ts'), p(userlandDir, 'assets/js/formats.build.js'), {
+      browserify: true,
+      format: 'es',
+      exports: true,
+      minify: true,
+    }),
     // nomad://tv, TV mode (ADR-0063).
     bundle(p(userlandDir, 'tv/js/main.ts'), p(userlandDir, 'tv/js/main.build.js'), {
       browserify: true,

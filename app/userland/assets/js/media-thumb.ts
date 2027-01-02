@@ -2,7 +2,8 @@
 // frame a moment in, or the cover in the song's own tags. For nomad://assets and TV mode.
 
 import { readTags } from '../../../../shared/media-tags.mjs';
-import { drawThumb, picture, toBase64 } from './thumbs.js';
+import { filmFrame } from './film';
+import { SIDE, drawThumb, picture, toBase64 } from './thumbs.js';
 
 declare const nomad: any;
 
@@ -55,6 +56,7 @@ export async function frameOf(url: string) {
     v.preload = 'auto';
     v.src = url;
     await once(v, 'loadeddata');
+    if (!v.videoWidth) throw new Error('no picture this computer can show');
     v.currentTime = Math.min(1, (v.duration || 0) / 3);
     await once(v, 'seeked');
     const blob = await drawThumb(v, v.videoWidth, v.videoHeight);
@@ -76,6 +78,11 @@ export async function mediaThumb(a: { id: string; kind: string }): Promise<strin
   if (!st?.url) throw new NotHere('Not on this computer yet');
   try {
     return await toBase64((await frameOf(st.url)).blob);
+  } catch (err) {
+    // One the browser can't open (MPEG-TS): a frame from the file itself.
+    const frame = await filmFrame(a.id, SIDE).catch(() => null);
+    if (!frame) throw err;
+    return await toBase64(await drawThumb(frame as any, frame.width, frame.height));
   } finally {
     nomad.vault.endAssetStream(st.url.split('/').pop()).catch(() => {});
   }

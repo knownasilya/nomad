@@ -3,6 +3,7 @@
 
 import { html, nothing } from 'lit';
 import { createRef, ref } from 'lit/directives/ref.js';
+import { openFilm, type OpenFilm } from '../../assets/js/film';
 import { songTags } from '../../assets/js/media-thumb';
 import { nextAfter, resumeAt, subtitlesFor, titleOf, toVtt } from '../../../../shared/media.mjs';
 import { colorsOf, icon } from './art';
@@ -29,6 +30,8 @@ export class Player {
   private subs: { id: string; label: string }[];
   private sub = -1;
   private by = ''; // who a song is by, and its album, from its own tags
+  private src = ''; // what plays: the file's stream, or a film put in a shape the browser reads
+  private film: OpenFilm | null = null;
   private subUrls = new Map<string, string>();
   private next: any;
   private error = '';
@@ -71,6 +74,19 @@ export class Player {
       if (this.closed) return s && nomad.vault.endAssetStream(s.url.split('/').pop());
       if (!s) throw new Error('This file isn’t on this computer yet. It comes from the device that added it.');
       this.url = s.url;
+      if (this.asset.kind === 'audio') this.src = s.url;
+      else {
+        // Some films need their sound or their wrapping changed as they play (../../assets/js/formats).
+        this.app.draw();
+        const film = await openFilm(this.asset.id, s.url, this.el!, (why) => {
+          this.error = why;
+          this.app.draw();
+        });
+        if (this.closed) return film.close();
+        this.film = film;
+        this.src = film.url;
+        if (film.note) this.app.toast(film.note);
+      }
     } catch (err: any) {
       this.error = err?.message || 'This file couldn’t be opened.';
     }
@@ -167,6 +183,7 @@ export class Player {
     clearTimeout(this.hideTimer);
     this.save(true);
     this.el?.pause();
+    this.film?.close();
     if (this.url) nomad.vault.endAssetStream(this.url.split('/').pop())?.catch?.(() => {});
     for (const u of this.subUrls.values()) URL.revokeObjectURL(u);
     const ms = navigator.mediaSession;
@@ -199,7 +216,7 @@ export class Player {
     this.error =
       code === 2
         ? 'This file stopped arriving. It comes from the device that added it, so that one needs to be on.'
-        : 'Nomad can’t play this file’s format. MP4 (H.264), WebM, MP3, M4A, FLAC and OGG files work.';
+        : 'Nomad can’t play this file’s format. MP4, MKV, WebM, MOV, MP3, M4A, FLAC and OGG files work.';
     this.app.draw();
   }
 
@@ -242,7 +259,7 @@ export class Player {
       ${this.url
         ? html`<video
             ${ref(this.media)}
-            src=${this.url}
+            src=${this.src || nothing}
             preload="auto"
             @loadedmetadata=${() => this.ready()}
             @click=${() => this.toggle()}

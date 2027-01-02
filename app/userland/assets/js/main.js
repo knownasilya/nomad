@@ -37,6 +37,7 @@ import { createReader } from './book/reader.js'
 import { safeHtml } from './safe-html.js'
 import { drawThumb, pdfThumb, bookThumb, picture as pictureOf } from './thumbs.js'
 import { mediaThumb, coverThumb, frameOf, NotHere } from './media-thumb.ts'
+import { openFilm } from './film.ts'
 import { readTags } from '../../../../shared/media-tags.mjs'
 import { showAiOrigins } from '../../app-stdlib/js/ai-origin.js'
 
@@ -961,8 +962,11 @@ function renderPreview(a, f) {
     node = el('img', { class: 'picture', src: f.url, alt: a.caption || a.name })
     node.addEventListener('error', () => node.replaceWith(noPreview(a, f, 'This picture can’t be shown here')))
   } else if (a.kind === 'video') {
-    node = el('video', { class: 'video', src: f.url, controls: true, preload: 'metadata', playsinline: true })
-    node.addEventListener('error', () => node.replaceWith(noPreview(a, f, 'This video can’t be played here')))
+    node = el('video', { class: 'video', controls: true, preload: 'metadata', playsinline: true })
+    const wont = (why) => node.replaceWith(noPreview(a, f, why || 'This video can’t be played here'))
+    node.addEventListener('error', () => wont())
+    if (f.token) renderFilm(node, a, f).catch((err) => wont(String(err?.message || err).replace(/\.$/, '')))
+    else node.src = f.url
   } else if (a.kind === 'audio') {
     node = el('div', { class: 'card audio' }, [
       thumbs.get(a.id) ? el('img', { class: 'song-cover', src: thumbs.get(a.id), alt: '' }) : el('div', { class: 'big-icon' }, [icon('music')]),
@@ -1118,6 +1122,14 @@ let modelView = null
 async function loadModelView() {
   if (!modelView) modelView = await import(/* @vite-ignore */ MODEL_URL)
   return modelView
+}
+
+// A film plays as it is, or through js/formats/ when Chromium can't read it or its sound.
+async function renderFilm(node, a, f) {
+  const film = await openFilm(a.id, f.url, node, (why) => node.replaceWith(noPreview(a, f, why.replace(/\.$/, ''))))
+  readers.set(node, { destroy: film.close })
+  node.src = film.url
+  if (film.note) say(film.note)
 }
 
 async function renderModel(node, a, blob) {
