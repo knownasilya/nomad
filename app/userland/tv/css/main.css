@@ -67,6 +67,7 @@ nav { display: flex; gap: calc(2 * var(--u)); margin-right: auto; min-width: 0; 
 .h-art.still { inset: 0; }
 .h-art .behind { position: absolute; inset: 0; filter: blur(calc(40 * var(--u))) brightness(0.55); transform: scale(1.15); }
 .h-art .sheetpic { position: absolute; right: 12%; top: calc(150 * var(--u)); width: auto; height: calc(460 * var(--u)); object-fit: contain; border-radius: calc(8 * var(--u)); box-shadow: 0 calc(20 * var(--u)) calc(60 * var(--u)) rgba(0, 0, 0, 0.6); }
+.h-art .sheetpic.album { height: calc(330 * var(--u)); }
 .h-art .plain .ic { position: absolute; right: 16%; top: 36%; width: calc(260 * var(--u)); height: calc(260 * var(--u)); opacity: 0.45; stroke-width: 1.2; }
 .h-shade { position: absolute; inset: 0; background: linear-gradient(90deg, #141414 25%, rgba(20, 20, 20, 0.75) 42%, rgba(20, 20, 20, 0) 68%), linear-gradient(0deg, #141414 2%, rgba(20, 20, 20, 0) 38%), linear-gradient(180deg, rgba(20, 20, 20, 0.8), rgba(20, 20, 20, 0) 24%); }
 .h-art.still + .h-shade { background: linear-gradient(90deg, rgba(20, 20, 20, 0.92) 20%, rgba(20, 20, 20, 0.5) 55%, rgba(20, 20, 20, 0) 80%), linear-gradient(0deg, #141414 2%, rgba(20, 20, 20, 0) 38%), linear-gradient(180deg, rgba(20, 20, 20, 0.8), rgba(20, 20, 20, 0) 24%); }

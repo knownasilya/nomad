@@ -88,14 +88,14 @@ for (const [name, m] of [['shared', as], ['phone', phone]]) {
     })
 
     it('says which files a thumbnail can still be made for', () => {
-      expect(m.THUMB_KINDS).toEqual(['image', 'video', 'pdf', 'book', 'model'])
+      expect(m.THUMB_KINDS).toEqual(['image', 'video', 'audio', 'pdf', 'book', 'model'])
       expect(m.needsThumb({ mime: 'model/gltf-binary', name: 'gear.glb' })).toBe(true)
       expect(m.needsThumb({ kind: 'pdf' })).toBe(true)
       expect(m.needsThumb({ kind: 'book', thumb: false })).toBe(true)
       expect(m.needsThumb({ mime: 'video/mp4', name: 'trip.mp4' })).toBe(true)
       expect(m.needsThumb({ kind: 'image', thumb: true })).toBe(false)
       expect(m.needsThumb({ kind: 'markdown' })).toBe(false)
-      expect(m.needsThumb({ kind: 'audio' })).toBe(false)
+      expect(m.needsThumb({ kind: 'audio' })).toBe(true)
       expect(m.needsThumb(null)).toBe(false)
     })
 

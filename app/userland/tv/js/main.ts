@@ -8,9 +8,10 @@
 
 import { html, nothing, render } from 'lit';
 import { Dictation } from '../../../fg/shell-window/dictation';
-import { homeRows, matchSpoken, namedIn, playersText, progressText, duration, shelfOf, spokenCommand, titleOf, isStarted } from '../../../../shared/media.mjs';
+import { coverFileFor, homeRows, matchSpoken, namedIn, playersText, progressText, duration, shelfOf, spokenCommand, titleOf, isStarted } from '../../../../shared/media.mjs';
 import { noteTitle } from '../../../../shared/vault-apps.mjs';
 import { matchesWords, queryWords } from '../../app-stdlib/js/search-match.js';
+import { mediaThumb, NotHere } from '../../assets/js/media-thumb';
 import { LOGO, icon, plainArt } from './art';
 import { coverOf, thumbOf } from './files';
 import { Player } from './player';
@@ -49,6 +50,10 @@ export class App {
   private view: Player | Reader | null = null;
   private query = '';
   private thumbs = new Map<string, string>();
+  private wanted: any[] = []; // shown with no picture yet: one is made from the file, one at a time
+  private tried = new Set<string>(); // once a visit: some have none to give
+  private making = false;
+  private canKeep = false; // this computer can write the Space, so a picture made here is kept for all
   private still: { key: string; el: HTMLVideoElement | null; token: string } = { key: '', el: null, token: '' };
   private chooser: { title: string; items: Choice[] } | null = null;
   private note = '';
@@ -110,6 +115,7 @@ export class App {
       this.progress = home.progress;
       this.apps = home.apps;
       this.games = home.games;
+      this.canKeep = home.canAdd;
       this.assets = [
         ...home.assets,
         ...notes.notes
@@ -171,6 +177,7 @@ export class App {
     this.chooser = null;
     this.view?.close();
     this.view = null;
+    void this.makePictures();
     const m = /^(play|read|search)=(.*)$/s.exec(this.route);
     if (m && m[1] === 'search') this.query = m[2];
     else if (m) {
@@ -435,6 +442,11 @@ export class App {
     </button>`;
   }
 
+  /** The picture shown for a file, or ''. */
+  pictureOf(id: string) {
+    return this.thumbs.get(id) || '';
+  }
+
   private nameOf(a: any) {
     return a.note ? a.name : titleOf(a.name);
   }
@@ -482,10 +494,45 @@ export class App {
     </header>`;
   }
 
-  private art(a: any) {
+  // Pictures for the films and songs on screen that have none: a picture kept beside the file, a
+  // frame of the film, the cover in the song. Nothing is read while something plays.
+  private want(a: any) {
+    if (a.thumb || this.tried.has(a.id) || (a.kind !== 'video' && a.kind !== 'audio')) return;
+    this.tried.add(a.id);
+    this.wanted.push(a);
+    void this.makePictures();
+  }
+
+  private async makePictures() {
+    if (this.making) return;
+    this.making = true;
+    while (this.wanted.length && !this.view) {
+      const a = this.wanted.shift();
+      const beside = coverFileFor(a, this.assets);
+      try {
+        if (beside) {
+          const t = await thumbOf(beside.id);
+          if (t) this.thumbs.set(a.id, t);
+          else this.tried.delete(a.id);
+        } else {
+          const b64 = await mediaThumb(a);
+          if (b64) this.thumbs.set(a.id, `data:image/jpeg;base64,${b64}`);
+          if (b64 && this.canKeep) await nomad.vault.setAssetThumb(a.id, b64);
+        }
+        this.draw();
+      } catch (err) {
+        // Still on its way from another device: asked for again in a while.
+        if (err instanceof NotHere) setTimeout(() => this.tried.delete(a.id), 30_000);
+      }
+    }
+    this.making = false;
+  }
+
+  private art(a: any, big = false) {
     const t = this.thumbs.get(a.id);
-    const page = a.kind === 'pdf' || a.kind === 'book';
-    if (t && page) return html`<img class="behind" src=${t} alt="" /><img class="sheetpic" src=${t} alt="" />`;
+    if (!t) this.want(a);
+    const page = a.kind === 'pdf' || a.kind === 'book' || (big && a.kind === 'audio');
+    if (t && page) return html`<img class="behind" src=${t} alt="" /><img class="sheetpic ${a.kind === 'audio' ? 'album' : ''}" src=${t} alt="" />`;
     if (t) return html`<img src=${t} alt="" />`;
     return plainArt(this.nameOf(a), a.note ? 'note' : KIND_ICON[shelfOf(a)!] || 'film');
   }
@@ -595,7 +642,7 @@ export class App {
     if (a.kind === 'video') this.heroFrame(a, going ? p.at : 0);
     const frame = a.kind === 'video' && this.still.key.startsWith(`${a.id}@`) ? this.still.el : null;
     return html`<div class="hero">
-        <div class="h-art ${shelf === 'video' ? '' : 'still'}">${frame || this.art(a)}</div>
+        <div class="h-art ${shelf === 'video' ? '' : 'still'}">${frame || this.art(a, true)}</div>
         <div class="h-shade"></div>
       </div>
       ${this.top()}

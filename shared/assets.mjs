@@ -178,9 +178,9 @@ export function kindOf(mime, name = '') {
   return 'other'
 }
 
-// Kinds a thumbnail can be made for: a picture, a frame of a video, a PDF's first page, a book's
+// Kinds a thumbnail can be made for: a picture, a frame of a video, the cover in a song's tags, a PDF's first page, a book's
 // cover, a 3D model drawn from the front and a little above.
-export const THUMB_KINDS = ['image', 'video', 'pdf', 'book', 'model']
+export const THUMB_KINDS = ['image', 'video', 'audio', 'pdf', 'book', 'model']
 
 // An Asset with no thumbnail that one could be made for. A Device that can write the Space makes it
 // when it has the file (desktop as a tile shows, either one when the file is opened).

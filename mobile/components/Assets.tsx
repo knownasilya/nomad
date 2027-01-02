@@ -8,7 +8,7 @@ import * as Sharing from 'expo-sharing'
 import * as Clipboard from 'expo-clipboard'
 import { useTheme, radius, space as sp, type Theme } from '../lib/theme'
 import type { Backend, AssetRecord, AssetsList } from '../lib/useBackend'
-import { pickMedia, pickFiles, prepare, cachedFile, thumbOf, type PickedFile } from '../lib/assetFiles'
+import { pickMedia, pickFiles, prepare, cachedFile, thumbOf, coverThumb, type PickedFile } from '../lib/assetFiles'
 import docViewerHtml from '../lib/docViewerHtml'
 import * as as from '../lib/assetRules'
 import { assetLink, assetFolderLink, assetTagLink } from '../lib/itemLinks'
@@ -208,6 +208,8 @@ export default function Assets ({ visible, onClose, openAssetId, openFolder, ope
 
   const onViewable = useViewable(loadThumbs)
 
+  const coverOf = (id: string) => coverThumb(id, async (to) => !!(await call<boolean>('assets', 'cover', { id, to })).value)
+
   // A thumbnail made for a file that had none, when it was opened here (shared/assets.mjs needsThumb).
   const saveThumb = useCallback(async (a: AssetRecord, data: string) => {
     if (!data || !as.needsThumb(a)) return
@@ -285,8 +287,13 @@ export default function Assets ({ visible, onClose, openAssetId, openFolder, ope
     for (let i = 0; i < picked.length; i++) {
       try {
         const asset = await prepare(picked[i])
-        const res = await call('assets', 'add', { asset: { ...asset, ...where } })
+        const res = await call<AssetRecord>('assets', 'add', { asset: { ...asset, ...where } })
         if (!res.ok) throw new Error(res.message || 'Unknown error')
+        // A song's cover is in the file, which the backend has now.
+        if (res.value && as.kindOf(res.value.mime, res.value.name) === 'audio') {
+          const thumb = await coverOf(res.value.id).catch(() => '')
+          if (thumb) await call('assets', 'setThumb', { id: res.value.id, thumb })
+        }
       } catch (err) {
         failed++
         last = (err as Error)?.message || String(err)
@@ -996,14 +1003,17 @@ function Viewer ({ asset, many, canEdit, thumb, makeThumb, onThumb, call, onClos
     return () => { gone = true }
   }, [id]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  // A picture's or a video's missing thumbnail, from the file (or the stream) once it is here. A PDF's,
+  // A picture's, a video's or a song's missing thumbnail, from the file (or the stream) once it is here. A PDF's,
   // a book's or a model's comes from the viewer page (DocView).
-  const media = asset && (asset.kind === 'image' || asset.kind === 'video') ? asset : null
+  const media = asset && (asset.kind === 'image' || asset.kind === 'video' || asset.kind === 'audio') ? asset : null
   const mediaUri = media && file?.id === media.id ? file.uri : media && stream?.id === media.id ? stream.url : ''
   useEffect(() => {
     if (!media || !mediaUri || !wantThumb || thumbTried.current.has(media.id)) return
     thumbTried.current.add(media.id)
-    thumbOf(media.kind, mediaUri, media.mime, media.duration)
+    const made = media.kind === 'audio'
+      ? coverThumb(media.id, async (to) => !!(await call<boolean>('assets', 'cover', { id: media.id, to })).value)
+      : thumbOf(media.kind, mediaUri, media.mime, media.duration)
+    made
       .then((data) => { if (data) onThumb(media.id, data) })
       .catch((err) => console.warn('[assets] no thumbnail for', media.kind, (err as Error)?.message || err))
   }, [media?.id, mediaUri, wantThumb]) // eslint-disable-line react-hooks/exhaustive-deps

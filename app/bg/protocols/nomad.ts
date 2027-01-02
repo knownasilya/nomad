@@ -137,7 +137,9 @@ async function serveAssetStream(request: Request, token: string): Promise<Respon
   const headers = {
     'Content-Type': target.mime,
     'Cache-Control': 'no-store',
-    'Access-Control-Allow-Origin': 'nomad://assets',
+    // TV mode draws a frame of a film too. The token is the secret; this only names who may read.
+    'Access-Control-Allow-Origin': request.headers.get('origin') === 'nomad://tv' ? 'nomad://tv' : 'nomad://assets',
+    Vary: 'Origin',
     ...r.headers,
   };
   if (r.status === 416 || request.method === 'HEAD' || size === 0) {

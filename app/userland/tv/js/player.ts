@@ -3,6 +3,7 @@
 
 import { html, nothing } from 'lit';
 import { createRef, ref } from 'lit/directives/ref.js';
+import { songTags } from '../../assets/js/media-thumb';
 import { nextAfter, resumeAt, subtitlesFor, titleOf, toVtt } from '../../../../shared/media.mjs';
 import { colorsOf, icon } from './art';
 import { readFile, thumbOf } from './files';
@@ -27,6 +28,7 @@ export class Player {
   private thumb = '';
   private subs: { id: string; label: string }[];
   private sub = -1;
+  private by = ''; // who a song is by, and its album, from its own tags
   private subUrls = new Map<string, string>();
   private next: any;
   private error = '';
@@ -51,9 +53,19 @@ export class Player {
 
   private async open() {
     thumbOf(this.asset.id).then((t) => {
-      this.thumb = t;
+      this.thumb = t || this.app.pictureOf(this.asset.id);
       this.app.draw();
     });
+    if (this.asset.kind === 'audio')
+      songTags(this.asset.id).then(
+        (tags) => {
+          if (tags.title) this.title = tags.title;
+          this.by = [tags.artist, tags.album].filter(Boolean).join(' · ');
+          if (navigator.mediaSession.metadata && !this.closed) this.tell();
+          this.app.draw();
+        },
+        () => {},
+      );
     try {
       const s = await nomad.vault.assetStream(this.asset.id);
       if (this.closed) return s && nomad.vault.endAssetStream(s.url.split('/').pop());
@@ -162,6 +174,10 @@ export class Player {
     for (const a of ['play', 'pause', 'seekbackward', 'seekforward', 'nexttrack'] as MediaSessionAction[]) ms.setActionHandler(a, null);
   }
 
+  private tell() {
+    navigator.mediaSession.metadata = new MediaMetadata({ title: this.title, artist: this.by, artwork: this.thumb ? [{ src: this.thumb }] : [] });
+  }
+
   private ready() {
     const el = this.el!;
     this.waiting = false;
@@ -169,7 +185,7 @@ export class Player {
     this.from = 0;
     this.play();
     const ms = navigator.mediaSession;
-    ms.metadata = new MediaMetadata({ title: this.title, artwork: this.thumb ? [{ src: this.thumb }] : [] });
+    this.tell();
     ms.setActionHandler('play', () => this.play());
     ms.setActionHandler('pause', () => this.pause());
     ms.setActionHandler('seekbackward', () => this.skip(-10));
@@ -266,7 +282,7 @@ export class Player {
       <div class="p-top">
         <div>
           <h1>${this.title}</h1>
-          ${this.asset.folder ? html`<p>${this.asset.folder.split('/').join(' · ')}</p>` : nothing}
+          ${this.by || this.asset.folder ? html`<p>${this.by || this.asset.folder.split('/').join(' · ')}</p>` : nothing}
         </div>
         <span class="time">${this.app.time}</span>
       </div>

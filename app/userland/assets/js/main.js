@@ -36,6 +36,8 @@ import { openBook, BookError } from './book/parse.js'
 import { createReader } from './book/reader.js'
 import { safeHtml } from './safe-html.js'
 import { drawThumb, pdfThumb, bookThumb, picture as pictureOf } from './thumbs.js'
+import { mediaThumb, coverThumb, frameOf, NotHere } from './media-thumb.ts'
+import { readTags } from '../../../../shared/media-tags.mjs'
 import { showAiOrigins } from '../../app-stdlib/js/ai-origin.js'
 
 const MD_URL = 'nomad://app-stdlib/vendor/markdown-it.js'
@@ -404,7 +406,7 @@ const isMedia = (a) => a.kind === 'image' || a.kind === 'video'
 const hasPicture = (a) => isMedia(a) && (a.thumb || (a.kind === 'image' && a.bytes <= SMALL_PICTURE))
 const hasCover = (a) => !isMedia(a) && !!a.thumb
 // No thumbnail yet, and this page can make one now as the tile shows.
-const canMakeThumb = (a) => canAdd() && as.needsThumb(a) && (a.kind === 'video' || a.bytes <= MAKE_THUMB_BYTES) && !thumbTried.has(a.id)
+const canMakeThumb = (a) => canAdd() && as.needsThumb(a) && (a.kind === 'video' || a.kind === 'audio' || a.bytes <= MAKE_THUMB_BYTES) && !thumbTried.has(a.id)
 
 function renderFolderTile(f) {
   return el(
@@ -594,16 +596,8 @@ function makeMissingThumb(a, blob = null) {
   thumbQueue = thumbQueue.then(async () => {
     try {
       let thumb
-      if (a.kind === 'video' && !blob) {
-        // A frame needs a little of the film, so it plays from a stream, never read whole.
-        const st = await nomad.vault.assetStream(a.id)
-        if (!st?.url) return thumbTried.delete(a.id) // not replicated yet: the next render asks again
-        try {
-          thumb = (await frameOf(st.url))?.thumb
-        } finally {
-          nomad.vault.endAssetStream(st.url.split('/').pop()).catch(() => {})
-        }
-      } else {
+      if ((a.kind === 'video' || a.kind === 'audio') && !blob) thumb = await mediaThumb(a)
+      else {
         const data = blob || (await readWhole(a.id))
         if (!data) return thumbTried.delete(a.id) // not replicated yet: the next render asks again
         thumb = await thumbFor(a, new File([data], a.name, { type: a.mime }))
@@ -619,6 +613,7 @@ function makeMissingThumb(a, blob = null) {
       const cell = document.querySelector(`.tile[data-id="${a.id}"]`)?.closest('.cell')
       if (cell && i >= 0) cell.replaceWith(renderTile(list[i]))
     } catch (err) {
+      if (err instanceof NotHere) return thumbTried.delete(a.id) // not replicated yet: the next render asks again
       console.warn('[assets] no thumbnail for', a.name, err?.message || err)
     }
   })
@@ -655,6 +650,8 @@ async function thumbFor(a, file) {
     }
   } else if (kind === 'video') {
     return (await videoFrame(file))?.thumb || ''
+  } else if (kind === 'audio') {
+    blob = await coverThumb(await readTags(async (start, n) => new Uint8Array(await file.slice(start, start + n).arrayBuffer())))
   } else if (kind === 'pdf') {
     blob = await pdfThumb(await loadPdfjs(), new Uint8Array(await file.arrayBuffer()), opts)
   } else if (kind === 'book') {
@@ -968,7 +965,7 @@ function renderPreview(a, f) {
     node.addEventListener('error', () => node.replaceWith(noPreview(a, f, 'This video can’t be played here')))
   } else if (a.kind === 'audio') {
     node = el('div', { class: 'card audio' }, [
-      el('div', { class: 'big-icon' }, [icon('music')]),
+      thumbs.get(a.id) ? el('img', { class: 'song-cover', src: thumbs.get(a.id), alt: '' }) : el('div', { class: 'big-icon' }, [icon('music')]),
       el('div', { class: 'card-name' }, [a.name]),
       el('audio', { src: f.url, controls: true, preload: 'metadata' }),
     ])
@@ -1509,6 +1506,8 @@ async function prepare(file) {
     const d = await mediaDuration(file).catch(() => 0)
     if (d) out.duration = d
     out.takenAt = undefined
+    const thumb = await thumbFor({ kind, name: file.name }, file).catch(() => '')
+    if (thumb) out.thumb = thumb
   } else if (kind === 'pdf' || kind === 'book') {
     out.takenAt = undefined // a document goes by when it was added
     if (file.size <= MAKE_THUMB_BYTES) {
@@ -1548,26 +1547,10 @@ async function draw(pic, side, quality) {
 async function videoFrame(file) {
   const url = URL.createObjectURL(file)
   try {
-    return await frameOf(url)
+    const f = await frameOf(url)
+    return { ...f, thumb: await base64(f.blob) }
   } finally {
     URL.revokeObjectURL(url)
-  }
-}
-
-async function frameOf(url) {
-  const v = document.createElement('video')
-  try {
-    v.muted = true
-    v.preload = 'auto'
-    v.src = url
-    await once(v, 'loadeddata')
-    v.currentTime = Math.min(1, (v.duration || 0) / 3)
-    await once(v, 'seeked')
-    const thumb = await base64((await draw({ width: v.videoWidth, height: v.videoHeight, source: v }, as.THUMB_SIDE, as.THUMB_QUALITY)).blob)
-    return { width: v.videoWidth, height: v.videoHeight, duration: Number.isFinite(v.duration) ? v.duration : 0, thumb }
-  } finally {
-    v.removeAttribute('src') // stops what it was still reading
-    v.load()
   }
 }
 

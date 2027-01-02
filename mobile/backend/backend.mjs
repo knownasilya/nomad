@@ -1222,6 +1222,7 @@ async function handleApps ({ reqId, app, action, ...args }) {
     else if (app === 'assets' && action === 'list') value = await assets.list(space)
     else if (app === 'assets' && action === 'read') value = await assets.read(space, args.id, { thumb: !!args.thumb })
     else if (app === 'assets' && action === 'readTo') value = await assets.readTo(space, args.id, { to: args.to, thumb: !!args.thumb, wait: Math.min(Math.max(Number(args.wait) || 8000, 0), 10000) }) // the app asks again until `done`
+    else if (app === 'assets' && action === 'cover') value = await assets.cover(space, args.id, args.to)
     else if (app === 'assets' && action === 'stream') value = await assets.stream(space, args.id)
     else if (app === 'assets' && action === 'endStream') value = assets.endStream(args.token) ?? null
     else if (app === 'assets' && action === 'add') value = await assets.add(space, args.asset || {})

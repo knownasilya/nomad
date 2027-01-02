@@ -975,6 +975,17 @@ describe('phone Assets', () => {
         expect(p.item(md.id).startsWith('/.vault/')).toBe(true)
         expect((await assets.list(SPACE)).assets[0]).toMatchObject({ id: md.id, canDelete: true })
         expect(Buffer.from(await assets.read(SPACE, md.id), 'base64').toString()).toBe('# Packing\n- socks')
+        // A song's cover comes out of its own tags, for the app to scale.
+        const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'covers-'))
+        const songs = createAssets({ libraryOf: async () => null, vaultOf: () => devices.phone, blobs, fs, roots: [dir] })
+        const song = await songs.add(SPACE, { data: fs.readFileSync(path.join(__dirname, 'fixtures/songs/song.m4a')).toString('base64'), name: 'Été.m4a', mime: 'audio/mp4' })
+        expect(as.needsThumb(song)).toBe(true)
+        expect(await songs.cover(SPACE, song.id, path.join(dir, 'a/cover'))).toBe(true)
+        expect([...fs.readFileSync(path.join(dir, 'a/cover')).subarray(0, 3)]).toEqual([0xff, 0xd8, 0xff])
+        expect(await songs.cover(SPACE, md.id, path.join(dir, 'b/cover'))).toBe(false)
+        await expect(songs.cover(SPACE, song.id, '/etc/cover')).rejects.toThrow()
+        await songs.remove(SPACE, song.id)
+        fs.rmSync(dir, { recursive: true, force: true })
         // Another Space doesn't see them.
         expect((await assets.list('d'.repeat(64))).assets).toEqual([])
         expect(await assets.remove(SPACE, md.id)).toBe(true)

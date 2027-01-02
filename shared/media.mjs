@@ -99,6 +99,15 @@ export const isSubtitles = (a) => /\.(srt|vtt)$/i.test((a && a.name) || '')
 
 const folderOf = (a) => a.folder || ''
 
+// The picture kept beside a film or a song: "Film.jpg" for "Film.mkv", and for a song its folder's
+// "cover", "folder", "front" or "album". Only one that has a thumbnail to draw. -> the Asset or null
+export function coverFileFor (item, assets) {
+  const stem = (a) => String(a.name || '').replace(/\.[^.]+$/, '').toLowerCase()
+  const near = assets.filter((a) => a.kind === 'image' && a.thumb && folderOf(a) === folderOf(item))
+  return near.find((a) => stem(a) === stem(item)) ||
+    (item.kind === 'audio' && item.folder && near.find((a) => /^(cover|folder|front|album)$/.test(stem(a)))) || null
+}
+
 // The subtitle files that belong to a video: beside it, named like it ("Film.srt", "Film.en.srt").
 // -> [{ id, label }]
 export function subtitlesFor (video, assets) {

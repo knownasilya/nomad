@@ -51,6 +51,7 @@ export default {
       spaceName: list.spaceName,
       color: space?.color || '',
       assets: list.assets,
+      canAdd: !!list.canAdd,
       progress,
       // Games to add: the built-in ones this Space's library has no drive of yet.
       games: DRIVE_TEMPLATES.filter((t) => isGameTemplate(t) && !have.has(t.type)).map((t) => ({
