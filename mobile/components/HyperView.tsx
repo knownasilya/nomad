@@ -5,6 +5,8 @@ import { PAGE_CANVAS } from '../lib/siteTheme'
 import { useTheme, radius, type Theme } from '../lib/theme'
 import { type DirEntry, CONSOLE_SHIM, FAVICON_JS, NOMAD_SHIM, OBJECTS_SHIM, PEERSOCKETS_SHIM, SESSION_SHIM, THEME_COLOR_JS, PAGE_BG_JS, FULLSCREEN_JS } from '../lib/types'
 import { INPUT_SHIM } from '../lib/inputShim'
+import { ON_TV } from '../lib/onTv'
+import { TV_PHONE_JS } from '../lib/tvPhone'
 import { shortKey } from '../lib/hyperUrl'
 import { PULL_REFRESH_JS } from '../lib/pullToRefresh'
 import { SWIPE_NAV_JS } from '../lib/swipeNav'
@@ -36,6 +38,9 @@ interface Props {
   onReload?: () => unknown
 }
 
+// On a TV the user's phones are controllers too (lib/tvPhone.ts).
+const PAGE_INPUT = (ON_TV ? TV_PHONE_JS : '') + INPUT_SHIM
+
 // Renders content the backend pulled out of a hyper:// drive, themed to match
 // nomad's chrome. HTML/text/images go through a WebView; directories render as
 // a tappable file listing.
@@ -55,7 +60,7 @@ export default function HyperView ({ render, onNavigate, onMessage, registerWebV
   }
   const webProps = {
     originWhitelist: ['*'],
-    injectedJavaScriptBeforeContentLoaded: CONSOLE_SHIM + SESSION_SHIM + PEERSOCKETS_SHIM + OBJECTS_SHIM + INPUT_SHIM + NOMAD_SHIM,
+    injectedJavaScriptBeforeContentLoaded: CONSOLE_SHIM + SESSION_SHIM + PEERSOCKETS_SHIM + OBJECTS_SHIM + PAGE_INPUT + NOMAD_SHIM,
     // The page's icon (shortcuts, tab cards), its title as it changes (the tab's label), its color (the top bar) and the color at its bottom (the
     // navigation bar), and whether it is a file by itself (the menu's Save image).
     injectedJavaScript: FAVICON_JS + PAGE_TITLE_JS + THEME_COLOR_JS + PAGE_BG_JS + FULLSCREEN_JS + PULL_REFRESH_JS + SWIPE_NAV_JS + PAGE_FILE_JS,
@@ -100,7 +105,7 @@ export default function HyperView ({ render, onNavigate, onMessage, registerWebV
         key={`${render.keyHex}:${epoch}`}
         ref={registerWebView}
         {...webProps}
-        injectedJavaScriptBeforeContentLoaded={pageJs + CONSOLE_SHIM + SESSION_SHIM + PEERSOCKETS_SHIM + OBJECTS_SHIM + INPUT_SHIM + NOMAD_SHIM}
+        injectedJavaScriptBeforeContentLoaded={pageJs + CONSOLE_SHIM + SESSION_SHIM + PEERSOCKETS_SHIM + OBJECTS_SHIM + PAGE_INPUT + NOMAD_SHIM}
         source={{ uri: render.uri }}
         style={s.page}
         setSupportMultipleWindows={false}
@@ -143,7 +148,7 @@ export default function HyperView ({ render, onNavigate, onMessage, registerWebV
         key={`wv${epoch}`}
         ref={registerWebView}
         {...webProps}
-        injectedJavaScriptBeforeContentLoaded={pageJs + CONSOLE_SHIM + SESSION_SHIM + PEERSOCKETS_SHIM + OBJECTS_SHIM + INPUT_SHIM + NOMAD_SHIM}
+        injectedJavaScriptBeforeContentLoaded={pageJs + CONSOLE_SHIM + SESSION_SHIM + PEERSOCKETS_SHIM + OBJECTS_SHIM + PAGE_INPUT + NOMAD_SHIM}
         source={{ html: render.html, baseUrl: render.url }}
         style={s.page}
         setSupportMultipleWindows={false}

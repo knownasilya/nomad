@@ -130,7 +130,7 @@ export async function start(fromKey: string) {
   const from = devices.find((d) => d.key === fromKey);
   const to = devices.find((d) => d.key === me);
   if (!from) throw new Error('That computer isn’t linked to your Vault');
-  if (from.platform === 'mobile' || from.platform === 'peer')
+  if (['mobile', 'tv', 'peer'].includes(from.platform))
     throw new Error(
       'Only a computer can be moved from. A phone or Peer just keeps syncing.',
     );
@@ -484,7 +484,7 @@ export async function status() {
     const devices = await vault.listDevices().catch(() => []);
     out.candidates = devices
       .filter(
-        (d) => d.key !== me && d.platform !== 'mobile' && d.platform !== 'peer',
+        (d) => d.key !== me && !['mobile', 'tv', 'peer'].includes(d.platform),
       )
       .map((d) => ({ key: d.key, name: d.name, platform: d.platform }));
     // A computer that was retired: its device record is gone, and a move from it says so.

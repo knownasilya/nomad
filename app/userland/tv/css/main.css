@@ -3,7 +3,7 @@
 @import url("nomad://app-stdlib/css/colors.css");
 
 :root {
-  --u: max(calc(100vw / 1920), 0.52px);
+  --u: max(calc(100vw / 1920), 0.5px);
   --tv-bg: #141414;
   --tv-raised: #262626;
   --tv-text: #fff;
@@ -197,6 +197,20 @@ section h2 { padding: 0 var(--side); margin-bottom: calc(8 * var(--u)); font-siz
   * { scroll-behavior: auto !important; transition: none !important; }
 }
 
-@media (max-width: 1000px) {
+@media (max-width: 940px) {
   .space { display: none; }
 }
+
+/* Linking a TV (the app on a TV only) */
+.view.link { display: flex; flex-direction: column; justify-content: center; align-items: flex-start; gap: calc(36 * var(--u)); padding: 0 calc(180 * var(--u)); }
+.view.link .logo { width: calc(96 * var(--u)); height: calc(96 * var(--u)); }
+.view.link h1 { font-size: calc(72 * var(--u)); font-weight: 600; letter-spacing: -0.02em; }
+.view.link p, .view.link ol { margin: 0; max-width: calc(1000 * var(--u)); color: var(--tv-soft); font-size: calc(36 * var(--u)); line-height: 1.5; }
+.view.link b { color: var(--tv-text); font-weight: 600; }
+.view.link .ways { display: flex; align-items: center; gap: calc(72 * var(--u)); }
+.view.link .ways > div:last-child { display: grid; gap: calc(28 * var(--u)); }
+.view.link .scan { flex: none; display: flex; padding: calc(28 * var(--u)); border-radius: calc(20 * var(--u)); background: #fff; }
+.view.link .scan svg { width: calc(380 * var(--u)); height: calc(380 * var(--u)); }
+.view.link .code { color: var(--tv-text); font-family: ui-monospace, 'Roboto Mono', Menlo, monospace; font-size: calc(104 * var(--u)); font-weight: 600; line-height: 1.2; letter-spacing: 0.04em; }
+.view.link .small { color: var(--tv-dim); font-size: calc(30 * var(--u)); }
+.view.link .spin { position: static; margin: 0; }

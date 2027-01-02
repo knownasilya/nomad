@@ -8,6 +8,7 @@ import b4a from 'b4a'
 import bundle from '../app/app.bundle.mjs'
 import { holdForAiTurn, holdForBackground, hostedCount, onServiceDeadline, onStopHostingRequest, syncHostingService, takeStopHosting } from './hostingService'
 import { currentVersion } from './updater'
+import { ON_TV } from './onTv'
 import {
   RPC_OPEN,
   RPC_CLOSE,
@@ -222,10 +223,14 @@ export interface Backend {
 }
 
 export type RemoteAction = 'computers' | 'use' | 'leave' | 'pad' | 'text' | 'volume' | 'tv'
+  | 'screen' | 'again' | 'rumble' // on a TV, the other end (backend/lib/remote-screen.mjs)
 // What a computer shows (shared/remote-pad.mjs screenFrame); null for one out of reach.
 export interface RemoteScreen { on: boolean; screen: 'tv' | 'page' | 'none'; title: string; field: { label: string; text: string; secret: boolean } | null }
 export interface RemoteComputer { key: string; name: string; screen: RemoteScreen | null }
 export type RemoteEvent = { kind: 'computers'; computers: RemoteComputer[] } | { kind: 'rumble'; ms: number; strong: number }
+  // On a TV: what the user's phones press and type.
+  | { kind: 'phone'; name: string } | { kind: 'pad'; id: string; pad: unknown; pressed: string[] } | { kind: 'gone'; id: string }
+  | { kind: 'text'; text: string; done: boolean } | { kind: 'volume'; by: number } | { kind: 'tv' }
 
 // Chat in a shared Space (ADR-0051, backend/lib/space-chat.mjs over RPC_APPS `chat`; records and
 // rules are shared/space-chat.mjs).
@@ -262,7 +267,7 @@ export interface NoteLiveEvent { id: string; conn: string; kind: 'message' | 'st
 
 // The phone's Reader, Notes and Names (ADR-0017, ADR-0018), and open tabs (shared/open-tabs.mjs).
 // `noVault`: this phone isn't linked, so there's no data.
-export type AppName = 'aiChats' | 'ai' | 'activity' | 'reader' | 'notes' | 'names' | 'tabs' | 'spaces' | 'jobs' | 'updates' | 'personas' | 'messages' | 'vouches' | 'calendar' | 'assets' | 'peers' | 'invites' | 'contacts' | 'home' | 'drives' | 'chat' | 'family' | 'passwords'
+export type AppName = 'aiChats' | 'ai' | 'activity' | 'reader' | 'notes' | 'names' | 'tabs' | 'spaces' | 'jobs' | 'updates' | 'personas' | 'messages' | 'vouches' | 'calendar' | 'assets' | 'peers' | 'invites' | 'contacts' | 'home' | 'drives' | 'chat' | 'family' | 'passwords' | 'tv'
 export interface AppsResult<T = unknown> { ok: boolean; value?: T; noVault?: boolean; message?: string }
 // Version history and search in drives (backend/lib/drive-history.mjs and drive-search.mjs over
 // RPC_APPS `drives`; the rules are shared/drive-history.mjs and drive-search.mjs). A drive goes as
@@ -552,7 +557,7 @@ export function useBackend (handlers: BackendHandlers): Backend {
     const deadlineSub = onServiceDeadline(expireGrace)
     // Pass the document directory so the backend has somewhere to store cores.
     // The app's documents (the backend's storage) and its cache: Assets' files move through both.
-    worklet.start('/app.bundle', bundle, [Paths.document.uri, Paths.cache.uri])
+    worklet.start('/app.bundle', bundle, [Paths.document.uri, Paths.cache.uri, ON_TV ? 'tv' : 'phone'])
 
     const { IPC } = worklet
     const rpc = new RPC(IPC, (req: any) => {

@@ -34,10 +34,12 @@ const PATHS: Record<string, any> = {
 export const icon = (name: string) =>
   html`<svg class="ic" viewBox="0 0 24 24" aria-hidden="true">${PATHS[name]}</svg>`;
 
+// The phone and TV app's logo is blue, desktop's brown.
+const [ROUND, BARS] = 'ReactNativeWebView' in window ? ['#1f2a86', '#8d93c4'] : ['#5a2e17', '#a58a80'];
 export const LOGO = html`<svg class="logo" viewBox="0 0 256 256" role="img" aria-label="Nomad">
-  <circle cx="128" cy="128" r="128" fill="#5a2e17" />
-  <path d="M72 88L108 146V194H72Z" fill="#a58a80" />
-  <path d="M148 62H185V168L148 108Z" fill="#a58a80" />
+  <circle cx="128" cy="128" r="128" fill=${ROUND} />
+  <path d="M72 88L108 146V194H72Z" fill=${BARS} />
+  <path d="M148 62H185V168L148 108Z" fill=${BARS} />
   <path d="M72 62H110L185 194H147Z" fill="#f1ebe8" />
 </svg>`;
 

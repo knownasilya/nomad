@@ -63,6 +63,16 @@ let member = null;
 const invitePublicKeys = [];
 const pending: Record<string, any> = {}; // deviceKey(hex) -> { candidate, resolve, name, platform, ... }
 const approved = {}; // deviceKey(hex) -> true, so a re-request after approval auto-confirms
+// Devices the user has approved before they ask: a TV whose code they typed (tv-link.ts).
+const expected = new Map<string, { resolve: () => void; reject: (err: Error) => void }>();
+
+/** Approve this Device as soon as it asks. Resolves once it's in the Vault. */
+export function expectDevice(deviceKey: string): Promise<void> {
+  return new Promise((resolve, reject) => expected.set(deviceKey, { resolve, reject }));
+}
+export function forgetExpected(deviceKey: string) {
+  expected.delete(deviceKey);
+}
 
 // The one blind-pairing instance, which Space Library invites share (space-library.js, ADR-0029).
 export function instance() {
@@ -155,6 +165,11 @@ async function _processCandidate(candidate, resolve) {
     requestedAt: new Date().toISOString(),
   };
   logger.info('Device pairing request received', { deviceKey: data.key, platform: data.platform });
+  const wanted = expected.get(data.key);
+  if (wanted) {
+    expected.delete(data.key);
+    return approveDevice(data.key).then(wanted.resolve, wanted.reject);
+  }
   events.emit('request', {
     deviceKey: data.key,
     name: pending[data.key].name,

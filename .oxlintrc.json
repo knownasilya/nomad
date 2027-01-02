@@ -28,6 +28,7 @@
   },
   "ignorePatterns": [
     "app/drive-templates/*/app.js",
+    "app/drive-templates/chess/three.js",
     "app/node_modules",
     "app/userland",
     "**/vendor/**",

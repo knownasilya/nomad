@@ -67,7 +67,7 @@ function install() {
       log: (...args: any[]) => logger.info(args.join(' ')),
     });
     vault.events.on('changed', () => {
-      for (const key of [...phones.keys()]) leave(key);
+      for (const key of phones.keys()) leave(key);
       link.reset();
       link.install();
     });
@@ -87,7 +87,7 @@ function install() {
 }
 
 async function settingChanged() {
-  if (!(await enabled())) for (const key of [...phones.keys()]) leave(key);
+  if (!(await enabled())) for (const key of phones.keys()) leave(key);
   lastScreen = '';
   for (const key of link.devices()) void greet(key);
 }

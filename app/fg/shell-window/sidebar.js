@@ -1154,7 +1154,7 @@ class ShellWindowSidebar extends LitElement {
     return html`
       <div class="device-head">
         <span
-          class="row-icon fas ${device.platform === 'mobile' ? 'fa-mobile-alt' : 'fa-laptop'}"
+          class="row-icon fas ${device.platform === 'mobile' ? 'fa-mobile-alt' : device.platform === 'tv' ? 'fa-tv' : 'fa-laptop'}"
           aria-hidden="true"
         ></span>
         <span class="device-name">${device.name}</span>

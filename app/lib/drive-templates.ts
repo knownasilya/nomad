@@ -48,7 +48,11 @@ export const DRIVE_TEMPLATES: DriveTemplate[] = [
     type: 'walled.garden/feed',
     fallback: '/index.html',
     collaborative: true,
-    manifest: { itemsPath: '/posts/', itemType: 'walled.garden/post', language: 'en' },
+    manifest: {
+      itemsPath: '/posts/',
+      itemType: 'walled.garden/post',
+      language: 'en',
+    },
     files: ['/index.html', '/app.js'],
     source: 'blog',
   },
@@ -88,8 +92,21 @@ export const DRIVE_TEMPLATES: DriveTemplate[] = [
     type: 'nomad.dev/chess',
     fallback: '/index.html',
     collaborative: true,
-    manifest: { app: { kind: 'game', cover: '/cover.svg', players: 2, input: 'remote' } },
-    files: ['/index.html', '/app.js', '/rules.js', '/engine.js', '/style.css', '/cover.svg', '/objects/match.js'],
+    manifest: {
+      app: { kind: 'game', cover: '/cover.svg', players: 2, input: 'remote' },
+    },
+    files: [
+      '/index.html',
+      '/app.js',
+      '/board3d.js',
+      '/pieces3d.js',
+      '/three.js',
+      '/rules.js',
+      '/engine.js',
+      '/style.css',
+      '/cover.svg',
+      '/objects/match.js',
+    ],
     source: 'chess',
   },
   {
@@ -99,7 +116,14 @@ export const DRIVE_TEMPLATES: DriveTemplate[] = [
     icon: 'fas fa-dove',
     type: 'nomad.dev/magpies',
     fallback: '/index.html',
-    manifest: { app: { kind: 'game', cover: '/cover.svg', players: 4, input: 'controller' } },
+    manifest: {
+      app: {
+        kind: 'game',
+        cover: '/cover.svg',
+        players: 4,
+        input: 'controller',
+      },
+    },
     files: ['/index.html', '/app.js', '/game.js', '/style.css', '/cover.svg'],
     source: 'magpies',
   },
@@ -110,11 +134,14 @@ export const DRIVE_TEMPLATES: DriveTemplate[] = [
     icon: 'far fa-moon',
     type: 'nomad.dev/moonbeam',
     fallback: '/index.html',
-    manifest: { app: { kind: 'game', cover: '/cover.svg', players: 2, input: 'remote' } },
+    manifest: {
+      app: { kind: 'game', cover: '/cover.svg', players: 2, input: 'remote' },
+    },
     files: ['/index.html', '/app.js', '/game.js', '/style.css', '/cover.svg'],
     source: 'moonbeam',
   },
 ];
 
 // The ones TV mode offers on its Games page.
-export const isGameTemplate = (t: DriveTemplate) => (t.manifest?.app as { kind?: string } | undefined)?.kind === 'game';
+export const isGameTemplate = (t: DriveTemplate) =>
+  (t.manifest?.app as { kind?: string } | undefined)?.kind === 'game';

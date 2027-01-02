@@ -11,7 +11,7 @@ import { sentencesIn, textLanguage, unspoken, type Sentence } from '../../../lib
 import { icon } from './art';
 import { Speaker } from './speaker';
 import { docOf, markdownDoc, type Doc } from './texts';
-import type { App } from './main';
+import { tvApp, type App } from './main';
 
 declare const nomad: any;
 const SAVE_MS = 30_000;
@@ -73,7 +73,7 @@ export class Reader {
             : 'There are no words in this file.';
       } else {
         if (unspoken(text)) this.note = 'The voice can’t speak this language yet.';
-        else if (this.voice && !this.voice.supported) this.note = 'Reading aloud doesn’t work on this kind of computer yet.';
+        else if (this.voice && !this.voice.supported) this.note = tvApp ? 'This TV has no voice that works by itself. Android’s settings may offer one, under Text to speech.' : 'Reading aloud doesn’t work on this kind of computer yet.';
         const was = this.fromStart ? 0 : resumeAt(this.app.progress[this.asset.id]);
         this.at = Math.min(Math.floor(was), this.list.length - 1);
         this.speaker = new Speaker(this.list, textLanguage(text), {

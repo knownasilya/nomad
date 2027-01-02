@@ -28,6 +28,7 @@ async function * pieces (file, start, end) {
 }
 
 export function createAssetStreams ({ http, randomToken, now = () => Date.now(), host = '127.0.0.1' }) {
+  const sites = new Map() // token -> (path) => file or null, for TV mode's own page (lib/tv.mjs)
   const files = new Map() // token -> { size, mime, stream(start, end) or read(start, length), at }
   let server = null
   let port = 0
@@ -59,6 +60,12 @@ export function createAssetStreams ({ http, randomToken, now = () => Date.now(),
   }
 
   async function handle (req, res) {
+    const site = /^\/s\/([0-9a-f]{16,128})\/(.*)$/.exec(String(req.url || '').split('?')[0])
+    const page = site && sites.get(site[1])?.(site[2] || 'index.html')
+    if (page && (req.method === 'GET' || req.method === 'HEAD')) {
+      await sendStream(req, res, page, { 'Cache-Control': 'no-store' })
+      return
+    }
     const token = /^\/a\/([0-9a-f]{16,128})$/.exec(String(req.url || '').split('?')[0])?.[1]
     const f = token && files.get(token)
     if (!f || (req.method !== 'GET' && req.method !== 'HEAD')) {
@@ -80,12 +87,21 @@ export function createAssetStreams ({ http, randomToken, now = () => Date.now(),
       prune()
       return { token, url: `http://${host}:${port}/a/${token}` }
     },
+    // The app's own page, on the same origin as the films it plays. `read(path)` gives a file as
+    // add() takes one. It stays until the app closes. -> its URL.
+    async addSite (read) {
+      await listen()
+      const token = randomToken()
+      sites.set(token, read)
+      return `http://${host}:${port}/s/${token}/`
+    },
     end (token) {
       files.delete(token)
     },
     get size () { return files.size },
     close () {
       files.clear()
+      sites.clear()
       try { server?.close() } catch {}
       server = null
     }

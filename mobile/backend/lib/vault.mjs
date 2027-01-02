@@ -21,14 +21,20 @@ export function inlineOp (path, obj) {
 const SPACES_PREFIX = '/.vault/spaces/'
 const DEVICES_PREFIX = '/.vault/devices/'
 
+// This Device's Vault writer key, minted before it has a Vault.
+export async function localKeyOf (store) {
+  const core = Autobase.getLocalCore(store)
+  await core.ready()
+  const key = b4a.toString(core.key, 'hex')
+  await core.close()
+  return key
+}
+
 // Candidate-side pairing. Mirrors nomad app/bg/hyper/device-pairing.js submitInvite (autopass
 // pattern): mint our local Autobase writer key up front, send it as userData, receive the Vault
 // key on approval. Resolves once the inviter approves; rejects if pairing fails.
 export async function pairDevice ({ store, swarm, code, name, platform = 'mobile' }) {
-  const core = Autobase.getLocalCore(store)
-  await core.ready()
-  const localKey = b4a.toString(core.key, 'hex')
-  await core.close()
+  const localKey = await localKeyOf(store)
   console.log('[pairing] candidate localKey', localKey)
 
   // poll: keep re-checking the DHT for the member's confirmation after our request is sent.
@@ -89,6 +95,20 @@ export async function renameDevice (base, deviceKey, name) {
   if (!rec) return
   rec.name = name
   await base.append(inlineOp(path, rec))
+  await base.update()
+}
+
+// Make a Device's key a Writer of the Vault and record what it is, as desktop's addDevice does. It asks
+// for the drives it needs on its own.
+export async function addDevice (base, deviceKey, { name, platform } = {}) {
+  await base.append({ addWriter: deviceKey })
+  await base.update()
+  await base.append(inlineOp(`${DEVICES_PREFIX}${deviceKey}.json`, {
+    key: deviceKey,
+    name: name || 'Unnamed device',
+    platform: platform || 'unknown',
+    addedAt: new Date().toISOString()
+  }))
   await base.update()
 }
 

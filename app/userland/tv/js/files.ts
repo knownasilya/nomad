@@ -9,7 +9,7 @@ export async function readFile(id: string, onPart: (share: number) => void = () 
   let size = Infinity;
   while (got < size) {
     const piece = await nomad.vault.assetChunk(id, { start: got });
-    if (!piece) throw new Error('This file isn’t on this computer yet. It comes from the device that added it.');
+    if (!piece) throw new Error(`This file isn’t on this ${nomad.tv.app ? 'TV' : 'computer'} yet. It comes from the device that added it.`);
     size = piece.size;
     const n = piece.data?.byteLength || 0;
     if (!n && got < size) throw new Error('This file stopped arriving. Try again in a moment.');
@@ -55,7 +55,7 @@ export function coverOf(d: { url?: string; id?: string; app?: { cover?: string }
   let c = covers.get(key);
   if (!c) {
     const type = COVER_TYPES[path.split('.').pop()!.toLowerCase()];
-    const read = d.url ? nomad.fs.readFile(new URL(path, d.url).href, 'binary') : nomad.tv.gameCover(d.id);
+    const read = d.url ? (nomad.tv.app ? nomad.tv.app.cover(new URL(d.url).hostname) : nomad.fs.readFile(new URL(path, d.url).href, 'binary')) : nomad.tv.gameCover(d.id);
     c = read.then(
       (data: any) => (data ? URL.createObjectURL(new Blob([data], { type })) : ''),
       () => {

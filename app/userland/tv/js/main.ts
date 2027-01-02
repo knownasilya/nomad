@@ -8,7 +8,7 @@
 
 import { html, nothing, render } from 'lit';
 import { Dictation } from '../../../fg/shell-window/dictation';
-import { coverFileFor, homeRows, matchSpoken, namedIn, playersText, progressText, duration, shelfOf, spokenCommand, titleOf, isStarted } from '../../../../shared/media.mjs';
+import { coverFileFor, homeRows, matchSpoken, namedIn, playersText, progressText, duration, shelfOf, spokenCommand, titleOf, isStarted, isFinished } from '../../../../shared/media.mjs';
 import { noteTitle } from '../../../../shared/vault-apps.mjs';
 import { matchesWords, queryWords } from '../../app-stdlib/js/search-match.js';
 import { mediaThumb, NotHere } from '../../assets/js/media-thumb';
@@ -18,6 +18,9 @@ import { Player } from './player';
 import { Reader } from './reader';
 
 declare const nomad: any;
+
+// What the Nomad app on a TV adds (on-tv.ts, ADR-0065); nothing on a computer.
+export const tvApp: any = nomad.tv.app || null;
 
 const TABS = [
   ['', 'Home'],
@@ -49,6 +52,10 @@ export class App {
   private color = '';
   private loaded = false;
   private trouble = '';
+  private link: { code: string } | null = null; // on a TV not linked yet: the code to type on a computer
+  private linkTimer: any = 0;
+  private opening = false; // on a TV just linked: its things are on their way
+  private spaces: any[] = []; // on a TV, where no browser window says which Space
   private route = '';
   private view: Player | Reader | null = null;
   private query = '';
@@ -88,6 +95,9 @@ export class App {
     });
     window.addEventListener('hashchange', () => this.go());
     window.addEventListener('pagehide', () => this.view?.save(true));
+    // The remote's own Back leaves the app from the home page, as in any TV app. A phone's or a
+    // controller's never does: it couldn't bring Nomad back.
+    window.addEventListener('tv-back', () => this.back() || tvApp.exit());
     document.addEventListener('fullscreenchange', () => {
       const kb = (navigator as any).keyboard;
       // Escape is Back here, so a tap of it shouldn't also leave full screen (holding it does).
@@ -107,6 +117,12 @@ export class App {
       clearTimeout(soon);
       soon = setTimeout(() => this.load(), 1500);
     });
+    watch?.addEventListener('update', () => this.lookForUpdate());
+    // A game or app was closed on the TV.
+    watch?.addEventListener('shown', () => {
+      if (!this.view && document.activeElement === document.body) this.refocus();
+    });
+    void this.lookForUpdate();
     this.load().then(() => this.go());
     this.draw();
   }
@@ -117,6 +133,7 @@ export class App {
   async load() {
     try {
       const [home, notes] = await Promise.all([nomad.tv.home(), nomad.vault.listNotes().catch(() => ({ notes: [] }))]);
+      if (await this.notYet(home)) return;
       this.space = home.spaceName;
       this.color = home.color;
       this.progress = home.progress;
@@ -153,6 +170,41 @@ export class App {
       }
     }
     this.draw();
+  }
+
+  // A TV that isn't linked, or whose Vault is still opening. It looks again until it is.
+  private async notYet(home: any) {
+    if (!tvApp) return false;
+    clearTimeout(this.linkTimer);
+    this.spaces = await tvApp.spaces().catch(() => []);
+    this.opening = !!home.opening;
+    const code = home.unlinked ? await tvApp.linkCode().catch(() => null) : null;
+    const waited = this.link || this.linkTimer;
+    this.link = home.unlinked && !code?.pairing && !code?.linked ? { code: code?.code || '' } : null;
+    this.opening = this.opening || (home.unlinked && !this.link);
+    if (!home.unlinked && !home.opening) {
+      this.linkTimer = 0;
+      if (waited) setTimeout(() => this.focusFirst());
+      return false;
+    }
+    this.linkTimer = setTimeout(() => this.load(), 2000);
+    this.loaded = true;
+    this.draw();
+    return true;
+  }
+
+  // A TV's remote can't reach the app's own update banner, so the page has it.
+  private update: { version: string; busy: boolean } | null = null;
+  private async lookForUpdate() {
+    if (!tvApp) return;
+    this.update = await tvApp.update().catch(() => null);
+    this.draw();
+  }
+  private updateButton() {
+    if (!this.update) return nothing;
+    return this.update.busy
+      ? html`<span class="space" role="status">Updating Nomad…</span>`
+      : html`<button class="tab" data-key="update" title="Install Nomad ${this.update.version}" @click=${() => tvApp.installUpdate()}>Update Nomad</button>`;
   }
 
   async saveProgress(p: any) {
@@ -196,17 +248,29 @@ export class App {
         return void this.replace('');
       }
     }
+    if (this.route === 'read') this.warmVoice();
     this.draw();
     this.title();
-    const view = this.root.querySelector('.view');
-    const left = this.root.querySelector<HTMLElement>(`[data-key="${CSS.escape(this.cameFrom.get(this.route) || '')}"]`);
-    if (left) {
-      left.focus({ preventScroll: true, focusVisible: true } as FocusOptions);
-      left.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' as any });
-    } else {
-      view?.scrollTo({ top: 0, behavior: 'instant' as any });
+    if (!this.refocus()) {
+      this.root.querySelector('.view')?.scrollTo({ top: 0, behavior: 'instant' as any });
       this.focusFirst();
     }
+  }
+
+  // Back on the control this place was left from.
+  private refocus() {
+    const left = this.root.querySelector<HTMLElement>(`[data-key="${CSS.escape(this.cameFrom.get(this.route) || '')}"]`);
+    left?.focus({ preventScroll: true, focusVisible: true } as FocusOptions);
+    left?.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' as any });
+    return !!left;
+  }
+
+  // The voice takes a few seconds to start, so it starts when something to read is likely next.
+  private warmed = 0;
+  private warmVoice() {
+    if (Date.now() - this.warmed < 60_000) return;
+    this.warmed = Date.now();
+    nomad.speech.warm().catch(() => {});
   }
 
   private title() {
@@ -215,9 +279,13 @@ export class App {
     document.title = what ? `${what} · TV Mode` : 'TV Mode';
   }
 
-  to(route: string) {
+  private leave() {
     const key = (document.activeElement as HTMLElement)?.dataset?.key;
     if (key) this.cameFrom.set(this.route, key);
+  }
+
+  to(route: string) {
+    this.leave();
     if (route === this.route) return;
     this.cameFrom.delete(route);
     history.pushState({ tv: (history.state?.tv || 0) + 1 }, '', route ? `#${encodeURIComponent(route)}` : location.pathname);
@@ -228,19 +296,24 @@ export class App {
     history.replaceState(history.state, '', route ? `#${encodeURIComponent(route)}` : location.pathname);
     this.go();
   }
-  back() {
-    if (this.micFor) return this.stopListening(true);
-    if (this.chooser) {
+  /** false when there is nowhere to go back to. */
+  back(): boolean {
+    if (this.micFor) this.stopListening(true);
+    else if (this.chooser) {
       this.chooser = null;
       this.draw();
-      return this.focusFirst();
-    }
-    if (history.state?.tv) history.back();
+      this.focusFirst();
+    } else if (history.state?.tv) history.back();
     else if (this.route) this.replace('');
+    else return false;
+    return true;
   }
 
   open(item: any, fromStart = false) {
-    if (item.url) return void (location.href = item.url);
+    if (item.url) {
+      this.leave();
+      return void (tvApp ? tvApp.open(item.url, item.title) : (location.href = item.url));
+    }
     this.to(`${shelfOf(item) === 'read' ? 'read' : 'play'}=${item.id}${fromStart ? '&start' : ''}`);
   }
 
@@ -321,6 +394,7 @@ export class App {
 
   /** Listen for a command, or for words in the search field. */
   listen(into: 'command' | 'field' = 'command') {
+    if (tvApp) return;
     if (this.micFor) return this.stopListening(false);
     this.chooser = null;
     this.micFor = into;
@@ -493,9 +567,11 @@ export class App {
   }
 
   micButton() {
+    if (tvApp) return nothing;
     return html`<button class="round small" data-key="mic" aria-label="Speak" title="Speak (V)" @click=${() => this.listen()}>${icon('mic')}</button>`;
   }
   fullButton() {
+    if (tvApp) return nothing;
     const on = !!document.fullscreenElement;
     const label = on ? 'Leave full screen' : 'Full screen';
     return html`<button class="round small" data-key="full" aria-label=${label} title="${label} (F)" @click=${() => this.fullscreen()}>
@@ -519,6 +595,9 @@ export class App {
   }
 
   private shelves() {
+    if (this.link) return this.linkPage(this.link.code);
+    if (this.opening)
+      return html`<main class="view link">${LOGO}<h1>Getting your things</h1><p>This TV is linked. What’s in your Spaces comes from your other devices, so keep one of them on.</p><div class="spin" role="status" aria-label="Loading"></div></main>`;
     const search = this.route.startsWith('search');
     return html`<main class="view">
       ${!this.loaded
@@ -533,10 +612,52 @@ export class App {
     </main>`;
   }
 
+  private linkPage(code: string) {
+    return html`<main class="view link">
+      ${LOGO}
+      <h1>Link this TV</h1>
+      ${code
+        ? html`<div class="ways">
+            <div class="scan">${tvApp.qr(code)}</div>
+            <div>
+              <p><b>With your phone:</b> scan this with its camera and open the link in Nomad.</p>
+              <p><b>On your computer:</b> in Nomad, open Settings, then Devices. Under Add a TV, type this code.</p>
+              <p class="code" aria-label="Code: ${[...code].join(' ')}">${code}</p>
+            </div>
+          </div>`
+        : html`<div class="spin" role="status" aria-label="Making a code"></div>`}
+      <p class="small">Your films, music, books, notes and games then show up here. Anyone who uses this TV can open them.</p>
+    </main>`;
+  }
+
+  // The Space's name; on a TV with more than one, the way to another.
+  private spaceChip() {
+    if (!this.space) return nothing;
+    const color = `--space: ${this.color || '#8a8a8a'}`;
+    if (this.spaces.length < 2) return html`<span class="space" style=${color}>${this.space}</span>`;
+    return html`<button class="tab space" style=${color} data-key="space" aria-label="Space: ${this.space}. Change it" title="Change Space" @click=${() => this.pickSpace()}>${this.space}</button>`;
+  }
+  private pickSpace() {
+    this.choose(
+      'Spaces',
+      this.spaces.map((sp) => ({
+        label: sp.name,
+        on: sp.on,
+        pick: async () => {
+          await tvApp.setSpace(sp.id);
+          this.loaded = false;
+          this.draw();
+          await this.load();
+          this.focusFirst();
+        },
+      })),
+    );
+  }
+
   private top() {
     return html`<header>
       ${LOGO}
-      ${this.space ? html`<span class="space" style="--space: ${this.color || '#8a8a8a'}">${this.space}</span>` : nothing}
+      ${this.spaceChip()}
       <nav aria-label="Sections">
         ${TABS.map(
           ([r, label]) => html`<button
@@ -550,7 +671,7 @@ export class App {
         )}
       </nav>
       <button class="round small" data-key="search" aria-label="Search" title="Search (/)" @click=${() => this.to('search=')}>${icon('search')}</button>
-      ${this.micButton()} ${this.fullButton()}
+      ${this.micButton()} ${this.fullButton()} ${this.updateButton()}
       <span class="time">${this.time}</span>
     </header>`;
   }
@@ -603,8 +724,8 @@ export class App {
     const shelf = shelfOf(a);
     const pct = isStarted(p) && p.of ? Math.max(3, Math.min(100, (p.at / p.of) * 100)) : 0;
     const what = a.note ? 'Note' : a.kind === 'pdf' ? 'PDF' : a.kind === 'book' ? 'Book' : shelf === 'read' ? 'Document' : '';
-    const sub = [progressText(p) || (a.duration ? duration(a.duration) : what), row !== a.folder && a.folder ? a.folder.split('/').pop() : ''].filter(Boolean).join(' · ');
-    return html`<button class="card ${shelf === 'audio' ? 'square' : ''}" data-key="${row}-${a.id}" ?data-first=${first} @click=${() => this.open(a)}>
+    const sub = [(shelf === 'audio' && isFinished(p) ? '' : progressText(p)) || (a.duration ? duration(a.duration) : what), row !== a.folder && a.folder ? a.folder.split('/').pop() : ''].filter(Boolean).join(' · ');
+    return html`<button class="card ${shelf === 'audio' ? 'square' : ''}" data-key="${row}-${a.id}" ?data-first=${first} @focus=${shelf === 'read' ? () => this.warmVoice() : nothing} @click=${() => this.open(a)}>
       <span class="art">${this.art(a)}${pct ? html`<span class="bar"><span style="width: ${pct}%"></span></span>` : nothing}</span>
       <span class="name">${this.nameOf(a)}</span>
       <span class="sub">${sub}</span>
@@ -685,9 +806,13 @@ export class App {
   private empty() {
     return html`<div class="empty">
       <h1>Nothing to watch here yet</h1>
-      <p>Add films, music, PDFs and books to ${this.space ? `${this.space}’s` : 'this Space’s'} Assets, and they show up here, on every computer in the Space.</p>
-      <button class="btn" data-first @click=${() => (location.href = 'nomad://assets/')}>Open Assets</button>
+      <p>Add films, music, PDFs and books to ${this.space ? `${this.space}’s` : 'this Space’s'} Assets${tvApp ? ' on your computer or phone' : ''}, and they show up here${tvApp ? '' : ', on every computer in the Space'}.</p>
+      ${this.assetsButton()}
     </div>`;
+  }
+
+  private assetsButton() {
+    return tvApp ? nothing : html`<button class="btn" data-first @click=${() => (location.href = 'nomad://assets/')}>Open Assets</button>`;
   }
 
   private hero(a: any) {
@@ -779,7 +904,7 @@ export class App {
           ${folders.map((f) => this.grid(f.split('/').join(' · '), inOrder(files.filter((a) => a.folder === f)), f))} ${this.grid('Notes', notes, 'notes')}`
         : html`<div class="empty small">
             <p>${nothingYet}</p>
-            <button class="btn" data-first @click=${() => (location.href = 'nomad://assets/')}>Open Assets</button>
+            ${this.assetsButton()}
           </div>`;
     }
     return html`${this.top()}
@@ -798,7 +923,7 @@ export class App {
     return html`<div class="pads">
         ${pads.length
           ? pads.map((p: any) => html`<span class="pad">${icon('pad')}Player ${p.player + 1}</span>`)
-          : html`<span class="pad off">${icon('pad')}Press a button on a controller to join. The keyboard works too.</span>`}
+          : html`<span class="pad off">${icon('pad')}Press a button on a controller to join. ${tvApp ? 'Your phone is one too: open Remote in Nomad on it.' : 'The keyboard works too.'}</span>`}
       </div>
       ${part('Games', this.apps.filter((d) => d.app?.kind === 'game'), 'games')}
       ${this.games.length ? html`<section><h2>Add a game</h2><div class="grid">${this.games.map((g, i) => this.gameCard(g, !i && !this.apps.length))}</div></section>` : nothing}
@@ -844,7 +969,9 @@ export class App {
               this.root.querySelector<HTMLElement>('.rows .card')?.focus();
             }}
           />
-          <button class="round small" aria-label="Say what to search for" title="Say what to search for" @click=${() => this.listen('field')}>${icon('mic')}</button>
+          ${tvApp
+            ? nothing
+            : html`<button class="round small" aria-label="Say what to search for" title="Say what to search for" @click=${() => this.listen('field')}>${icon('mic')}</button>`}
         </label>
         ${none && !said ? html`<p class="none">Nothing here has “${this.query}” in its name.</p>` : nothing}
         ${words.length && !named.size && this.canAsk ? this.askPart(said) : nothing}

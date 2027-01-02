@@ -9,6 +9,7 @@ import b4a from 'b4a';
 import { EventEmitter } from 'events';
 import * as vault from '../../hyper/vault';
 import * as pairing from '../../hyper/device-pairing';
+import * as tvLink from '../../hyper/tv-link';
 import * as devicePresence from '../../hyper/device-presence';
 import * as deviceMove from '../../hyper/device-move';
 import * as vaultApps from './vault-apps';
@@ -192,6 +193,20 @@ async function getThisDeviceInfo() {
   return { key, name: defaultDeviceName(), platform: thisPlatform(), version: app.getVersion() };
 }
 
+async function newInvite() {
+  const code = await pairing.createInvite();
+  // createInvite ensures the Vault exists; record the owner now so the device you're about to
+  // pair sees this Device in its list (not just itself), and publish this Device's Spaces so the
+  // joining Device sees them once it syncs the Vault.
+  try {
+    await vault.registerOwnDevice({ name: defaultDeviceName(), platform: thisPlatform() });
+  } catch {}
+  try {
+    await vault.syncSpacesToVault();
+  } catch {}
+  return { code };
+}
+
 export default {
   async getStatus() {
     const sess = await vault.getVault();
@@ -250,17 +265,13 @@ export default {
 
   // Member side: ensure a Vault exists, then mint an invite code.
   async createInvite() {
-    const code = await pairing.createInvite();
-    // createInvite ensures the Vault exists; record the owner now so the device you're about to
-    // pair sees this Device in its list (not just itself), and publish this Device's Spaces so the
-    // joining Device sees them once it syncs the Vault.
-    try {
-      await vault.registerOwnDevice({ name: defaultDeviceName(), platform: thisPlatform() });
-    } catch {}
-    try {
-      await vault.syncSpacesToVault();
-    } catch {}
-    return { code };
+    return newInvite();
+  },
+
+  // The TV whose screen shows `code` becomes one of the user's Devices (ADR-0065).
+  async addTv(code) {
+    assertSettings(this);
+    return tvLink.addTv(code, async () => (await newInvite()).code);
   },
 
   async listPendingRequests() {

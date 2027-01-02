@@ -9,19 +9,28 @@ export type LinkRoute =
   | { to: 'reader'; url: string } // a feed: offer to subscribe in Reader
   | { to: 'messages'; url: string } // a Persona's message link (ADR-0036): write to them in Messages
   | { to: 'invite'; url: string } // an invite link (ADR-0040): the Space switcher's join form
+  | { to: 'tv'; code: string } // the QR code on a TV (ADR-0065): Devices, to link it
   | { to: 'app'; url: string; fallback?: string } // another app's link; fallback is a web page for when no app takes it
 
 const WEB = /^https?:\/\//i
 // The invite page with an invite in its fragment (shared/invites.mjs LINK_BASE).
 const INVITE_PAGE = /^https:\/\/nomad\.pages\.dev\/invite\/?#./i
 
+// The page a TV's QR code opens, with the code in its fragment (shared/tv-link.mjs linkOf).
+const TV_LINK = /^(?:https:\/\/nomad\.pages\.dev\/tv\/?#|nomad-tv:)([A-Z2-9-]{12,20})$/i
+export const tvCodeIn = (url: string): string | null => TV_LINK.exec(url)?.[1].toUpperCase() || null
+
 export function routeLink (url: string): LinkRoute {
   const scheme = /^([a-z][a-z0-9+.-]*):/i.exec(url)?.[1].toLowerCase()
   if (!scheme) return { to: 'page' }
+  const tv = tvCodeIn(url)
+  if (tv) return { to: 'tv', code: tv }
   switch (scheme) {
     case 'http':
     case 'https':
       return INVITE_PAGE.test(url) ? { to: 'invite', url } : { to: 'page' }
+    case 'nomad-tv': // without a code in it
+      return { to: 'page' }
     case 'nomad-invite':
       return { to: 'invite', url }
     case 'about':

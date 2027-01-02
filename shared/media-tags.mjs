@@ -28,6 +28,7 @@ export async function readTags (read) {
     else if (ascii(head, 4, 4) === 'ftyp') await mp4(read, out)
     else if (ascii(head, 0, 4) === 'OggS') await ogg(read, out)
   } catch {} // cut short or odd: what was read so far
+  // oxlint-disable-next-line no-control-regex
   for (const k of ['title', 'artist', 'album']) out[k] = out[k].replace(/[\0-\x1f]+/g, ' ').trim().slice(0, MAX_TEXT)
   return out
 }
@@ -125,6 +126,7 @@ async function id3 (read, head, out) {
 function id3Text (f) {
   const b = f.subarray(1)
   const s = f[0] === 1 || f[0] === 2 ? utf16(b, f[0] === 2) : f[0] === 3 ? utf8(b) : ascii(b, 0, b.length)
+  // oxlint-disable-next-line no-control-regex
   return s.replace(/\0+$/, '').split('\0')[0] // v2.4 may list several: the first
 }
 

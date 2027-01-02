@@ -1659,6 +1659,43 @@ paragraphs (tests `tests/unit/speech.test.js`). The engine and model are downloa
 shipped: the model is OpenRAIL-M. `fg/shell-window/dictation.ts` `Dictation` takes the dictation API as its second
 argument, so the AI Sidebar and TV mode share it.
 
+**Read aloud in Assets and Notes** is `app-stdlib/read-aloud/bar.ts` (bundled to `js/read-aloud.build.js`, loaded on the
+first click) over TV mode's `speaker.ts` and `texts.ts`, keeping the same places. `nomad.speech.warm()` starts the voice
+early. **Ask your AI** (`nomad.tv.ask`, pure parts `app/bg/ai/tv-picks.ts`) sends only names and card facts, on a press.
+
+**Covers and pictures**: a song's cover and names come from its tags (`shared/media-tags.mjs`, Bare-safe, ranged reads),
+a video's picture from a frame (`assets/js/media-thumb.ts`, kept with `setAssetThumb`; the phone makes a song's in its
+backend as it's added). **Formats**: `assets/js/film.ts` `openFilm` opens every film for a `<video>`; one Chromium can't
+read goes through `assets/js/formats/` (mediabunny and FFmpeg's Dolby decoder, `formats.build.js`, loaded only then;
+rules `formats/rules.ts`, tests `film-formats.test.js`, licences `formats/LICENSES.md`).
+
+**3D chess**: `app/drive-templates/chess/three.js` is the part of three.js its board uses, made in nomad.dev by
+`node scripts/build-chess-three.mjs`: rerun it after upgrading three or importing another name, then sync the templates.
+
+## The phone as a remote, and Nomad on an Android TV (ADR-0064, ADR-0065)
+
+My Library → More → Remote on the phone presses buttons and types on one of the user's own computers or TVs, over
+`nomad/remote-pad` (live Notes' proved link; frames and rules `shared/remote-pad.mjs`, tests `remote-pad.test.js`).
+Phone: `mobile/backend/lib/remote-pad.mjs`, `components/Remote.tsx`, `lib/gamePad.ts`. Desktop: `app/bg/ui/phone-remote.ts`
+and `fg/webview-preload/phone-remote.ts`; to `nomad.input` the phone is one more controller. Presses reach only the page
+in front, never a prompt or the browser's own windows: keep it so, or a phone could answer a permission for the user.
+
+The phone's APK is the TV app too: `ON_TV` (`mobile/lib/onTv.ts`) shows `components/TvMode.tsx` over the browser, which
+stays mounted and holds the games and apps TV mode opens. Its screen is desktop's `app/userland/tv/`, bundled with
+`app-entry.ts` and `on-tv.ts` (the page's `nomad.*` there) into `mobile/lib/tvPage.ts` (committed) by
+**`npm run build:tv-page`**: rerun it after changing TV mode, or the film or book code in Assets. A new `nomad.*` call in
+TV mode needs its answer in `on-tv.ts` and `TvMode.tsx` too. Backend: `mobile/backend/lib/tv.mjs` (home, places, the page's
+files), `remote-screen.mjs` (a phone as its remote), `tv-link.mjs` (the code). Native: `modules/nomad-tv` (the TV's voice),
+`plugins/withAndroidTv.js` (the manifest). Tests `tests/unit/tv-app.test.js`.
+
+Linking a TV is `shared/tv-link.mjs` (tests `tv-link.test.js`): the TV shows a code and a QR code of
+`https://nomad.pages.dev/tv/#CODE` (nomad.dev `static/tv/`); desktop types it (`app/bg/hyper/tv-link.ts`, Settings → Devices)
+and the phone types or scans it (`mobile/backend/lib/add-tv.mjs`, `components/AddTv.tsx`). A followed link only fills the
+code in: never link on a link alone. Anything that lists Device platforms must know `'tv'`.
+
+`app/patches/` and `mobile/patches/` hold the same Autobase fix: a Device removed while it still had an acknowledgement to
+write spun forever in `_appendBatch`. Redo both when upgrading Autobase, unless it's fixed there (`autobase-removed-writer.test.js`).
+
 ## Mobile: back goes where you came from
 
 The phone's navigation is a stack (`mobile/lib/navStack.ts`, tests in `tests/unit/mobile-nav-stack.test.js`).

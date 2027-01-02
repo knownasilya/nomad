@@ -54,7 +54,7 @@ function RemoteScreen ({ onClose, remote, onRemote, onOpenDevices }: Props) {
     let gone = false
     const stop = onRemote((e) => {
       if (e.kind === 'computers') setComputers(e.computers)
-      else if (e.ms) Vibration.vibrate(Math.max(20, Math.min(1000, e.ms)))
+      else if (e.kind === 'rumble' && e.ms) Vibration.vibrate(Math.max(20, Math.min(1000, e.ms)))
     })
     AsyncStorage.getItem(LAST).catch(() => null).then(async (v) => {
       last.current = v
@@ -86,7 +86,7 @@ function RemoteScreen ({ onClose, remote, onRemote, onOpenDevices }: Props) {
   const field = screen?.field || null
   const tv = screen?.screen === 'tv'
   const openTyping = () => {
-    if (!field && !tv) return toast('Select a text field on the computer first')
+    if (!field && !tv) return toast('Select a text field on the screen first')
     setTyping(true)
   }
 
@@ -96,7 +96,7 @@ function RemoteScreen ({ onClose, remote, onRemote, onOpenDevices }: Props) {
         title={current ? current.name : 'Remote'}
         subtitle={working ? (screen?.title || (tv ? 'TV mode' : 'Nothing open')) : undefined}
         onBack={onClose}
-        actions={ready.length > 1 ? [{ icon: 'desktop', label: 'Use another computer', onPress: () => setChoosing(true) }] : undefined}
+        actions={ready.length > 1 ? [{ icon: 'desktop', label: 'Use another screen', onPress: () => setChoosing(true) }] : undefined}
       />
       {working ? <Tabs tabs={[{ key: 'remote', label: 'Remote' }, { key: 'pad', label: 'Controller' }]} value={tab} onChange={(k) => { press.letGo(); setTyping(false); setTab(k) }} /> : null}
 
@@ -107,10 +107,10 @@ function RemoteScreen ({ onClose, remote, onRemote, onOpenDevices }: Props) {
           : (
             <View style={[s.remote, keyboard ? { paddingBottom: keyboard } : null]}>
               {typing
-                ? <Typing field={field} tv={tv} remote={remote} onDone={() => setTyping(false)} s={s} t={t} />
+                ? <Typing name={current!.name} field={field} tv={tv} remote={remote} onDone={() => setTyping(false)} s={s} t={t} />
                 : <>
                   {field ? (
-                    <Pressable style={s.fieldBar} onPress={openTyping} android_ripple={{ color: t.ripple }} accessibilityRole='button' accessibilityLabel={`Type in ${field.label || 'the field'} on the computer`}>
+                    <Pressable style={s.fieldBar} onPress={openTyping} android_ripple={{ color: t.ripple }} accessibilityRole='button' accessibilityLabel={`Type in ${field.label || 'the field'} on ${current?.name || 'the computer'}`}>
                       <Icon name='keyboard' size={18} color={t.accent} />
                       <Text style={s.fieldText} numberOfLines={1}>{field.text || `Type in ${field.label || 'this field'}`}</Text>
                     </Pressable>
@@ -150,7 +150,7 @@ function RemoteScreen ({ onClose, remote, onRemote, onOpenDevices }: Props) {
       <ActionSheet
         visible={choosing}
         onClose={() => setChoosing(false)}
-        title='Use another computer'
+        title='Use another screen'
         groups={[ready.map((c) => ({ label: c.name, icon: 'desktop' as IconName, active: c.key === currentKey, onPress: () => { press.letGo(); setKey(c.key) } }))]}
       />
       <ToastHost />
@@ -222,13 +222,13 @@ function PadKey ({ button, icon, label, text, style, press, s, t, children }: { 
 }
 
 // What's typed here shows in the computer's field as it's typed.
-function Typing ({ field, tv, remote, onDone, s, t }: { field: NonNullable<RemoteComputer['screen']>['field']; tv: boolean; remote: Backend['remote']; onDone: () => void; s: Styles; t: Theme }) {
+function Typing ({ name, field, tv, remote, onDone, s, t }: { name: string; field: NonNullable<RemoteComputer['screen']>['field']; tv: boolean; remote: Backend['remote']; onDone: () => void; s: Styles; t: Theme }) {
   const [text, setText] = useState(field?.text || '')
   const label = field ? field.label || 'Text' : tv ? 'Search' : 'Text'
   const change = (v: string) => { setText(v); remote('text', { text: v }) }
   return (
     <View style={s.typing}>
-      <Text style={s.typingLabel}>{label}, on the computer</Text>
+      <Text style={s.typingLabel}>{label}, on {name}</Text>
       <View style={s.typingRow}>
         <TextInput
           style={s.input}
@@ -317,13 +317,13 @@ const at = (p: { x: number; y: number }, r: number) => ({ left: p.x - r, top: p.
 
 // No computer to control, and what would give one.
 function NoComputer ({ computers, current, onOpenDevices, s, t }: { computers: RemoteComputer[] | null; current: RemoteComputer | null; onOpenDevices: () => void; s: Styles; t: Theme }) {
-  if (!computers) return <View style={s.empty}><Text style={s.emptyText}>Looking for your computers…</Text></View>
+  if (!computers) return <View style={s.empty}><Text style={s.emptyText}>Looking for your TVs and computers…</Text></View>
   const off = current && !current.screen?.on
   const [title, text] = off
     ? ['Turned off on that computer', `On ${current!.name}, open Settings → Devices and turn on “Let your phones control this computer”.`]
     : computers.length
-      ? [computers.length === 1 ? `${computers[0].name} isn’t in reach` : 'None of your computers is in reach', 'Open Nomad there, with the newest version, and keep it awake. It shows up here by itself.']
-      : ['No computer yet', 'Link this phone to your computer, then use it as the remote for TV mode and as a game controller.']
+      ? [computers.length === 1 ? `${computers[0].name} isn’t in reach` : 'None of your TVs or computers is in reach', 'Open Nomad there, with the newest version, and keep it awake. It shows up here by itself.']
+      : ['No TV or computer yet', 'Link this phone to your TV or computer, then use it as the remote for TV mode and as a game controller.']
   return (
     <View style={s.empty}>
       <Icon name='tv' size={32} color={t.textMuted} />

@@ -13,7 +13,7 @@ import { createPhoneSealedSync } from './lib/sealed-sync.mjs'
 import { HttpGateway } from './lib/http-gateway.mjs'
 import { parseHyperUrl } from './lib/hyper-url.mjs'
 import { listPeers, setPeerSpace, removePeer, peersForDrive, setPeerDrive } from './lib/peers.mjs'
-import { pairDevice, openVault, readVaultIndex, renameDevice, removeDevice, addSpaceToVault, updateSpaceInVault, deleteSpaceInVault, publishOwnSpaces, publishOwnVersion } from './lib/vault.mjs'
+import { pairDevice, localKeyOf, openVault, readVaultIndex, renameDevice, removeDevice, addSpaceToVault, updateSpaceInVault, deleteSpaceInVault, publishOwnSpaces, publishOwnVersion } from './lib/vault.mjs'
 import * as drafts from './lib/drafts.mjs'
 import { createPageUploads } from './lib/page-uploads.mjs'
 import { skipsDraft } from '../../shared/draft-rules.mjs'
@@ -47,6 +47,10 @@ import { createDriveTitles } from './lib/drive-titles.mjs'
 import { createHomeWidgets } from './lib/home-widgets.mjs'
 import { createPhoneLiveNotes } from './lib/live-notes.mjs'
 import { createRemotePad } from './lib/remote-pad.mjs'
+import { createRemoteScreen } from './lib/remote-screen.mjs'
+import { createTvLink } from './lib/tv-link.mjs'
+import { addTv } from './lib/add-tv.mjs'
+import { createTv } from './lib/tv.mjs'
 import { createPhoneChat } from './lib/space-chat.mjs'
 import { createPeersockets } from './lib/peersockets.mjs'
 import { createPhoneObjects } from './lib/objects.mjs'
@@ -309,6 +313,8 @@ async function libraryOf (space) {
 vaultApps.useSpaceLibraries(libraryOf)
 // A Space's Assets (ADR-0044): in its Library once shared, else the Vault.
 // Files move to and from the app as files in its own folders (Bare.argv: its documents, then its cache).
+// The app says when it's on a TV (ADR-0065).
+const onTv = Bare.argv[2] === 'tv'
 const appRoots = Bare.argv.slice(0, 2).filter(Boolean).map((u) => URL.fileURLToPath(u))
 const assetStreams = createAssetStreams({ http, randomToken: () => b4a.toString(hcrypto.randomBytes(24), 'hex') })
 goodbye(() => assetStreams.close())
@@ -415,7 +421,8 @@ const liveNotes = createPhoneLiveNotes({
   emit: (event) => send(RPC_NOTE_LIVE_EVENT, event)
 })
 // This phone as a remote and a controller for the user's computers (ADR-0064, lib/remote-pad.mjs).
-const remotePad = createRemotePad({
+// A TV is the other end: phones are its remotes (lib/remote-screen.mjs).
+const remotePad = (onTv ? createRemoteScreen : createRemotePad)({
   makeLink: liveNotes.vaultLink,
   listDevices: async () => (vault ? (await readVaultIndex(vault)).devices : []),
   ownName: async () => (await liveNotes.me()).name,
@@ -1105,6 +1112,47 @@ async function handlePasswords (action, args) {
   throw new Error('Unknown passwords action ' + action)
 }
 
+// --- TV mode on an Android TV (ADR-0065) --------------------------------------
+const tvLink = createTvLink({
+  swarm: manager.swarm,
+  deviceKey: () => localKeyOf(store),
+  pair: pairWith,
+  randomBytes: (n) => hcrypto.randomBytes(n),
+  lib: { Protomux, c, b4a, sodium }
+})
+const tv = createTv({
+  vaultOf: () => vault,
+  assets,
+  drivesOf: (space, ns) => registryOf(space, ns || null),
+  manager,
+  streams: assetStreams,
+  fs,
+  roots: appRoots,
+  onLate: vaultChanged
+})
+
+let addingTv = false
+async function handleTv (action, { space, ...args }) {
+  if (action === 'page') return tv.page(args.dir)
+  // Linked, but the Vault isn't open yet.
+  if (action === 'linkCode') return vault || loadVaultKey() ? { linked: true } : tvLink.code(String(args.name || 'TV'))
+  if (!vault) return loadVaultKey() ? { opening: true } : { unlinked: true }
+  // On a phone: the TV whose code was scanned or typed becomes one of the user's Devices.
+  if (action === 'add') {
+    if (addingTv) throw new Error('Already looking for a TV')
+    addingTv = true
+    try {
+      return await addTv(args.code, { vault, swarm: manager.swarm, pairing: spaceLib.pairingFor(manager), lib: { Protomux, c, b4a, sodium } })
+    } finally { addingTv = false }
+  }
+  if (action === 'home') return space ? tv.home(space, args.ns) : { opening: true }
+  if (action === 'progress') return tv.progress(args.id)
+  if (action === 'saveProgress') return tv.saveProgress(args.progress)
+  if (action === 'forgetProgress') return tv.forgetProgress(args.id)
+  if (action === 'cover') return tv.cover(args.key)
+  throw new Error(`Unknown tv action: ${action}`)
+}
+
 // --- Reader, Notes and Names (ADR-0017, ADR-0018) ------------------------
 // All live in the Vault, so they need this phone to be linked. Reading a Feed doesn't, but the
 // Reader only reads the Feeds the Vault lists. Replies with one RPC_APPS_RESULT keyed by reqId.
@@ -1129,6 +1177,10 @@ async function handleApps ({ reqId, app, action, ...args }) {
     // They read the drives themselves, so they need no Vault. `drive` is { key, type, ns }.
     if (app === 'drives') {
       send(RPC_APPS_RESULT, { reqId, ok: true, value: await handleDrives(action, args) })
+      return
+    }
+    if (app === 'tv') {
+      send(RPC_APPS_RESULT, { reqId, ok: true, value: await handleTv(action, args) })
       return
     }
     // Whether the user is using this phone (the UI's pings), and whether a notification shows here
@@ -1603,15 +1655,18 @@ async function handleBookmarks ({ reqId, action, rootDriveKey, ns = null, href, 
   }
 }
 
+async function registryOf (rootDriveKey, ns = null) {
+  // A shared Space lists its drives in its Space Library (ADR-0029).
+  const lib = await libraryOf(rootDriveKey).catch(() => null)
+  if (lib) return manager.readDriveRegistry(spaceLib.registryKey(lib), null)
+  await openRoot(rootDriveKey, ns)
+  return manager.readDriveRegistry(b4a.from(rootDriveKey, 'hex'), ns)
+}
+
 async function handleSpaceDrives ({ reqId, rootDriveKey, ns = null }) {
   console.log('[registry] handleSpaceDrives', rootDriveKey && rootDriveKey.slice(0, 8), 'ns', !!ns)
   try {
-    // A shared Space lists its drives in its Space Library (ADR-0029).
-    const lib = await libraryOf(rootDriveKey).catch(() => null)
-    if (!lib) await openRoot(rootDriveKey, ns)
-    const drives = lib
-      ? await manager.readDriveRegistry(spaceLib.registryKey(lib), null)
-      : await manager.readDriveRegistry(b4a.from(rootDriveKey, 'hex'), ns)
+    const drives = await registryOf(rootDriveKey, ns)
     send(RPC_SPACE_DRIVES_RESULT, { reqId, ok: true, drives })
   } catch (err) {
     console.log('[registry] handleSpaceDrives error', err && err.message)
@@ -1704,18 +1759,23 @@ async function handleHosting ({ reqId, action, driveType, key, on = false, daily
   }
 }
 
+async function pairWith (code, name) {
+  const { vaultKey, deviceKey } = await pairDevice({ store, swarm: manager.swarm, code, name, platform: onTv ? 'tv' : 'mobile' })
+  console.log('[pairing] paired, vaultKey', vaultKey)
+  saveVaultKey(vaultKey)
+  openVault(store, manager.swarm, vaultKey).then((b) => { setVault(b); aiBridge.install(); presence.install(); liveNotes.install(); remotePad.install() }).catch(() => {})
+  return { vaultKey, deviceKey }
+}
+
 async function handlePairSubmit ({ reqId, code, name = 'Mobile device' }) {
   console.log('[pairing] handlePairSubmit start, code len', code && code.length)
   try {
-    const { vaultKey, deviceKey } = await pairDevice({ store, swarm: manager.swarm, code, name })
-    console.log('[pairing] paired, vaultKey', vaultKey)
-    saveVaultKey(vaultKey)
+    const { vaultKey, deviceKey } = await pairWith(code, name)
     // Report success as soon as pairing is accepted. Opening/replicating the Vault can take a
     // while (swarm join + base.update waiting on the writer add to linearise) and must NOT block
     // the UI — it only needs to know pairing succeeded. The Vault opens in the background;
     // vaultStatus() reflects it once ready.
     send(RPC_PAIRED, { reqId, ok: true, vaultKey, deviceKey })
-    openVault(store, manager.swarm, vaultKey).then((b) => { setVault(b); aiBridge.install(); presence.install(); liveNotes.install(); remotePad.install() }).catch(() => {})
   } catch (err) {
     send(RPC_PAIRED, { reqId, ok: false, message: err.message || String(err) })
   }

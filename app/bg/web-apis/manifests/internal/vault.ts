@@ -8,6 +8,7 @@ export default {
 
   // adding devices (member side)
   createInvite: 'promise', // -> { code }
+  addTv: 'promise', // (code on the TV's screen) -> { name }, once it's linked; nomad://settings only
   listPendingRequests: 'promise',
   watchPendingRequests: 'readable',
   approveDevice: 'promise',

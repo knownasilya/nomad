@@ -58,7 +58,7 @@ const MORE: { title: string; rows: { key: LibraryScreen | 'downloads'; label: st
   {
     title: 'This phone',
     rows: [
-      { key: 'remote', label: 'Remote', subtitle: 'Control a computer: TV mode, games, typing', icon: 'gamepad' },
+      { key: 'remote', label: 'Remote', subtitle: 'For your TV or a computer: films, games, typing', icon: 'gamepad' },
       { key: 'devices', label: 'Devices', subtitle: 'Your computers, phones and Peers', icon: 'laptop' },
       { key: 'settings', label: 'Settings', subtitle: 'Browser, AI, updates and more', icon: 'cog' }
     ]

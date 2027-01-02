@@ -1,6 +1,8 @@
 // The board, and the three ways to play on it: against the computer (/engine.js), two people at one
 // screen, and two people on two devices (the durable object /objects/match.js). Squares and buttons
 // are ordinary buttons, so a mouse, touch, the keyboard, a TV remote and a controller all work.
+// The board is drawn in 3D by /board3d.js, or flat where the user picked that or 3D isn't there. In 3D
+// the buttons are still on the page, see-through and laid over their squares.
 import { Position, K, from, to, promo, moveText, squareName, squareAt, EP, flag } from '/rules.js'
 
 const $ = (id) => document.getElementById(id)
@@ -34,7 +36,7 @@ const button = (label, onclick, props = {}) => h('button', { ...props, class: 'b
 // --- The game on the board ---
 
 const saved = () => { try { return JSON.parse(localStorage.getItem('chess')) || {} } catch { return {} } }
-const prefs = { level: 'easy', side: 1, ...saved().prefs }
+const prefs = { level: 'easy', side: 1, board: '3d', ...saved().prefs }
 let game = null // { mode: 'computer' | 'here' | 'devices', level, side, moves, result? }
 let pos = new Position()
 let written = []
@@ -273,9 +275,16 @@ function drawBoard (moved) {
     b.className = ['sq', ((s >> 4) + s) & 1 ? '' : 'd', last.includes(s) && 'last', s === picked && 'picked', s === checked && 'check',
       go && (p ? 'take' : 'dot'), (go || (mine && p * pos.turn > 0)) && 'can'].filter(Boolean).join(' ')
     b.setAttribute('aria-label', squareName(s) + (p ? `, ${nameOf(p).toLowerCase()} ${NAMES[Math.abs(p)]}` : '') + (go ? ', you can move here' : ''))
-    b.innerHTML = (i % 8 === 0 ? `<i class="rank">${(s >> 4) + 1}</i>` : '') + (i > 55 ? `<i class="file">${'abcdefgh'[s & 7]}</i>` : '')
+    if (!solid()) b.innerHTML = (i % 8 === 0 ? `<i class="rank">${(s >> 4) + 1}</i>` : '') + (i > 55 ? `<i class="file">${'abcdefgh'[s & 7]}</i>` : '')
   }
   $('board').querySelectorAll('.piece').forEach(e => e.remove())
+  if (solid()) {
+    stage?.turn(flipped, fresh)
+    fresh = false
+    marks = { board: pos.board, last, picked, check: checked, goes: goes.map(to) }
+    drawStage()
+    return
+  }
   for (let s = 0; s < 128; s++) {
     if (s & 0x88 || !pos.board[s]) continue
     const e = h('div', { class: 'piece' })
@@ -293,6 +302,55 @@ function drawBoard (moved) {
   }
   dropped = false
 }
+
+// --- The board in 3D ---
+
+let stage = null // what /board3d.js gives, once it has loaded
+let marks = null
+let fresh = true
+let broken = false // 3D didn't work here; the choice is kept for next time
+const solid = () => prefs.board === '3d' && !broken
+const drawStage = () => {
+  const on = document.activeElement
+  if (marks) stage?.draw({ ...marks, focus: on?.matches('.sq:focus-visible') ? on.at : null })
+}
+async function openStage () {
+  document.documentElement.classList.toggle('solid', solid())
+  if (!solid()) { stage?.remove(); stage = null; return }
+  try {
+    const { createBoard } = await import('/board3d.js')
+    if (!solid() || stage) return
+    stage = createBoard($('board'), {
+      tap (s) { tap(s); squareEl(s).focus({ preventScroll: true }) },
+      can: (s) => yourTurn() && pos.board[s] * pos.turn > 0,
+      lift (s) { picked = s; drawBoard() },
+      drop (a, b) {
+        if (!pos.legal().some(m => from(m) === a && to(m) === b)) return false
+        tap(b)
+        return true
+      },
+      placed (spots) {
+        for (const b of Object.values(squares)) { const [x, y, w, h] = spots.get(b.at); Object.assign(b.style, { left: x + 'px', top: y + 'px', width: w + 'px', height: h + 'px' }) }
+      },
+      fail: noStage
+    })
+    fresh = true
+    drawBoard()
+  } catch (e) {
+    console.warn('No 3D board here:', e)
+    noStage()
+  }
+}
+function noStage () { setBoard(prefs.board, true) }
+function setBoard (kind, failed = false) {
+  prefs.board = kind
+  broken = failed
+  save()
+  for (const b of Object.values(squares)) { b.style.cssText = ''; b.innerHTML = '' }
+  openStage()
+  draw()
+}
+
 function slide (a, b) {
   const e = [...$('board').querySelectorAll('.piece')].find(x => x.at === b)
   if (!e || matchMedia('(prefers-reduced-motion: reduce)').matches) return
@@ -314,7 +372,8 @@ function drawSide () {
         going && button('Carry on your game', () => start(old), { class: 'main' }),
         button('Play the computer', () => { view = 'computer'; draw(); focusSide() }, { class: going ? '' : 'main' }),
         button('Two players here', () => start({ mode: 'here' })),
-        window.nomad?.objects && button('Two devices', openMatch)))
+        window.nomad?.objects && button('Two devices', openMatch)),
+      boardButtons())
   } else if (view === 'computer') {
     const pick = (key, v, label) => button(label, () => { prefs[key] = v; save(); draw() }, { 'aria-pressed': String(prefs[key] === v) })
     kids.push(h('h1', {}, 'Play the computer'),
@@ -359,6 +418,7 @@ function drawSide () {
   if (list) list.scrollTop = list.scrollHeight
   if (had) ([...side.querySelectorAll('button')].find(b => b.textContent === had && !b.disabled) || side.querySelector('button:not(:disabled)'))?.focus()
 }
+const boardButtons = () => h('div', { class: 'pair', role: 'group', 'aria-label': 'Board' }, ...[['3d', '3D board'], ['flat', 'Flat board']].map(([k, l]) => button(l, () => setBoard(k), { 'aria-pressed': String((solid() ? '3d' : 'flat') === k) })))
 let sure = false
 function draw (moved) { drawBoard(moved); drawSide() }
 
@@ -418,6 +478,7 @@ let drag = null
 let dropped = false
 function dragging () {
   const board = $('board')
+  for (const type of ['focusin', 'focusout']) board.addEventListener(type, () => setTimeout(drawStage))
   const at = (e) => {
     const r = board.getBoundingClientRect()
     const x = Math.floor((e.clientX - r.left) / r.width * 8), y = Math.floor((e.clientY - r.top) / r.height * 8)
@@ -425,7 +486,7 @@ function dragging () {
   }
   board.addEventListener('pointerdown', e => {
     const s = at(e)
-    if (e.button || s == null || !yourTurn() || pos.board[s] * pos.turn <= 0 || e.target.closest('.pick')) return
+    if (solid() || e.button || s == null || !yourTurn() || pos.board[s] * pos.turn <= 0 || e.target.closest('.pick')) return
     drag = { s, x: e.clientX, y: e.clientY, on: false }
   })
   addEventListener('pointermove', e => {
@@ -483,6 +544,7 @@ function back () {
 makeBoard()
 dragging()
 setup(saved().game?.moves || [])
+openStage()
 draw()
 focusSide()
 if (nomadInput()) nomadInput().navigate({ onBack: back })

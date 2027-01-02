@@ -62,8 +62,8 @@ export const SCOPES = ['all', 'logins'];
 const isScope = (s) => SCOPES.includes(s);
 /** The scope of the key an item is sealed with. */
 export const itemScope = (item) => (COLLECTIONS.includes(item?.kind) ? 'all' : 'logins');
-// Device records (/.vault/devices/) of phones: they get the logins key only, whatever their box says.
-const PHONE_PLATFORMS = ['mobile', 'android', 'ios'];
+// Device records (/.vault/devices/) of phones and TVs: they get the logins key only, whatever their box says.
+const PHONE_PLATFORMS = ['mobile', 'android', 'ios', 'tv'];
 export const isPhonePlatform = (p) => PHONE_PLATFORMS.includes(String(p || '').toLowerCase());
 const MAX_NAME = 600;
 const MAX_DATA = 64 * 1024;

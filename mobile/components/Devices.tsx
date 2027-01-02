@@ -20,6 +20,7 @@ import type { Space } from '../lib/useSpaces'
 import { currentVersion } from '../lib/updater'
 import { useDesktopUpdates } from '../lib/deviceUpdates'
 import ToastHost from './ToastHost'
+import AddTv from './AddTv'
 
 const DEVICE_NAME_KEY = 'hb:deviceName'
 const DEFAULT_DEVICE_NAME = 'My phone'
@@ -38,12 +39,14 @@ interface Props {
   // Fired after this phone leaves the Vault (self-unlink succeeded), so the host can clean up the
   // spaces that were shared from other devices.
   onUnlinked?: () => void
+  // The code in a TV's QR code that was scanned (ADR-0065).
+  tvCode?: string
 }
 
 // Devices screen — link this phone to your identity's Vault so it can read and edit all your
 // spaces and drives. Mobile is a *candidate*: you enter an invite code generated on a trusted
 // (desktop) device, then approve the request there. See nomad/docs/multi-device-protocol.md.
-export default function Devices ({ visible, onClose, pair, vaultStatus: vaultStatusFor, renameDevice, removeDevice, apps, spaces = [], onUnlinked }: Props) {
+export default function Devices ({ visible, onClose, pair, vaultStatus: vaultStatusFor, renameDevice, removeDevice, apps, spaces = [], onUnlinked, tvCode }: Props) {
   const t = useTheme()
   const s = useMemo(() => makeStyles(t), [t])
 
@@ -236,6 +239,8 @@ export default function Devices ({ visible, onClose, pair, vaultStatus: vaultSta
   for (const vs of status?.spaces || []) if (vs.color) spaceColors.set(vs.rootDriveKey, vs.color)
   for (const sp of spaces) if (sp.rootDriveKey) spaceColors.set(sp.rootDriveKey, sp.color)
 
+  const addTv = <AddTv apps={apps} scanned={tvCode} onAdded={() => refresh({ silent: true })} s={s} t={t} />
+
   return (
     <Modal visible={visible} animationType='slide' onRequestClose={onClose} presentationStyle='fullScreen'>
       <SafeAreaView style={s.root} edges={['top', 'bottom']}>
@@ -297,6 +302,8 @@ export default function Devices ({ visible, onClose, pair, vaultStatus: vaultSta
 
             {error || updates.error ? <Text style={s.error}>{error || updates.error}</Text> : null}
 
+            {status?.hasVault && tvCode ? addTv : null}
+            {status && !status.hasVault && tvCode ? <Text style={s.error}>To link the TV from here, link this phone to your computer first. Or type the TV’s code on your computer, in Settings, Devices.</Text> : null}
             {status?.hasVault ? (
               <>
                 <Text style={s.sectionTitle}>Other devices</Text>
@@ -316,7 +323,7 @@ export default function Devices ({ visible, onClose, pair, vaultStatus: vaultSta
                       const connected = connectedKeys.has(d.key)
                       return (
                         <View key={d.key} style={s.row}>
-                          <Icon name={d.platform === 'mobile' ? 'mobile-alt' : 'laptop'} size={16} color={t.textDim} style={s.rowIcon} />
+                          <Icon name={d.platform === 'mobile' ? 'mobile-alt' : d.platform === 'tv' ? 'tv' : 'laptop'} size={16} color={t.textDim} style={s.rowIcon} />
                           {editingKey === d.key ? (
                             <>
                               <TextInput
@@ -379,6 +386,7 @@ export default function Devices ({ visible, onClose, pair, vaultStatus: vaultSta
                   </View>
                 )}
 
+                {tvCode ? null : addTv}
                 <PeerList
                   peers={status.peers || []}
                   apps={apps}
