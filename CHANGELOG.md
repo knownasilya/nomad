@@ -2,6 +2,33 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+## [1.88.0](https://github.com/knownasilya/nomad/compare/v1.87.1...v1.88.0) (2027-01-02)
+
+
+### Features
+
+* album covers and video pictures in Assets, TV mode and the phone ([3d58e34](https://github.com/knownasilya/nomad/commit/3d58e342dbcc34d535dce5b769010d1392c16a26))
+* Chess, Magpies and Moonbeam, games to add from TV mode ([3fd5245](https://github.com/knownasilya/nomad/commit/3fd524583d9b67a70220f230a0f4d6bbd1f67ba9))
+* **hosting:** a setting to keep hosting in battery saver mode ([ad9f693](https://github.com/knownasilya/nomad/commit/ad9f693cde618054038bbab746e7f987305dfc92))
+* **hosting:** pause hosting while the computer or phone is in battery saver mode ([2edf359](https://github.com/knownasilya/nomad/commit/2edf35931e4f8d382fa9614c25e0cfffeb30fb34))
+* **mobile:** other devices fold up; recent sites show one page per site ([39b3d15](https://github.com/knownasilya/nomad/commit/39b3d151cbcba48357fd1cebc461be0066dc0bec))
+* nomad.input, game controllers and TV remotes in drive pages ([1c0dc7a](https://github.com/knownasilya/nomad/commit/1c0dc7a18434947f266ea60c27f5dab944227155))
+* old films and built-in subtitles, guests' phones as controllers, voice and Ask your AI on the TV ([0c3d224](https://github.com/knownasilya/nomad/commit/0c3d2240c49650bb287f62ef70d30e65b29c0b94))
+* play Dolby sound and MPEG-TS films, and say what can't be played ([10af362](https://github.com/knownasilya/nomad/commit/10af362a19f04ad46498675d5615639b008f5fa8))
+* read PDFs, e-books and Notes aloud in Assets and Notes ([d1dc9df](https://github.com/knownasilya/nomad/commit/d1dc9dfe3c46fd4dca2505d815cd072121655d7f))
+* stream video and audio from drives and Assets (ADR-0018) ([bf556d7](https://github.com/knownasilya/nomad/commit/bf556d7da684724c83c6b0204f9c952b9030d0a3))
+* TV mode asks your own AI when no name fits what you said ([4ada91d](https://github.com/knownasilya/nomad/commit/4ada91d096547ed6a9cdc8d5e21ad6e8d0f7bdb0))
+* TV mode, with spoken commands and reading aloud ([bf62c84](https://github.com/knownasilya/nomad/commit/bf62c84ba531a80cd346f3817c56abd92f96ae30))
+* **tv:** Nomad on an Android TV, linked by a code or a QR code, and 3D chess ([0d4f1ba](https://github.com/knownasilya/nomad/commit/0d4f1bac1234503c627b14fa718a43f6ab7336b6))
+* use your phone as the remote and a game controller ([c146f90](https://github.com/knownasilya/nomad/commit/c146f90f47d8aee467b36149ec64f6734e7cd02e))
+* write big files of any size from pages, Drafts and folder sync (ADR-0018) ([33d1c8a](https://github.com/knownasilya/nomad/commit/33d1c8a5911c96169c1846835d38b3be8f2c7d39))
+
+
+### Bug Fixes
+
+* **mobile:** tab titles follow the page's document.title ([2fc91c8](https://github.com/knownasilya/nomad/commit/2fc91c8a7bcd02764157da480d2587280d251574))
+* **tabs:** ask a page to stay the way Chrome does, so YouTube stops asking ([a0bf93d](https://github.com/knownasilya/nomad/commit/a0bf93d5b02c6d2b98998a86d4212100e847ee3f))
+
 ### [1.87.1](https://github.com/knownasilya/nomad/compare/v1.87.0...v1.87.1) (2026-12-30)
 
 
