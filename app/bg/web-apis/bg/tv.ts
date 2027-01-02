@@ -10,6 +10,9 @@ import * as assets from './assets';
 import drivesAPI from './drives';
 import * as driveTemplates from '../../hyper/drive-templates';
 import fsAPI from './fs';
+import { completeText } from './ai';
+import { localRuntimeReachable } from '../../hyper/ai-bridge';
+import { picksMessages, readPicks, type TvThing } from '../../ai/tv-picks';
 import { DRIVE_TEMPLATES, isGameTemplate } from '../../../lib/drive-templates';
 import * as media from '../../../../shared/media.mjs';
 
@@ -75,6 +78,22 @@ export default {
   async gameCover(id: unknown) {
     const t = DRIVE_TEMPLATES.find((x) => x.id === id && isGameTemplate(x));
     return t ? driveTemplates.templateText(t, '/cover.svg') : null;
+  },
+
+  // Whether this computer has an AI to ask.
+  async canAsk() {
+    return localRuntimeReachable().catch(() => false);
+  },
+
+  // The user's own AI picks from `things` for what they said. -> { picks: [places], why }, or null
+  // with no AI here. This computer's AI only, as for topics and names.
+  async ask(words: unknown, things: TvThing[], when: unknown) {
+    if (!Array.isArray(things) || !things.length) return { picks: [], why: '' };
+    const text = await completeText(picksMessages(words, things, String(when || '')), { maxTokens: 300, timeoutMs: 45e3 });
+    if (text === null) return null;
+    const got = readPicks(text, things.length);
+    if (!got) throw new Error('Your AI didn’t give an answer TV mode can use');
+    return got;
   },
 
   async progress(id: unknown) {

@@ -6,6 +6,7 @@ const PATHS: Record<string, any> = {
   play: svg`<path d="M7 4.5v15l12.5-7.5z" fill="currentColor"/>`,
   pause: svg`<path d="M7 4.5h3.5v15H7zM13.5 4.5H17v15h-3.500z" fill="currentColor"/>`,
   search: svg`<circle cx="11" cy="11" r="6.5"/><path d="M16 16l5 5"/>`,
+  spark: svg`<path d="M11 3.500 13 9.500 19 11.500 13 13.500 11 19.500 9 13.500 3 11.500 9 9.500ZM18.500 3v4M16.500 5h4M19 17v3.500M17.250 18.750h3.500"/>`,
   mic: svg`<rect x="9" y="2.5" width="6" height="11.5" rx="3"/><path d="M5.500 11.500a6.500 6.500 0 0 0 13 0M12 18v3.500"/>`,
   full: svg`<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>`,
   unfull: svg`<path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"/>`,

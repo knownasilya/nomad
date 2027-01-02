@@ -26,6 +26,7 @@ const TABS = [
   ['read', 'Reading'],
   ['apps', 'Games and apps'],
 ] as const;
+const ASKED = 'tv-asked-ai'; // the user has asked their AI from here once
 const ROW = 20; // a home row's most cards; the shelf has them all
 const KIND_ICON: Record<string, string> = { video: 'film', audio: 'music', read: 'book' };
 
@@ -42,6 +43,8 @@ export class App {
   private apps: any[] = [];
   private games: any[] = []; // built-in games to add
   private adding = '';
+  private canAsk = false; // this computer has an AI
+  private asked: { words: string; busy: boolean; items: any[]; why: string; error: string } | null = null;
   private space = '';
   private color = '';
   private loaded = false;
@@ -79,6 +82,10 @@ export class App {
       api,
     );
     this.mic.refresh();
+    nomad.tv.canAsk().then((yes: boolean) => {
+      this.canAsk = yes;
+      this.draw();
+    });
     window.addEventListener('hashchange', () => this.go());
     window.addEventListener('pagehide', () => this.view?.save(true));
     document.addEventListener('fullscreenchange', () => {
@@ -410,6 +417,60 @@ export class App {
       return void resume();
     }
     this.search(c.words);
+    // No name here fits what was said. Once the user has asked their AI, it is asked again by itself.
+    if (localStorage.getItem(ASKED) && this.canAsk && !this.named(c.words).length) void this.ask(true);
+  }
+
+  // The user's own AI picks for what was said or typed: "something short for the kids".
+  private async ask(spoken = false) {
+    const words = this.query.trim();
+    if (!words || (this.asked?.busy && this.asked.words === words)) return;
+    localStorage.setItem(ASKED, '1');
+    const all = [...this.assets.filter(shelfOf), ...this.apps].slice(0, 400);
+    const mine = { words, busy: true as boolean, items: [] as any[], why: '', error: '' };
+    this.asked = mine;
+    this.draw();
+    const held = () => !document.activeElement || document.activeElement === document.body || !!document.activeElement.closest('.ask');
+    this.root.querySelector<HTMLElement>('.ask .btn')?.focus({ focusVisible: true } as FocusOptions);
+    try {
+      const now = new Date().toLocaleString([], { weekday: 'long', hour: 'numeric', minute: '2-digit', hour12: true });
+      const got = await nomad.tv.ask(words, all.map((a) => this.factsOf(a)), now);
+      if (!got) mine.error = 'This computer has no AI to ask right now.';
+      else {
+        mine.items = got.picks.map((i: number) => all[i]).filter(Boolean);
+        mine.why = got.why;
+      }
+    } catch (err: any) {
+      mine.error = /abort|timed? ?out/i.test(err?.message || '') ? 'Your AI took too long to answer.' : err?.message || 'Your AI couldn’t be asked.';
+    }
+    mine.busy = false;
+    if (this.asked !== mine) return;
+    const move = held() || (spoken && document.activeElement === this.root.querySelector('[data-key="field"]'));
+    this.draw();
+    if (move) this.root.querySelector<HTMLElement>('.ask .card, .ask .btn')?.focus({ focusVisible: true } as FocusOptions);
+  }
+
+  // What a card shows, for the AI: a name, a kind, a length, where it is kept and how far the user got.
+  private factsOf(a: any) {
+    if (a.url) return { title: a.title, kind: a.app?.kind === 'game' ? 'game' : 'app', about: a.app?.kind === 'game' ? playersText(a.app) : a.description };
+    const kind = a.note ? 'note' : ({ video: 'film or video', audio: 'song', pdf: 'PDF', book: 'book' } as Record<string, string>)[a.kind] || 'document';
+    return {
+      title: this.nameOf(a),
+      kind,
+      about: [a.duration ? duration(a.duration) : '', a.folder ? `in ${a.folder}` : '', (a.tags || []).map((t: string) => `#${t}`).join(' '), a.caption, progressText(this.progress[a.id])]
+        .filter(Boolean)
+        .join('; '),
+    };
+  }
+
+  // The things whose names, folders or tags have every word.
+  private named(query: string) {
+    const words = queryWords(query);
+    if (!words.length) return [];
+    return [
+      ...this.assets.filter((a) => shelfOf(a) && matchesWords(`${this.nameOf(a)} ${a.name} ${a.folder || ''} ${(a.tags || []).join(' ')}`, words)),
+      ...this.apps.filter((d) => matchesWords(`${d.title} ${d.description}`, words)),
+    ];
   }
 
   private things() {
@@ -747,10 +808,11 @@ export class App {
 
   private searchPage() {
     const words = queryWords(this.query);
-    const has = (t: string) => words.length && matchesWords(t, words);
-    let files = this.assets.filter((a) => shelfOf(a) && has(`${this.nameOf(a)} ${a.name} ${a.folder || ''} ${(a.tags || []).join(' ')}`));
-    let apps = this.apps.filter((d) => has(`${d.title} ${d.description}`));
-    if (!files.length && !apps.length) {
+    const named = new Set(this.named(this.query));
+    let files = this.assets.filter((a) => named.has(a));
+    let apps = this.apps.filter((d) => named.has(d));
+    const said = this.asked?.words === this.query.trim() ? this.asked : null;
+    if (!named.size) {
       // Nothing has every word: what comes close, since words are often heard or typed a little wrong.
       const near = new Set(matchSpoken(this.query, this.things()).map((t: any) => t.item));
       files = this.assets.filter((a) => near.has(a));
@@ -784,10 +846,32 @@ export class App {
           />
           <button class="round small" aria-label="Say what to search for" title="Say what to search for" @click=${() => this.listen('field')}>${icon('mic')}</button>
         </label>
-        ${none ? html`<p class="none">Nothing here matches “${this.query}”.</p>` : nothing} ${this.grid('Movies and videos', of('video'), 's-video')}
+        ${none && !said ? html`<p class="none">Nothing here has “${this.query}” in its name.</p>` : nothing}
+        ${words.length && !named.size && this.canAsk ? this.askPart(said) : nothing}
+        ${this.grid('Movies and videos', of('video'), 's-video')}
         ${this.grid('Music', of('audio'), 's-audio')} ${this.grid('Reading', of('read'), 's-read')}
         ${apps.length ? html`<section><h2>Games and apps</h2><div class="grid">${apps.map((d) => this.appCard(d, 's-apps'))}</div></section>` : nothing}
       </div>`;
+  }
+
+  private askPart(said: App['asked']) {
+    const button = (label: string) => html`<button class="btn" data-key="ask" @click=${() => this.ask()}>${icon('spark')}${label}</button>`;
+    if (!said)
+      return html`<section class="ask">
+        ${button('Ask your AI')}
+        <p>It picks from the names and details of what’s here. It doesn’t get the files.</p>
+      </section>`;
+    if (said.busy) return html`<section class="ask" aria-busy="true"><button class="btn" data-key="ask">${icon('spark')}Your AI is choosing…</button></section>`;
+    if (said.error || !said.items.length)
+      return html`<section class="ask">
+        ${button('Ask again')}
+        <p role="status">${said.error || said.why || 'Your AI found nothing here that fits.'}</p>
+      </section>`;
+    return html`<section class="ask">
+      <h2>Your AI suggests</h2>
+      ${said.why ? html`<p role="status">${said.why}</p>` : nothing}
+      <div class="grid">${said.items.map((a) => (a.url ? this.appCard(a, 'ask') : this.card(a, 'ask')))}</div>
+    </section>`;
   }
 
   private chooserSheet() {

@@ -117,6 +117,10 @@ section h2 { padding: 0 var(--side); margin-bottom: calc(8 * var(--u)); font-siz
 .find:has(input:focus) { border-color: #fff; }
 .find input { flex: 1; min-width: 0; border: 0; outline: 0; background: none; font-size: calc(36 * var(--u)); scroll-margin-top: calc(200 * var(--u)); }
 .find input::placeholder { color: var(--tv-dim); opacity: 1; }
+.ask > .btn { margin: 0 var(--side); }
+.none + .ask { padding-top: calc(28 * var(--u)); }
+.ask > p { margin: calc(18 * var(--u)) var(--side) calc(40 * var(--u)); font-size: calc(28 * var(--u)); line-height: 1.4; color: var(--tv-soft); max-width: calc(1100 * var(--u)); }
+.ask > h2 + p { margin: calc(2 * var(--u)) var(--side) calc(28 * var(--u)); }
 .none { padding: 0 var(--side); font-size: calc(32 * var(--u)); color: var(--tv-soft); }
 
 /* Player */
