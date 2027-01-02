@@ -60,6 +60,9 @@ import {
   RPC_OBJECT,
   RPC_OBJECT_RESULT,
   RPC_OBJECT_EVENT,
+  RPC_REMOTE,
+  RPC_REMOTE_RESULT,
+  RPC_REMOTE_EVENT,
   RPC_CHAT_EVENT
 } from '../rpc-commands.mjs'
 import type { LogEntry } from './log'
@@ -208,10 +211,21 @@ export interface Backend {
   object: <T = unknown>(op: ObjectOp, args: Record<string, unknown>) => Promise<AppsResult<T>>
   // Call `listener` with each RPC_OBJECT_EVENT. Returns the function that stops it.
   onObjectEvent: (listener: (event: ObjectEvent) => void) => () => void
+  // This phone as a remote and a controller for a computer (ADR-0064, backend/lib/remote-pad.mjs):
+  // every action but 'pad' resolves with the backend's answer.
+  remote: <T = unknown>(action: RemoteAction, args?: Record<string, unknown>) => Promise<AppsResult<T>>
+  // Call `listener` with each RPC_REMOTE_EVENT. Returns the function that stops it.
+  onRemote: (listener: (event: RemoteEvent) => void) => () => void
   // Call `listener` with each RPC_CHAT_EVENT: a Space's chat changed, or who is typing in it.
   // Returns the function that stops it. The same function on every render.
   onChatEvent: (listener: (event: ChatEvent) => void) => () => void
 }
+
+export type RemoteAction = 'computers' | 'use' | 'leave' | 'pad' | 'text' | 'volume' | 'tv'
+// What a computer shows (shared/remote-pad.mjs screenFrame); null for one out of reach.
+export interface RemoteScreen { on: boolean; screen: 'tv' | 'page' | 'none'; title: string; field: { label: string; text: string; secret: boolean } | null }
+export interface RemoteComputer { key: string; name: string; screen: RemoteScreen | null }
+export type RemoteEvent = { kind: 'computers'; computers: RemoteComputer[] } | { kind: 'rumble'; ms: number; strong: number }
 
 // Chat in a shared Space (ADR-0051, backend/lib/space-chat.mjs over RPC_APPS `chat`; records and
 // rules are shared/space-chat.mjs).
@@ -491,6 +505,11 @@ export function useBackend (handlers: BackendHandlers): Backend {
     peersocketListeners.current.add(listener)
     return () => { peersocketListeners.current.delete(listener) }
   }).current
+  const remoteListeners = useRef(new Set<(event: RemoteEvent) => void>())
+  const onRemote = useRef((listener: (event: RemoteEvent) => void) => {
+    remoteListeners.current.add(listener)
+    return () => { remoteListeners.current.delete(listener) }
+  }).current
   const objectListeners = useRef(new Set<(event: ObjectEvent) => void>())
   const onObjectEvent = useRef((listener: (event: ObjectEvent) => void) => {
     objectListeners.current.add(listener)
@@ -559,6 +578,9 @@ export function useBackend (handlers: BackendHandlers): Backend {
       else if (req.command === RPC_OBJECT_EVENT) {
         for (const listener of [...objectListeners.current]) listener(msg)
       }
+      else if (req.command === RPC_REMOTE_EVENT) {
+        for (const listener of [...remoteListeners.current]) listener(msg)
+      }
       else if (req.command === RPC_CHAT_EVENT) {
         for (const listener of [...chatListeners.current]) listener(msg)
       }
@@ -566,7 +588,7 @@ export function useBackend (handlers: BackendHandlers): Backend {
         // Streaming: many frames per reqId, so the sink stays registered until it sees done|error.
         aiStreams.current[msg.reqId]?.(msg)
       }
-      else if (req.command === RPC_CREATED || req.command === RPC_PAIRED || req.command === RPC_VAULT || req.command === RPC_FS_RESULT || req.command === RPC_SPACE_DRIVES_RESULT || req.command === RPC_BOOKMARKS_RESULT || req.command === RPC_HOSTING_RESULT || req.command === RPC_NOMAD_RESULT || req.command === RPC_APPS_RESULT || req.command === RPC_LOGS_RESULT || req.command === RPC_NOTE_LIVE_RESULT || req.command === RPC_PEERSOCKET_RESULT || req.command === RPC_OBJECT_RESULT) {
+      else if (req.command === RPC_CREATED || req.command === RPC_PAIRED || req.command === RPC_VAULT || req.command === RPC_FS_RESULT || req.command === RPC_SPACE_DRIVES_RESULT || req.command === RPC_BOOKMARKS_RESULT || req.command === RPC_HOSTING_RESULT || req.command === RPC_NOMAD_RESULT || req.command === RPC_APPS_RESULT || req.command === RPC_LOGS_RESULT || req.command === RPC_NOTE_LIVE_RESULT || req.command === RPC_PEERSOCKET_RESULT || req.command === RPC_OBJECT_RESULT || req.command === RPC_REMOTE_RESULT) {
         pending.current[msg.reqId]?.(msg)
         delete pending.current[msg.reqId]
       }
@@ -806,6 +828,20 @@ export function useBackend (handlers: BackendHandlers): Backend {
       })
     },
     onNoteLive,
+    remote<T> (action: RemoteAction, args: Record<string, unknown> = {}) {
+      return new Promise<AppsResult<T>>((resolve) => {
+        const rpc = rpcRef.current
+        if (!rpc) return resolve({ ok: false, message: 'backend not ready' })
+        if (action === 'pad') {
+          rpc.request(RPC_REMOTE).send(b4a.from(JSON.stringify({ ...args, action })))
+          return resolve({ ok: true })
+        }
+        const reqId = `rc_${Date.now()}_${Math.floor(Math.random() * 1e6)}`
+        pending.current[reqId] = resolve as (r: unknown) => void
+        rpc.request(RPC_REMOTE).send(b4a.from(JSON.stringify({ ...args, reqId, action })))
+      })
+    },
+    onRemote,
     peersocket<T> (action: PeersocketAction, args: Record<string, unknown>) {
       return new Promise<AppsResult<T>>((resolve) => {
         const rpc = rpcRef.current

@@ -46,6 +46,7 @@ import { createDriveSearch } from './lib/drive-search.mjs'
 import { createDriveTitles } from './lib/drive-titles.mjs'
 import { createHomeWidgets } from './lib/home-widgets.mjs'
 import { createPhoneLiveNotes } from './lib/live-notes.mjs'
+import { createRemotePad } from './lib/remote-pad.mjs'
 import { createPhoneChat } from './lib/space-chat.mjs'
 import { createPeersockets } from './lib/peersockets.mjs'
 import { createPhoneObjects } from './lib/objects.mjs'
@@ -105,6 +106,9 @@ import {
   RPC_OBJECT,
   RPC_OBJECT_RESULT,
   RPC_OBJECT_EVENT,
+  RPC_REMOTE,
+  RPC_REMOTE_RESULT,
+  RPC_REMOTE_EVENT,
   DRIVE_HYPERDRIVE,
   DRIVE_AUTOBASE
 } from '../rpc-commands.mjs'
@@ -410,6 +414,13 @@ const liveNotes = createPhoneLiveNotes({
   libraryOf: (space) => libraryOf(space),
   emit: (event) => send(RPC_NOTE_LIVE_EVENT, event)
 })
+// This phone as a remote and a controller for the user's computers (ADR-0064, lib/remote-pad.mjs).
+const remotePad = createRemotePad({
+  makeLink: liveNotes.vaultLink,
+  listDevices: async () => (vault ? (await readVaultIndex(vault)).devices : []),
+  ownName: async () => (await liveNotes.me()).name,
+  emit: (event) => send(RPC_REMOTE_EVENT, event)
+})
 // nomad.peersockets for drive pages (lib/peersockets.mjs), on desktop's wire. A room proves this
 // phone writes the drive with the drive's own Autobase, the one the page's tab opened.
 const peersockets = createPeersockets({
@@ -632,7 +643,7 @@ manager.onHostingBytes = (n) => {
       // fully guarded so it can never throw into the swarm emitter.
       aiBridge.install()
       presence.install()
-      liveNotes.install()
+      liveNotes.install(); remotePad.install()
     } catch (err) {
       // leave vault null; the UI will show an unpaired state and can retry
     }
@@ -671,6 +682,7 @@ const rpc = new RPC(IPC, (req) => {
   else if (req.command === RPC_NOTE_LIVE) handleNoteLive(msg)
   else if (req.command === RPC_PEERSOCKET) handlePeersocket(msg)
   else if (req.command === RPC_OBJECT) handleObject(msg)
+  else if (req.command === RPC_REMOTE) handleRemote(msg)
 })
 
 // The Logs page: this session's lines after `since`, and the previous session's when asked (to read
@@ -682,6 +694,16 @@ async function handleNoteLive (msg) {
     if (msg.action !== 'send') send(RPC_NOTE_LIVE_RESULT, { reqId: msg.reqId, ok: true, value })
   } catch (err) {
     if (msg.action !== 'send') send(RPC_NOTE_LIVE_RESULT, { reqId: msg.reqId, ok: false, message: err.message || String(err) })
+  }
+}
+
+// This phone as a remote. 'pad' is each button press, so it gets no reply.
+async function handleRemote (msg) {
+  try {
+    const value = await remotePad.handle(msg)
+    if (msg.action !== 'pad') send(RPC_REMOTE_RESULT, { reqId: msg.reqId, ok: true, value })
+  } catch (err) {
+    if (msg.action !== 'pad') send(RPC_REMOTE_RESULT, { reqId: msg.reqId, ok: false, message: err.message || String(err) })
   }
 }
 
@@ -1475,6 +1497,7 @@ async function handleRemoveDevice ({ reqId, deviceKey, self = false }) {
       ownDeviceSeen = false
       presence.reset()
       liveNotes.reset()
+      remotePad.reset()
       sealedSync.wipe()
       try { if (fs.existsSync(vaultKeyPath)) fs.unlinkSync(vaultKeyPath) } catch {}
       if (base) {
@@ -1691,7 +1714,7 @@ async function handlePairSubmit ({ reqId, code, name = 'Mobile device' }) {
     // the UI — it only needs to know pairing succeeded. The Vault opens in the background;
     // vaultStatus() reflects it once ready.
     send(RPC_PAIRED, { reqId, ok: true, vaultKey, deviceKey })
-    openVault(store, manager.swarm, vaultKey).then((b) => { setVault(b); aiBridge.install(); presence.install(); liveNotes.install() }).catch(() => {})
+    openVault(store, manager.swarm, vaultKey).then((b) => { setVault(b); aiBridge.install(); presence.install(); liveNotes.install(); remotePad.install() }).catch(() => {})
   } catch (err) {
     send(RPC_PAIRED, { reqId, ok: false, message: err.message || String(err) })
   }
@@ -1729,6 +1752,7 @@ async function handleVaultStatus ({ reqId, spaceKeys = [], ownSpaces = null, own
       ownDeviceSeen = false
       presence.reset()
       liveNotes.reset()
+      remotePad.reset()
       sealedSync.wipe()
       try { if (fs.existsSync(vaultKeyPath)) fs.unlinkSync(vaultKeyPath) } catch {}
       if (base) base.close().catch(() => {})
@@ -1759,7 +1783,7 @@ async function handleVaultStatus ({ reqId, spaceKeys = [], ownSpaces = null, own
     // Make sure the presence and live-note channels are up on live connections (cheap re-scan;
     // no-op when they are).
     presence.install()
-    liveNotes.install()
+    liveNotes.install(); remotePad.install()
     send(RPC_VAULT, {
       reqId,
       hasVault: true,

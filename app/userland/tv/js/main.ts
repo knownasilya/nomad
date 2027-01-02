@@ -730,7 +730,9 @@ export class App {
               this.draw();
             }}
             @keydown=${(e: KeyboardEvent) => {
-              if (e.key === 'Enter') this.root.querySelector<HTMLElement>('.rows .card')?.focus();
+              if (e.key !== 'Enter') return;
+              e.preventDefault(); // or the same Enter opens what it lands on
+              this.root.querySelector<HTMLElement>('.rows .card')?.focus();
             }}
           />
           <button class="round small" aria-label="Say what to search for" title="Say what to search for" @click=${() => this.listen('field')}>${icon('mic')}</button>

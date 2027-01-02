@@ -54,6 +54,7 @@ class DevicesView extends LitElement {
     this.editName = '';
     this.confirmingKey = '';
     this.sync = null; // nomad.vault.getSyncStatus(): { connections, vault, spaces }
+    this.phoneRemote = true; // the phone_remote setting (bg/ui/phone-remote.ts)
     this.shareTabs = true; // the sync_open_tabs setting (bg/ui/open-tabs.js)
     this.peers = []; // nomad.vault.listPeers(): always-on Peers (ADR-0038)
     this.peerInvite = ''; // an invite code shown as a `nomad-peer join` command
@@ -74,6 +75,7 @@ class DevicesView extends LitElement {
       this.hasVault = status.hasVault;
       this.canJoin = status.canJoin !== false;
       this.thisDevice = status.thisDevice;
+      this.phoneRemote = Number(await nomad.browser.getSetting('phone_remote')) !== 0;
       this.shareTabs = Number(await nomad.browser.getSetting('sync_open_tabs')) !== 0;
       if (this.hasVault) {
         await this._refresh();
@@ -248,6 +250,19 @@ class DevicesView extends LitElement {
       </div>
 
       <div class="section">
+        <h2>Phone as a remote</h2>
+        <label class="check">
+          <input type="checkbox" .checked=${this.phoneRemote} @change=${this.onPhoneRemoteChange} />
+          Let your phones control this computer
+        </label>
+        <p class="hint">
+          In Nomad on your phone, open My Library → More → Remote. It works TV mode, games and other
+          pages open here, and types for you. Only phones linked to you can use it, and they can't
+          answer Nomad's permission prompts.
+        </p>
+      </div>
+
+      <div class="section">
         <h2>Sync status</h2>
         ${this.renderSync()}
       </div>
@@ -285,6 +300,12 @@ class DevicesView extends LitElement {
           </div>`
         : ''}
     `;
+  }
+
+  onPhoneRemoteChange(e) {
+    this.phoneRemote = e.currentTarget.checked;
+    nomad.browser.setSetting('phone_remote', this.phoneRemote ? 1 : 0);
+    toast.create(this.phoneRemote ? 'Your phones can control this computer' : 'Phones can no longer control this computer');
   }
 
   onShareTabsChange(e) {

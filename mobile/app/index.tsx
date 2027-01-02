@@ -31,6 +31,7 @@ import SiteIcon from '../components/SiteIcon'
 import SwipeToDelete from '../components/SwipeToDelete'
 import { ListSection, ListRow, ListEmpty } from '../components/List'
 import Devices from '../components/Devices'
+import Remote from '../components/Remote'
 import SpaceSwitcher, { type InvitePreview } from '../components/SpaceSwitcher'
 import InviteSheet, { type InviteSpace } from '../components/InviteSheet'
 import HouseholdContacts from '../components/HouseholdContacts'
@@ -122,7 +123,7 @@ type Kind = 'home' | 'web' | 'hyper'
 // sits on top of it, and back closes only the top one.
 type Screen =
   | { name: 'library'; page?: LibraryPage } // page: the one to open on, e.g. from the Spaces card
-  | { name: 'reader' | 'devices' | 'settings' | 'logs' | 'hosting' | 'devtools' | 'personas' | 'contacts' | 'passwords' }
+  | { name: 'reader' | 'devices' | 'settings' | 'logs' | 'hosting' | 'devtools' | 'personas' | 'contacts' | 'passwords' | 'remote' }
   | { name: 'assets'; assetId?: string; folder?: string; tag?: string } // a file, folder or tag to open, e.g. from a link in an AI answer or a note
   | { name: 'notes'; noteId?: string } // noteId: the note to open, e.g. the one a followed link was in
   | { name: 'jobs'; jobId?: string; runId?: string } // a tapped Job notification opens its run
@@ -2559,6 +2560,14 @@ export default function Browser () {
         }}
         apps={backend.apps}
         onboarding={{ spaceName: spacesApi.spaces[0]?.name || 'Personal', onSkip: personaStep.finish }}
+      />
+
+      <Remote
+        visible={isOpen('remote')}
+        onClose={() => closeScreenNamed('remote')}
+        remote={backend.remote}
+        onRemote={backend.onRemote}
+        onOpenDevices={() => openScreen({ name: 'devices' })}
       />
 
       <Devices

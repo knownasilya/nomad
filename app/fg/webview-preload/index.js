@@ -9,6 +9,7 @@ import { setupPageControl } from './page-control';
 import { setupTerminalKey } from './terminal-key';
 import { setupMouseNav } from './mouse-nav';
 import { setupSwipeNav } from './swipe-nav';
+import { setupPhoneRemote } from './phone-remote';
 import { setupPasswords } from './passwords';
 import { setupPasskeys } from './passkeys';
 import { setupNotifications } from './notifications';
@@ -36,6 +37,7 @@ if (!IN_PDF_VIEWER) {
   setupTerminalKey();
   setupMouseNav();
   setupSwipeNav();
+  setupPhoneRemote();
   setupPasswords();
   setupPasskeys();
   setupNotifications();
