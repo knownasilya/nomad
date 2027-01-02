@@ -1,7 +1,7 @@
 // The built-in drive templates: what a new Drive can start as. Pure data, shared by the Create Drive
 // dialog (fg/modals/create-drive.js) and the main process (bg/hyper/drive-templates.js), which
 // copies a template's `files` from app/drive-templates/<id>/ into the new Drive. The Document
-// template is a Live Doc (ADR-0025). Blog, Forum, Website and Photo album are copies of the
+// template is a Live Doc (ADR-0025). The rest (Blog, Website, Photo album, Forum and the games) are copies of the
 // nomad.dev gallery's templates (nomad.dev/static/templates/<name>/, without their index.json:
 // the Drive's manifest is made from `type`, `fallback`, `collaborative` and `manifest` here).
 // `npm run sync:drive-templates` copies them again from a nomad.dev checkout next to this repo.
@@ -80,4 +80,41 @@ export const DRIVE_TEMPLATES: DriveTemplate[] = [
     files: ['/index.html', '/app.js'],
     source: 'forum',
   },
+  {
+    id: 'chess',
+    title: 'Chess',
+    description: 'Against the computer or a friend.',
+    icon: 'fas fa-chess-knight',
+    type: 'nomad.dev/chess',
+    fallback: '/index.html',
+    collaborative: true,
+    manifest: { app: { kind: 'game', cover: '/cover.svg', players: 2, input: 'remote' } },
+    files: ['/index.html', '/app.js', '/rules.js', '/engine.js', '/style.css', '/cover.svg', '/objects/match.js'],
+    source: 'chess',
+  },
+  {
+    id: 'magpies',
+    title: 'Magpies',
+    description: 'Grab shiny things. 1 to 4 players.',
+    icon: 'fas fa-dove',
+    type: 'nomad.dev/magpies',
+    fallback: '/index.html',
+    manifest: { app: { kind: 'game', cover: '/cover.svg', players: 4, input: 'controller' } },
+    files: ['/index.html', '/app.js', '/game.js', '/style.css', '/cover.svg'],
+    source: 'magpies',
+  },
+  {
+    id: 'moonbeam',
+    title: 'Moonbeam',
+    description: 'Light a garden with mirrors.',
+    icon: 'far fa-moon',
+    type: 'nomad.dev/moonbeam',
+    fallback: '/index.html',
+    manifest: { app: { kind: 'game', cover: '/cover.svg', players: 2, input: 'remote' } },
+    files: ['/index.html', '/app.js', '/game.js', '/style.css', '/cover.svg'],
+    source: 'moonbeam',
+  },
 ];
+
+// The ones TV mode offers on its Games page.
+export const isGameTemplate = (t: DriveTemplate) => (t.manifest?.app as { kind?: string } | undefined)?.kind === 'game';

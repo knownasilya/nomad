@@ -21,6 +21,7 @@ const PATHS: Record<string, any> = {
   prev: svg`<path d="M19 5L8.500 12 19 19z" fill="currentColor"/><path d="M5 5v14"/>`,
   speed: svg`<path d="M4 17a9 9 0 1 1 16 0"/><path d="M12 14l4-5"/>`,
   close: svg`<path d="M6 6l12 12M18 6L6 18"/>`,
+  plus: svg`<path d="M12 5v14M5 12h14"/>`,
   check: svg`<path d="M5 12.500l4.500 4.500L19 7.500"/>`,
   film: svg`<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M10 9.500v5l4.500-2.500z" fill="currentColor"/>`,
   music: svg`<path d="M9 18V5.500l10.500-2V16"/><circle cx="6.500" cy="18" r="2.500"/><circle cx="17" cy="16" r="2.500"/>`,

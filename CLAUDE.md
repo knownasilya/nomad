@@ -1545,8 +1545,10 @@ The "Create Drive From This Template" starter drives (forum, blog, microblog, â€
 **`nomad.dev`** repo (`static/templates/` + `src/content/docs/docs/templates/`). See `nomad.dev/CLAUDE.md`
 for how a template is structured and how to add one.
 
-Four of them are also built in, so Create Drive, the phone's New drive form and the AI's `createDrive`
-start one without the website: Blog, Website (nomad.dev's Simple CMS), Photo album and Forum. Their
+Seven of them are also built in, so Create Drive, the phone's New drive form and the AI's `createDrive`
+start one without the website: Blog, Website (nomad.dev's Simple CMS), Photo album, Forum and the
+games Chess, Magpies and Moonbeam (`isGameTemplate`, which TV mode's Games page offers under Add a game
+through `nomad.tv.addGame`; rules tested in `tests/unit/game-templates.test.js`). Their
 entries are `app/lib/drive-templates.ts` (with Blank and Document; `manifest` adds fields such as a
 Blog's `itemsPath`), their files `app/drive-templates/<id>/` (never an `index.json`: the manifest is
 built from the entry). After changing one of them in nomad.dev, run `npm run sync:drive-templates`

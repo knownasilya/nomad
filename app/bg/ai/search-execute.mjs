@@ -242,9 +242,9 @@ export const CAPABILITIES = [
       '`description`, and a `template`: "blank" (an empty drive for any files, the default), "document" (a page ' +
       'several people can edit at the same time), "blog" (posts people follow in Reader; write each post as ' +
       '/posts/<YYYY-MM-DD-slug>/post.json + post.md), "website" (pages in /pages/<name>.html the owner edits in ' +
-      'place), "photo-album" (images in /photos/) or "forum" (topics and replies from everyone let in). Pick the ' +
+      'place), "photo-album" (images in /photos/) "forum" (topics and replies from everyone let in), or a game: "chess", "magpies", "moonbeam". Pick the ' +
       'template that is the thing the user asked for, rather than building it on a blank drive. `collaborative` ' +
-      'lets other people ask to write to it; a document, blog or forum is collaborative unless you pass false, the ' +
+      'lets other people ask to write to it; a document, blog, forum or chess is collaborative unless you pass false, the ' +
       'others are not unless you pass true. Returns { url, title, ' +
       'template, collaborative }. Then write its files with writeDriveFile, passing its url as `drive`: you may ' +
       'write to a drive you made without asking again on this turn. Link it in your answer. Make a drive only when ' +
@@ -257,7 +257,7 @@ export const CAPABILITIES = [
         template: {
           type: 'string',
           enum: TEMPLATE_IDS,
-          description: 'Optional. "blank" (default), "document", "blog", "website", "photo-album" or "forum"',
+          description: 'Optional. "blank" (default), "document", "blog", "website", "photo-album", "forum", "chess", "magpies" or "moonbeam"',
         },
         collaborative: {
           type: 'boolean',

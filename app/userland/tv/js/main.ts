@@ -12,7 +12,7 @@ import { homeRows, matchSpoken, namedIn, playersText, progressText, duration, sh
 import { noteTitle } from '../../../../shared/vault-apps.mjs';
 import { matchesWords, queryWords } from '../../app-stdlib/js/search-match.js';
 import { LOGO, icon, plainArt } from './art';
-import { thumbOf } from './files';
+import { coverOf, thumbOf } from './files';
 import { Player } from './player';
 import { Reader } from './reader';
 
@@ -39,6 +39,8 @@ export class App {
   progress: Record<string, any> = {};
   calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
   private apps: any[] = [];
+  private games: any[] = []; // built-in games to add
+  private adding = '';
   private space = '';
   private color = '';
   private loaded = false;
@@ -107,6 +109,7 @@ export class App {
       this.color = home.color;
       this.progress = home.progress;
       this.apps = home.apps;
+      this.games = home.games;
       this.assets = [
         ...home.assets,
         ...notes.notes
@@ -126,6 +129,16 @@ export class App {
           this.draw();
         });
       }
+    for (const d of [...this.apps, ...this.games]) {
+      const key = d.key || d.id;
+      if (d.app?.cover && !this.thumbs.has(key)) {
+        this.thumbs.set(key, '');
+        coverOf(d).then((t) => {
+          this.thumbs.set(key, t);
+          this.draw();
+        });
+      }
+    }
     this.draw();
   }
 
@@ -493,10 +506,39 @@ export class App {
   private appCard(d: any, row: string, first = false) {
     const game = d.app?.kind === 'game';
     return html`<button class="card" data-key="${row}-${d.key}" ?data-first=${first} @click=${() => this.open(d)}>
-      <span class="art">${plainArt(d.title, game ? 'pad' : 'app')}</span>
+      <span class="art">${this.appArt(d)}</span>
       <span class="name">${d.title}</span>
       <span class="sub">${d.app ? icon(d.app.input === 'controller' ? 'pad' : 'remote') : nothing}${game ? playersText(d.app) : d.description || (d.app ? 'App' : 'Drive')}</span>
     </button>`;
+  }
+
+  private appArt(d: any) {
+    const pic = this.thumbs.get(d.key || d.id);
+    return pic ? html`<img src=${pic} alt="" />` : plainArt(d.title, d.app?.kind === 'game' ? 'pad' : 'app');
+  }
+
+  private gameCard(g: any, first = false) {
+    return html`<button class="card new" data-key="new-${g.id}" ?data-first=${first} @click=${() => this.addGame(g)}>
+      <span class="art">${this.appArt(g)}<span class="add">${icon('plus')}${this.adding === g.id ? 'Adding…' : 'Add'}</span></span>
+      <span class="name">${g.title}</span>
+      <span class="sub">${g.description}</span>
+    </button>`;
+  }
+
+  // The game becomes a drive of the user's own, and opens.
+  private async addGame(g: any) {
+    if (this.adding) return;
+    this.adding = g.id;
+    this.draw();
+    try {
+      const url = await nomad.tv.addGame(g.id);
+      this.open({ url, title: g.title });
+      this.load();
+    } catch (err: any) {
+      this.toast(err?.message || `${g.title} wasn’t added`);
+    }
+    this.adding = '';
+    this.draw();
   }
 
   private row(title: string, cards: unknown[], more = '') {
@@ -645,17 +687,13 @@ export class App {
     const pads = nomad.input.players();
     const part = (title: string, list: any[], row: string) =>
       list.length ? html`<section><h2>${title}</h2><div class="grid">${list.map((d) => this.appCard(d, row))}</div></section>` : nothing;
-    if (!this.apps.length)
-      return html`<div class="empty small">
-        <p>Drives in this Space’s library show up here. A game or an app made for a TV goes first.</p>
-        <button class="btn" data-first @click=${() => (location.href = 'nomad://library/')}>Open My Library</button>
-      </div>`;
     return html`<div class="pads">
         ${pads.length
           ? pads.map((p: any) => html`<span class="pad">${icon('pad')}Player ${p.player + 1}</span>`)
           : html`<span class="pad off">${icon('pad')}Press a button on a controller to join. The keyboard works too.</span>`}
       </div>
       ${part('Games', this.apps.filter((d) => d.app?.kind === 'game'), 'games')}
+      ${this.games.length ? html`<section><h2>Add a game</h2><div class="grid">${this.games.map((g, i) => this.gameCard(g, !i && !this.apps.length))}</div></section>` : nothing}
       ${part('Apps', this.apps.filter((d) => d.app?.kind === 'app'), 'tvapps')}
       ${part(this.apps.some((d) => d.app) ? 'Other drives' : 'Drives', this.apps.filter((d) => !d.app), 'drives')}`;
   }

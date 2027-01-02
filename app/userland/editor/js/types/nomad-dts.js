@@ -57,8 +57,8 @@ declare namespace Nomad {
     description?: string;
     /** Accept writer-access requests. A template can default this on (Document does). */
     collaborative?: boolean;
-    /** A built-in template: 'blank' (default), 'document' (a page several people edit at once), 'blog', 'website', 'photo-album' or 'forum'. */
-    template?: 'blank' | 'document' | 'blog' | 'website' | 'photo-album' | 'forum';
+    /** A built-in template: 'blank' (default), 'document' (a page several people edit at once), 'blog', 'website', 'photo-album', 'forum', or a game: 'chess', 'magpies' or 'moonbeam'. */
+    template?: 'blank' | 'document' | 'blog' | 'website' | 'photo-album' | 'forum' | 'chess' | 'magpies' | 'moonbeam';
     tags?: string | string[];
   }
   interface ReaddirOptions { recursive?: boolean; includeStats?: boolean; }

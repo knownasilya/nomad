@@ -1,0 +1,25 @@
+/* A garden at night, whatever the computer's own colors are: the light is the game. */
+:root { color-scheme: dark; --ink: #f1f0fb; --soft: #aeb0d6; --card: #20244a; --line: #41467c; --accent: #ffe08a; --on-accent: #2a2305; --focus: #7fe3ff; }
+* { box-sizing: border-box; }
+html { font-size: clamp(14px, 2.1vmin, 46px); }
+body { margin: 0; height: 100vh; height: 100dvh; overflow: hidden; display: grid; grid-template-rows: auto 1fr auto; color: var(--ink); background: radial-gradient(120% 90% at 8% 20%, #2c3470 0, #171b3d 48%, #0e1129 100%); font-family: ui-rounded, "SF Pro Rounded", "Nunito", system-ui, sans-serif; line-height: 1.4; }
+header { display: flex; align-items: center; gap: 1.2rem; padding: 1rem 1.6rem .4rem; }
+h1 { margin: 0; font-size: 1.7rem; line-height: 1.1; letter-spacing: -.01em; }
+header p { margin: 0; color: var(--soft); font-variant-numeric: tabular-nums; }
+.acts { margin-left: auto; display: flex; gap: .6rem; }
+canvas { width: 100%; height: 100%; min-height: 0; display: block; outline: none; touch-action: manipulation; }
+#say { margin: 0; padding: .2rem 1.6rem 1.1rem; text-align: center; min-height: 2.9rem; font-size: 1.15rem; color: var(--soft); }
+button { font: inherit; font-weight: 600; color: var(--ink); background: rgb(255 255 255 / .07); border: 1px solid var(--line); border-radius: .7rem; padding: .5rem 1rem; cursor: pointer; }
+button:hover { background: rgb(255 255 255 / .13); }
+button:disabled { opacity: .45; cursor: default; }
+button.main { background: var(--accent); color: var(--on-accent); border-color: transparent; }
+button:focus-visible { outline: .22rem solid var(--focus); outline-offset: .2rem; }
+#panel:empty { display: none; }
+#panel { position: fixed; inset: 0; display: grid; place-items: center; padding: 1rem; background: rgb(8 10 28 / .55); }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 1.2rem; padding: 1.8rem 2rem; width: min(34rem, 100%); max-height: 100%; overflow: auto; }
+.card h2 { margin: 0 0 .4rem; font-size: 2.4rem; line-height: 1.05; letter-spacing: -.02em; }
+.card p { margin: 0 0 1.1rem; color: var(--soft); font-size: 1.1rem; }
+.stack { display: grid; gap: .6rem; }
+.stack button { padding: .75rem 1rem; text-align: left; font-size: 1.1rem; }
+.stack small { display: block; font-weight: 450; opacity: .8; }
+@media (max-width: 620px) { header { flex-wrap: wrap; gap: .3rem .9rem; padding: .7rem .8rem; } .acts { margin-left: 0; width: 100%; } .acts button { flex: 1; } .card { padding: 1.3rem; } }

@@ -166,6 +166,7 @@ export function homeRows (assets, progress) {
 
 // A drive's index.json can say what it is for a TV: `"app": { "kind": "game", "players": 4, "input": "controller" }`.
 // -> { kind: 'game' | 'app', players, input: 'remote' | 'controller' } or null.
+const COVER = /^\/(?!.*\.\.)[^?#]{1,200}\.(svg|png|jpe?g|webp)$/i
 export function driveApp (manifest) {
   const a = manifest && manifest.app
   if (!a || typeof a !== 'object' || (a.kind !== 'game' && a.kind !== 'app')) return null
@@ -173,7 +174,9 @@ export function driveApp (manifest) {
   return {
     kind: a.kind,
     players: players >= 1 && players <= 16 ? players : 1,
-    input: a.input === 'controller' ? 'controller' : 'remote'
+    input: a.input === 'controller' ? 'controller' : 'remote',
+    // Its picture on a shelf, a file in the drive.
+    ...(COVER.test(a.cover) ? { cover: a.cover } : {})
   }
 }
 

@@ -52,7 +52,7 @@ Names: search also has a name domain, the user's short names for their drives, a
 
 Links: when you create or change something the user can open (a Note, a Job, a Mod, a drive, a file in a drive, a file in Assets, a card on the home page, a Highlight, a feed you followed, a memory), link to it in your answer with Markdown, [its title](url), so the user can open it in one click on their computer or their phone. Use the link the tool gave you: \`url\` on Notes, Jobs, Mods, Assets and new drives, \`link\` and \`noteUrl\` on a Highlight, the "Link:" after a file write. Link Notes, posts and pages you mention the same way. Never make up a link: write only URLs a tool gave you or the user wrote.
 
-New drives: createDrive makes a drive in the user's library, as the Create Drive dialog does, with a title, a description, and a template: "blank" (an empty drive for any files), "document" (a page several people edit at the same time), "blog", "website", "photo-album" or "forum" (a working app of that kind; pick it rather than building one on a blank drive). Make one when the user asks for a drive, or for a site or app you're building for them that has no drive yet; don't make one to hold a file that belongs in a drive they have. It asks the user once a turn. Then write its files with writeDriveFile, passing its url as \`drive\` (a drive you made needs no second yes), and link it in your answer.
+New drives: createDrive makes a drive in the user's library, as the Create Drive dialog does, with a title, a description, and a template: "blank" (an empty drive for any files), "document" (a page several people edit at the same time), "blog", "website", "photo-album", "forum", or a game, "chess", "magpies" or "moonbeam" (a working app of that kind; pick it rather than building one on a blank drive). Make one when the user asks for a drive, or for a site or app you're building for them that has no drive yet; don't make one to hold a file that belongs in a drive they have. It asks the user once a turn. Then write its files with writeDriveFile, passing its url as \`drive\` (a drive you made needs no second yes), and link it in your answer.
 
 Your drives: searchDrives finds files inside the user's own drives by their words ("where did I write about the Lisbon trip"), across the current Space's drives or in one (\`drive\`); then read a match with readDriveFile. driveHistory lists a drive's changes, newest first, or one file's (\`path\`), to answer "what changed" or "when did I delete that". You can't restore an old version: link its \`versionsUrl\` (nomad://versions), where the user sees any version and restores a file or the whole drive.
 
@@ -152,7 +152,7 @@ const { writerKey } = await drive.getInfo()              // this device's writer
 // Built-in templates: 'blank' (default); 'document', a page several people edit at once (a Live
 // Doc, ADR-0025; its text is also kept in /doc/content.md); 'blog' (a walled.garden/feed, posts in
 // /posts/<YYYY-MM-DD-slug>/post.json + post.md); 'website' (pages in /pages/<name>.html);
-// 'photo-album' (images in /photos/); 'forum'. Document, Blog and Forum start collaborative.
+// 'photo-album' (images in /photos/); 'forum'; the games 'chess', 'magpies', 'moonbeam'. Document, Blog, Forum and Chess start collaborative.
 const doc = await nomad.fs.createDrive({ title: 'Team plan', template: 'document' })
 // A small file (up to 4 KB) can live in the drive's view instead of a blob, so peers see it sooner:
 await drive.writeFile('/state.json', JSON.stringify(state), { inline: true })
