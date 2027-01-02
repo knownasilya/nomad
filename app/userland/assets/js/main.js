@@ -155,7 +155,11 @@ function urlNow() {
 }
 
 function setOpen(id, replace = false) {
-  if (id !== state.open) state.source = false
+  if (id !== state.open) {
+    state.source = false
+    reading?.stop()
+    reading = null
+  }
   state.open = id
   if (replace) history.replaceState(null, '', urlNow())
   else history.pushState(null, '', urlNow())
@@ -803,6 +807,7 @@ function renderViewer(a) {
       ]),
       as.hasSource(a.kind) ? renderSourceSwitch() : null,
       a.kind === 'html' ? el('button', { class: 'icon-btn', title: 'Make a drive from this page', 'aria-label': 'Make a drive from this page', 'aria-disabled': f ? 'false' : 'true', onclick: () => makeDrive(a) }, [icon('hdd')]) : null,
+      READABLE.has(a.kind) ? el('button', { class: 'icon-btn', title: 'Read aloud', 'aria-label': 'Read aloud', onpointerenter: () => nomad.speech.warm().catch(() => {}), onclick: () => readAsset(a) }, [icon('volume-up')]) : null,
       el('button', { class: 'icon-btn', title: 'Copy link for a note', 'aria-label': 'Copy link for a note', onclick: () => copyLink(a.name, assetLink(a.id)) }, [icon('link')]),
       editable ? el('button', { class: 'icon-btn', title: 'Move to a folder', 'aria-label': 'Move to a folder', onclick: () => moveAssets([a.id]) }, [icon('folder')]) : null,
       a.sourceUrl ? el('a', { class: 'icon-btn', href: a.sourceUrl, target: '_blank', rel: 'noopener', title: 'Open where it came from', 'aria-label': 'Open where it came from' }, [icon('external-link-alt')]) : null,
@@ -835,6 +840,22 @@ function renderViewer(a) {
       renderOrigins(a),
     ]),
   ])
+}
+
+// Read the file aloud in a bar over the page (app-stdlib/read-aloud/bar.ts). It stops when the viewer
+// moves to another file or closes.
+const READ_ALOUD_URL = 'nomad://app-stdlib/js/read-aloud.build.js'
+const READABLE = new Set(['pdf', 'book', 'markdown', 'text'])
+let reading = null // { stop }
+async function readAsset(a) {
+  try {
+    const mod = await import(/* @vite-ignore */ READ_ALOUD_URL)
+    if (state.open !== a.id) return
+    reading = { stop: mod.closeReading }
+    mod.readAloud({ id: a.id, name: a.name, kind: a.kind })
+  } catch (e) {
+    say(e?.message || String(e), true)
+  }
 }
 
 // Preview / Source for Markdown and HTML.

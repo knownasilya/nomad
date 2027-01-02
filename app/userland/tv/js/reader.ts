@@ -45,6 +45,7 @@ export class Reader {
   }
 
   private async open() {
+    nomad.speech.warm().catch(() => {});
     try {
       this.watcher = nomad.speech.watch();
       this.watcher.addEventListener('changed', () => this.refreshVoice());

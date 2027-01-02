@@ -139,6 +139,13 @@ function bundleApplication() {
     bundle(p(userlandDir, 'tv/js/main.ts'), p(userlandDir, 'tv/js/main.build.js'), {
       browserify: true,
     }),
+    // The Read aloud bar Assets and Notes load on the first click (readAloud()).
+    bundle(p(userlandDir, 'app-stdlib/read-aloud/bar.ts'), p(userlandDir, 'app-stdlib/js/read-aloud.build.js'), {
+      browserify: true,
+      format: 'es',
+      exports: true,
+      minify: true,
+    }),
     // nomad://notes carries CodeMirror (its editor) and the repo-root shared/vault-apps.mjs.
     bundle(p(userlandDir, 'notes/js/main.js'), p(userlandDir, 'notes/js/main.build.js'), {
       browserify: true,

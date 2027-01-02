@@ -47,6 +47,11 @@ export default {
     };
   },
 
+  async progress(id: unknown) {
+    const p = await vault.readAppRecord(media.progressPath(String(id))).catch(() => null);
+    return media.isProgress(p) ? p : null;
+  },
+
   async saveProgress(p: any) {
     const rec = media.makeProgress(p || {});
     await vault.putAppRecord(media.progressPath(rec.id), rec);

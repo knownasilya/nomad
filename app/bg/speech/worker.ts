@@ -57,6 +57,9 @@ async function run() {
       if (msg.type === 'unpack') {
         await unpack(msg.part, msg.archive, msg.root);
         post({ type: 'done', id: msg.id });
+      } else if (msg.type === 'warm') {
+        engine(msg.root);
+        post({ type: 'done', id: msg.id });
       } else if (msg.type === 'say') {
         const tts = engine(msg.root);
         // Node's own memory (enableExternalBuffer: false): Electron refuses a buffer from outside.

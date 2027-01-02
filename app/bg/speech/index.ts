@@ -180,6 +180,12 @@ function ask(msg: Record<string, unknown>, sender?: WebContents): Promise<any> {
   });
 }
 
+/** Load the voice before it is needed: it takes some seconds, which a page spends opening its file. */
+export async function warm() {
+  if (!parts || (await missing()).length) return;
+  await ask({ type: 'warm', root: root() });
+}
+
 /** One sentence as speech: { pcm (16-bit samples, an ArrayBuffer), sampleRate }. */
 export async function say(sender: WebContents, { text, lang }: { text?: unknown; lang?: unknown } = {}) {
   const t = String(text ?? '').replace(/\s+/g, ' ').trim().slice(0, MAX_TEXT);
