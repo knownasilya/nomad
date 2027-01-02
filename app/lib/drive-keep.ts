@@ -19,7 +19,9 @@ export interface DriveNote {
   invitesUntil: number;
   /** What it is for a TV (index.json `app`, shared/media.mjs driveApp), or null. Not there in a
    *  note from before this was kept. */
-  app?: { kind: string; players: number; input: string } | null;
+  app?: { kind: string; players: number; input: string; cover?: string } | null;
+  /** The `type` of a drive with an `app`, to know a game from a template again. */
+  type?: string;
 }
 export interface Listing {
   title?: string;
@@ -44,6 +46,7 @@ export function noteOf(
     const t = Date.parse(String(i?.expiresAt));
     if (t > invitesUntil) invitesUntil = t;
   }
+  const app = driveApp(manifest);
   return {
     writable: !!writable,
     listing: manifest?.indexable
@@ -57,7 +60,8 @@ export function noteOf(
       : null,
     collaborative: !!manifest?.collaborative,
     invitesUntil,
-    app: driveApp(manifest),
+    app,
+    ...(app && text(manifest.type) ? { type: manifest.type } : {}),
   };
 }
 

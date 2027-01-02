@@ -8,6 +8,12 @@ import * as spacesDb from '../../dbs/spaces';
 import * as filesystem from '../../filesystem/index';
 import * as assets from './assets';
 import drivesAPI from './drives';
+import * as driveTemplates from '../../hyper/drive-templates';
+import fsAPI from './fs';
+import { completeText } from './ai';
+import { localRuntimeReachable } from '../../hyper/ai-bridge';
+import { picksMessages, readPicks, type TvThing } from '../../ai/tv-picks';
+import { DRIVE_TEMPLATES, isGameTemplate } from '../../../lib/drive-templates';
 import * as media from '../../../../shared/media.mjs';
 
 // Drives that are records about something, not an app to open on a TV.
@@ -28,23 +34,71 @@ export default {
     for (const p of records)
       if (media.isProgress(p) && (mine.has(p.id) || p.kind === 'read'))
         progress[p.id] = p;
-    return {
-      spaceName: list.spaceName,
-      color: space?.color || '',
-      assets: list.assets,
-      progress,
-      apps: await Promise.all(
-        drives
-          .filter((d) => !NOT_APPS.test(d.info?.type || ''))
-          .map(async (d) => ({
+    const apps = await Promise.all(
+      drives
+        .filter((d) => !NOT_APPS.test(d.info?.type || ''))
+        .map(async (d) => {
+          const note = await driveKeep.noteFor(d.key);
+          return {
             key: d.key,
             url: d.url,
             title: d.info?.title || 'Untitled',
             description: d.info?.description || '',
-            app: (await driveKeep.noteFor(d.key))?.app || null,
-          })),
-      ),
+            app: note?.app || null,
+            type: note?.type || '',
+          };
+        }),
+    );
+    const have = new Set(apps.map((d) => d.type));
+    return {
+      spaceName: list.spaceName,
+      color: space?.color || '',
+      assets: list.assets,
+      canAdd: !!list.canAdd,
+      progress,
+      // Games to add: the built-in ones this Space's library has no drive of yet.
+      games: DRIVE_TEMPLATES.filter((t) => isGameTemplate(t) && !have.has(t.type)).map((t) => ({
+        id: t.id,
+        title: t.title,
+        description: t.description,
+        app: media.driveApp(t.manifest),
+      })),
+      apps,
     };
+  },
+
+  // A drive of the user's own with one of the built-in games, in this Space's library.
+  async addGame(id: unknown) {
+    const t = DRIVE_TEMPLATES.find((x) => x.id === id && isGameTemplate(x));
+    if (!t) throw new Error('No such game');
+    return fsAPI.createDrive.call(this, { title: t.title, template: t.id, prompt: false });
+  },
+
+  // A game's picture before there is a drive to read it from.
+  async gameCover(id: unknown) {
+    const t = DRIVE_TEMPLATES.find((x) => x.id === id && isGameTemplate(x));
+    return t ? driveTemplates.templateText(t, '/cover.svg') : null;
+  },
+
+  // Whether this computer has an AI to ask.
+  async canAsk() {
+    return localRuntimeReachable().catch(() => false);
+  },
+
+  // The user's own AI picks from `things` for what they said. -> { picks: [places], why }, or null
+  // with no AI here. This computer's AI only, as for topics and names.
+  async ask(words: unknown, things: TvThing[], when: unknown) {
+    if (!Array.isArray(things) || !things.length) return { picks: [], why: '' };
+    const text = await completeText(picksMessages(words, things, String(when || '')), { maxTokens: 300, timeoutMs: 45e3 });
+    if (text === null) return null;
+    const got = readPicks(text, things.length);
+    if (!got) throw new Error('Your AI didn’t give an answer TV mode can use');
+    return got;
+  },
+
+  async progress(id: unknown) {
+    const p = await vault.readAppRecord(media.progressPath(String(id))).catch(() => null);
+    return media.isProgress(p) ? p : null;
   },
 
   async saveProgress(p: any) {

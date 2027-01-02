@@ -1009,6 +1009,15 @@ main.dropping {
   color: rgba(255, 255, 255, 0.75);
 }
 
+.viewer .card .song-cover {
+  width: 240px;
+  max-width: 100%;
+  aspect-ratio: 1;
+  object-fit: cover;
+  border-radius: 8px;
+  margin-bottom: 6px;
+}
+
 .viewer .card-name {
   font-size: 15px;
   font-weight: 600;

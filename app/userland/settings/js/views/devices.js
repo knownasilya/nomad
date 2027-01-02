@@ -16,6 +16,8 @@ class DevicesView extends LitElement {
       devices: { type: Array },
       pending: { type: Array },
       inviteCode: { type: String },
+      addingTv: { type: Boolean },
+      tvError: { type: String },
       busy: { type: Boolean },
       migrating: { type: Boolean },
       migrateProgress: { type: Object },
@@ -47,6 +49,8 @@ class DevicesView extends LitElement {
     this.devices = [];
     this.pending = [];
     this.inviteCode = '';
+    this.addingTv = false;
+    this.tvError = '';
     this.busy = false;
     this.migrating = false;
     this.migrateProgress = null;
@@ -54,6 +58,7 @@ class DevicesView extends LitElement {
     this.editName = '';
     this.confirmingKey = '';
     this.sync = null; // nomad.vault.getSyncStatus(): { connections, vault, spaces }
+    this.phoneRemote = true; // the phone_remote setting (bg/ui/phone-remote.ts)
     this.shareTabs = true; // the sync_open_tabs setting (bg/ui/open-tabs.js)
     this.peers = []; // nomad.vault.listPeers(): always-on Peers (ADR-0038)
     this.peerInvite = ''; // an invite code shown as a `nomad-peer join` command
@@ -74,6 +79,7 @@ class DevicesView extends LitElement {
       this.hasVault = status.hasVault;
       this.canJoin = status.canJoin !== false;
       this.thisDevice = status.thisDevice;
+      this.phoneRemote = Number(await nomad.browser.getSetting('phone_remote')) !== 0;
       this.shareTabs = Number(await nomad.browser.getSetting('sync_open_tabs')) !== 0;
       if (this.hasVault) {
         await this._refresh();
@@ -248,6 +254,19 @@ class DevicesView extends LitElement {
       </div>
 
       <div class="section">
+        <h2>Phone as a remote</h2>
+        <label class="check">
+          <input type="checkbox" .checked=${this.phoneRemote} @change=${this.onPhoneRemoteChange} />
+          Let your phones control this computer
+        </label>
+        <p class="hint">
+          In Nomad on your phone, open My Library → More → Remote. It works TV mode, games and other
+          pages open here, and types for you. Only phones linked to you can use it, and they can't
+          answer Nomad's permission prompts.
+        </p>
+      </div>
+
+      <div class="section">
         <h2>Sync status</h2>
         ${this.renderSync()}
       </div>
@@ -274,6 +293,15 @@ class DevicesView extends LitElement {
         `}
       </div>
 
+      <div class="section">
+        <h2>Add a TV</h2>
+        <p class="hint">
+          Install Nomad on an Android TV or Google TV and open it. It shows a code: type it here. The
+          TV becomes one of your devices, so anyone who can use it can open your Spaces on it.
+        </p>
+        ${this.renderTvForm()}
+      </div>
+
       ${this.canJoin
         ? html`<div class="section">
             <h2>Join from another device</h2>
@@ -285,6 +313,12 @@ class DevicesView extends LitElement {
           </div>`
         : ''}
     `;
+  }
+
+  onPhoneRemoteChange(e) {
+    this.phoneRemote = e.currentTarget.checked;
+    nomad.browser.setSetting('phone_remote', this.phoneRemote ? 1 : 0);
+    toast.create(this.phoneRemote ? 'Your phones can control this computer' : 'Phones can no longer control this computer');
   }
 
   onShareTabsChange(e) {
@@ -848,7 +882,7 @@ class DevicesView extends LitElement {
         ${this.devices.map(
           (d) => html`
             <div class="row">
-              <span class="icon fas fa-fw ${d.platform === 'mobile' ? 'fa-mobile-alt' : 'fa-laptop'}"></span>
+              <span class="icon fas fa-fw ${d.platform === 'mobile' ? 'fa-mobile-alt' : d.platform === 'tv' ? 'fa-tv' : 'fa-laptop'}"></span>
               ${this.editingKey === d.key
                 ? html`
                     <input
@@ -1035,6 +1069,43 @@ class DevicesView extends LitElement {
         <button class="btn" @click=${() => { this.inviteCode = ''; this.requestUpdate(); }}>Done</button>
       </div>
     `;
+  }
+
+  renderTvForm() {
+    return html`
+      <form class="join-form" @submit=${this.onSubmitTv}>
+        <input
+          type="text"
+          aria-label="Code on the TV"
+          placeholder="K7QP-2MXD-9RTA"
+          autocomplete="off"
+          spellcheck="false"
+          .value=${this._tvCode || ''}
+          @input=${(e) => { this._tvCode = e.target.value; }}
+          ?disabled=${this.addingTv}
+        />
+        <button class="btn primary" ?disabled=${this.addingTv}>
+          ${this.addingTv ? html`<span class="spinner"></span> Looking for the TV` : 'Add TV'}
+        </button>
+      </form>
+      ${this.tvError ? html`<div class="message error" role="alert"><span class="fas fa-fw fa-exclamation-circle"></span><span>${this.tvError}</span></div>` : ''}
+    `;
+  }
+
+  async onSubmitTv(e) {
+    e.preventDefault();
+    if (this.addingTv) return;
+    this.addingTv = true;
+    this.tvError = '';
+    try {
+      const { name } = await nomad.vault.addTv(this._tvCode);
+      this._tvCode = '';
+      toast.create(`${name} is one of your devices now`, 'success');
+      await this.load();
+    } catch (err) {
+      this.tvError = (err?.message || String(err)).replace(/^Error:\s*/, '');
+    }
+    this.addingTv = false;
   }
 
   renderJoinForm() {

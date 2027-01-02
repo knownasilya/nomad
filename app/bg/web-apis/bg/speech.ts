@@ -23,6 +23,9 @@ export default {
   async remove() {
     return speech.remove();
   },
+  async warm() {
+    return speech.warm();
+  },
   async say(opts: any) {
     return speech.say((this as any).sender, opts || {});
   },

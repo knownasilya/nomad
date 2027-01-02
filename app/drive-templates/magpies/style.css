@@ -1,0 +1,32 @@
+:root {
+  color-scheme: light dark;
+  --ink: #1d2b26; --soft: #51645b; --card: #f7f5ea; --line: #cfd2bd; --accent: #1f5f8b; --on-accent: #fff; --focus: #d0411b;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --ink: #eef3ec; --soft: #a9bab4; --card: #17252b; --line: #34484e; --accent: #8fc7ea; --on-accent: #0d1d26; --focus: #ffb454; }
+}
+* { box-sizing: border-box; }
+html { font-size: clamp(14px, 2.1vmin, 46px); }
+body { margin: 0; height: 100vh; overflow: hidden; background: #4f7d52; color: var(--ink); font-family: ui-rounded, "SF Pro Rounded", "Nunito", system-ui, sans-serif; line-height: 1.35; }
+@media (prefers-color-scheme: dark) { body { background: #14272b; } }
+canvas { position: fixed; inset: 0; width: 100vw; height: 100vh; touch-action: none; display: block; }
+#panel { position: fixed; inset: 0; display: grid; place-items: center; padding: 1rem; pointer-events: none; }
+.card { pointer-events: auto; background: var(--card); border-radius: 1.2rem; padding: 1.8rem 2rem; width: min(44rem, 100%); max-height: 100%; overflow: auto; box-shadow: 0 1rem 3rem rgb(0 20 15 / .35); }
+h1 { font-size: 3rem; margin: 0 0 .3rem; line-height: 1; letter-spacing: -.02em; }
+p { margin: 0 0 1rem; color: var(--soft); font-size: 1.1rem; max-width: 36em; }
+.how { display: grid; gap: .5rem 1.5rem; grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr)); margin: 0 0 1.3rem; padding: 0; list-style: none; }
+.how li { color: var(--soft); }
+.how b { color: var(--ink); display: block; }
+.birds { display: grid; grid-template-columns: repeat(4, 1fr); gap: .7rem; margin-bottom: 1.3rem; }
+.bird { border: 2px solid var(--line); border-radius: .8rem; padding: .6rem; text-align: center; font-weight: 650; }
+.bird canvas { position: static; width: 100%; height: 5.5rem; }
+.bird small { display: block; font-weight: 450; color: var(--soft); min-height: 1.4em; }
+.bird.in { border-color: var(--c); }
+.bird.won { border-color: var(--c); box-shadow: 0 0 0 .25rem var(--c); }
+.bird strong { font-size: 2rem; line-height: 1.1; display: block; font-variant-numeric: tabular-nums; }
+.acts { display: flex; gap: .7rem; flex-wrap: wrap; }
+button { font: inherit; font-weight: 650; font-size: 1.1rem; padding: .7rem 1.4rem; border-radius: .7rem; border: 1px solid var(--line); background: transparent; color: var(--ink); cursor: pointer; }
+button.main { background: var(--accent); color: var(--on-accent); border-color: transparent; }
+button:focus-visible { outline: .25rem solid var(--focus); outline-offset: .2rem; }
+.unseen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+@media (max-width: 560px) { .birds { grid-template-columns: repeat(2, 1fr); } .card { padding: 1.2rem; } h1 { font-size: 2.3rem; } }

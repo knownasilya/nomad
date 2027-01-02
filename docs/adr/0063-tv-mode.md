@@ -31,7 +31,25 @@ someone in an armchair should be able to say what they want, and have a document
   harmful use. It is not in the app, so those terms stay with the download.
 - **The text never leaves the computer.**
 
+## Amendment 1, 2027-01-02: what was left out
+
+- **Read aloud in Assets and Notes**: a bar along the bottom of the page (`app-stdlib/read-aloud/bar.ts`) with TV mode's
+  own reader, voice and places. The voice starts when something to read is likely next (`nomad.speech.warm`), so the
+  first sentence isn't waited for.
+- **Games**: Chess, Magpies and Moonbeam are drive templates built into Nomad, offered on the Games page while the
+  Space has none of them. They are drives like any other, so their code is the user's to change.
+- **Pictures**: a song's cover and name come from the tags in its file (`shared/media-tags.mjs`), a video's from a
+  frame of it. Still nothing is looked up online.
+- **Freer speech**: when no name fits what was said, "Ask your AI" sends the names and facts on the Space's cards, never
+  a file or a Note's text, to the AI the user has set, and shows what it picks (`app/bg/ai/tv-picks.ts`). It asks only
+  on a press, since that AI may be a cloud one.
+- **More formats**: MPEG-TS, and films with Dolby Digital sound, play through Media Source Extensions: the picture is
+  moved into MP4 as it is, the sound decoded and made Opus (`app/userland/assets/js/formats/`). The reader is mediabunny
+  (MPL-2.0) and the decoder FFmpeg's as WebAssembly (LGPL-2.1); their licences are in `formats/LICENSES.md`. AVI, WMV
+  and DTS sound still don't play, and the page says so.
+- **The phone as a remote** is ADR-0064, and **an Android TV app** ADR-0065.
+
 ## Left out
 
-A phone and TV version, film posters and details from the internet, converting files Chromium can't play, and a
-Read aloud button in Assets and Notes themselves. Spoken commands are English only. A scanned PDF has no text to read.
+Film posters and details from the internet, subtitles kept inside an MKV, and converting the formats above. Spoken
+commands are English only. A scanned PDF has no text to read.

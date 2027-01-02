@@ -262,7 +262,7 @@ function OtherDevices ({ onOpen }: { onOpen: (url: string) => void }) {
               accessibilityLabel={`${d.name}, ${tabsWord}${when ? `, ${when}` : ''}`}
               accessibilityHint={open ? 'Hides its tabs' : 'Shows its tabs'}
             >
-              <Icon name={d.platform === 'mobile' ? 'mobile-alt' : 'laptop'} size={15} color={t.textDim} style={s.deviceIcon} />
+              <Icon name={d.platform === 'mobile' ? 'mobile-alt' : d.platform === 'tv' ? 'tv' : 'laptop'} size={15} color={t.textDim} style={s.deviceIcon} />
               <View style={s.deviceText}>
                 <Text style={s.deviceName} numberOfLines={1}>{d.name}</Text>
                 <Text style={s.deviceWhen} numberOfLines={1}>{when ? `${tabsWord} · ${when}` : tabsWord}</Text>

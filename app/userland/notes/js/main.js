@@ -869,6 +869,7 @@ function noteItem(n) {
 
 function renderEditor() {
   stopLive();
+  stopReading?.();
   editor?.destroy();
   editor = null;
   savedEl = null;
@@ -898,6 +899,7 @@ function renderEditor() {
       el('span', { class: 'spacer' }),
       presenceEl,
       savedEl,
+      el('button', { class: 'icon-btn', title: 'Read aloud', 'aria-label': 'Read aloud', onpointerenter: () => nomad.speech.warm().catch(() => {}), onclick: readNoteAloud }, [icon('volume-up')]),
       scopeButton(),
       el(
         'button',
@@ -1146,6 +1148,23 @@ async function toggleScope() {
   }
   renderList();
   renderEditorToolbar();
+}
+
+// Read the open note aloud in a bar over the page (app-stdlib/read-aloud/bar.ts). It stops when
+// another note opens (renderEditor).
+const READ_ALOUD_URL = 'nomad://app-stdlib/js/read-aloud.build.js';
+let stopReading = null;
+async function readNoteAloud() {
+  const note = draft;
+  if (!note) return;
+  try {
+    const mod = await import(/* @vite-ignore */ READ_ALOUD_URL);
+    if (draft !== note) return;
+    stopReading = mod.closeReading;
+    mod.readAloud({ id: note.id || '', name: noteTitle(note.body), note: true, body: note.body });
+  } catch (e) {
+    setSaveMsg('error', 'Couldn’t read it aloud: ' + (e.message || e));
+  }
 }
 
 // Redraw the scope button after the note moved, keeping the editor.

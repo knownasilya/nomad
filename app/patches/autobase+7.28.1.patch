@@ -1,0 +1,15 @@
+diff --git a/node_modules/autobase/index.js b/node_modules/autobase/index.js
+index aab542b..09ed5ea 100644
+--- a/node_modules/autobase/index.js
++++ b/node_modules/autobase/index.js
+@@ -1052,7 +1052,9 @@ module.exports = class Autobase extends ReadyResource {
+     while (this._appended < target && !this._interrupting) {
+       await this._bump()
+       // safety
+-      if (runs++ >= 16 && this.localWriter && this.localWriter.idle()) break
++      if (runs++ < 16) continue
++      // Nomad: a writer that was removed never flushes what it has left, so this never ended
++      if (!this.localWriter || this.localWriter.isRemoved || this.localWriter.idle()) break
+     }
+ 
+     if (this._advancing) await this._advancing

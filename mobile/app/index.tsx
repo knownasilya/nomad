@@ -31,6 +31,7 @@ import SiteIcon from '../components/SiteIcon'
 import SwipeToDelete from '../components/SwipeToDelete'
 import { ListSection, ListRow, ListEmpty } from '../components/List'
 import Devices from '../components/Devices'
+import Remote from '../components/Remote'
 import SpaceSwitcher, { type InvitePreview } from '../components/SpaceSwitcher'
 import InviteSheet, { type InviteSpace } from '../components/InviteSheet'
 import HouseholdContacts from '../components/HouseholdContacts'
@@ -41,6 +42,9 @@ import UpdateBanner from '../components/UpdateBanner'
 import DesktopUpdateBanner from '../components/DesktopUpdateBanner'
 import DevTools from '../components/DevTools'
 import AiPanel from '../components/AiPanel'
+import TvMode, { type TvModeHandle } from '../components/TvMode'
+import { ON_TV } from '../lib/onTv'
+import { tvPhoneScript, type TvPhoneEvent } from '../lib/tvPhone'
 import Shortcuts from '../components/Shortcuts'
 import HomeDashboard, { type HomeDashboardProps } from '../components/HomeDashboard'
 import FileExplorer, { type ExplorerDrive } from '../components/FileExplorer'
@@ -91,7 +95,7 @@ import { backendObjectCall, callId, changeScript, resultScript, tabsForDrive } f
 import { showLabel } from '../lib/tooltip'
 import { toast } from '../lib/toast'
 import { imageToSave, linkToDownload, parsePageFile, PAGE_FILE_JS, savedText, failedText, type PageFile, type TabDrive } from '../lib/download'
-import { routeLink, FEED_JS } from '../lib/webLinks'
+import { routeLink, tvCodeIn, FEED_JS } from '../lib/webLinks'
 import { PULL_REFRESH_JS, parsePullMessage } from '../lib/pullToRefresh'
 import { PAGE_TITLE_JS, titleFromPage } from '../lib/pageTitle'
 import PullIndicator, { type PullIndicatorHandle } from '../components/PullIndicator'
@@ -122,7 +126,8 @@ type Kind = 'home' | 'web' | 'hyper'
 // sits on top of it, and back closes only the top one.
 type Screen =
   | { name: 'library'; page?: LibraryPage } // page: the one to open on, e.g. from the Spaces card
-  | { name: 'reader' | 'devices' | 'settings' | 'logs' | 'hosting' | 'devtools' | 'personas' | 'contacts' | 'passwords' }
+  | { name: 'reader' | 'settings' | 'logs' | 'hosting' | 'devtools' | 'personas' | 'contacts' | 'passwords' | 'remote' }
+  | { name: 'devices'; tv?: string } // tv: the code in a TV's QR code that was scanned
   | { name: 'assets'; assetId?: string; folder?: string; tag?: string } // a file, folder or tag to open, e.g. from a link in an AI answer or a note
   | { name: 'notes'; noteId?: string } // noteId: the note to open, e.g. the one a followed link was in
   | { name: 'jobs'; jobId?: string; runId?: string } // a tapped Job notification opens its run
@@ -530,18 +535,24 @@ export default function Browser () {
     }
   })
 
-  // Tells the user's computers when they're using this phone, so a notification shows on only the
-  // Device in their hands (lib/deviceActivity.ts).
-  useDeviceActivity(backend)
-  // A notification from an AI Job for each new run that has one; a tap opens that run.
-  useJobNotifications(backend, ({ jobId, runId }) => openScreen({ name: 'jobs', jobId, runId }))
-  // A notification for each new Message to a Persona (ADR-0036); a tap opens the Conversation.
-  useMessageNotifications(backend, (c) => openScreen({ name: 'messages', personaId: c.personaId, with: c.with }))
-  useChatNotifications(backend, (at) => openScreen({ name: 'chat', at }), () => chatLooking.current)
-  // Calendar reminders scheduled a week ahead; a tap opens that day.
-  useCalendarReminders(backend, (day) => openScreen({ name: 'calendar', day }))
-  // The keystore's key to the phone's copy of the user's passwords (backend/lib/sealed-sync.mjs).
-  useSealedSyncKey(backend)
+  // What a phone does and a TV doesn't (ADR-0065): notifications, and a copy of the user's passwords.
+  // ON_TV never changes while the app runs, so neither does the order of the hooks.
+  /* eslint-disable react-hooks/rules-of-hooks */
+  if (!ON_TV) {
+    // Tells the user's computers when they're using this phone, so a notification shows on only the
+    // Device in their hands (lib/deviceActivity.ts).
+    useDeviceActivity(backend)
+    // A notification from an AI Job for each new run that has one; a tap opens that run.
+    useJobNotifications(backend, ({ jobId, runId }) => openScreen({ name: 'jobs', jobId, runId }))
+    // A notification for each new Message to a Persona (ADR-0036); a tap opens the Conversation.
+    useMessageNotifications(backend, (c) => openScreen({ name: 'messages', personaId: c.personaId, with: c.with }))
+    useChatNotifications(backend, (at) => openScreen({ name: 'chat', at }), () => chatLooking.current)
+    // Calendar reminders scheduled a week ahead; a tap opens that day.
+    useCalendarReminders(backend, (day) => openScreen({ name: 'calendar', day }))
+    // The keystore's key to the phone's copy of the user's passwords (backend/lib/sealed-sync.mjs).
+    useSealedSyncKey(backend)
+  }
+  /* eslint-enable react-hooks/rules-of-hooks */
 
   // Spaces — each has its own Root Drive; bookmarks/history/drives are scoped to the active space.
   const spacesApi = useSpaces(backend)
@@ -579,12 +590,13 @@ export default function Browser () {
       }
       const route = routeLink(url)
       if (route.to === 'invite') openInvite(url)
+      else if (route.to === 'tv') { closeOverBrowser(); openScreen({ name: 'devices', tv: route.code }) }
       else if (route.to === 'page' && isWebLink(url)) setIncoming((q) => [...q, url])
     }
     Linking.getInitialURL().then(take).catch(() => {})
     const sub = Linking.addEventListener('url', ({ url }) => take(url))
     return () => sub.remove()
-  }, [openInvite])
+  }, [openInvite, closeOverBrowser, openScreen])
   // Text shared to Nomad, or selected in another app (modules/nomad-browser-intents): the text it
   // started with, and any that comes while it runs.
   useEffect(() => {
@@ -665,7 +677,8 @@ export default function Browser () {
     // One more try after a moment before giving up on them.
     const read = () => AsyncStorage.getItem(SAVED_TABS_KEY)
       .catch(() => new Promise<string | null>((resolve) => setTimeout(resolve, 1000)).then(() => AsyncStorage.getItem(SAVED_TABS_KEY)))
-    read().then((raw) => {
+    // A TV starts at TV mode, with no game from last time open behind it.
+    ;(ON_TV ? Promise.resolve(null) : read()).then((raw) => {
       if (!live) return
       const saved = parseSavedTabs(raw)
       const here = activeSpaceIdRef.current
@@ -857,6 +870,8 @@ export default function Browser () {
       // A Persona's message link typed or pasted in the address bar opens Messages to write to them.
       if (routeLink(rawInput.trim()).to === 'messages') return openScreen({ name: 'messages', link: rawInput.trim() })
       if (routeLink(rawInput.trim()).to === 'invite') return openInvite(rawInput.trim())
+      const tv = tvCodeIn(rawInput.trim())
+      if (tv) return openScreen({ name: 'devices', tv })
       if (!mayBeName(rawInput)) return go(rawInput)
       names.resolve(rawInput).then(go)
     },
@@ -1026,13 +1041,20 @@ export default function Browser () {
   // Messages posted by a tab's page WebView (the one on screen or one kept loaded behind it): in-page
   // link navigation, captured console output, in-page nomad.* calls (the NOMAD_SHIM bridge), and
   // view-source. Each goes to the tab it came from.
+  // The TV's side of the phones, below (it needs the tabs' own steps).
+  const [tvShown, setTvShown] = useState(ON_TV)
+  const tvShownRef = useRef(ON_TV)
+  const onTvPageRef = useRef<(data: string) => void>(() => {})
   const handleWebMessage = useCallback(
     (tabId: string, data: string) => {
       let msg: any
       try { msg = JSON.parse(data) } catch { return }
       // A pull down at the page's top (PULL_REFRESH_JS), from the page on screen and not while it
       // fills the screen.
-      if (msg.type === 'pull') {
+      if (msg.type === 'tv-screen' || msg.type === 'tv-rumble') {
+        if (ON_TV && !tvShownRef.current && tabId === activeIdRef.current) onTvPageRef.current(data)
+      }
+      else if (msg.type === 'pull') {
         const pull = parsePullMessage(msg)
         if (pull && tabId === activeIdRef.current && !fullscreenTabs.current.has(tabId)) pullRef.current?.pull(pull.y, pull.end)
       }
@@ -1534,6 +1556,7 @@ export default function Browser () {
   // has used yet), over whatever was open, as in Chrome. Back from its first page returns to that app.
   const openIncoming = useCallback((address: string) => {
     closeOverBrowser()
+    setTvShown(false)
     setScreens([])
     setMenuOpen(false)
     recentsRef.current?.close()
@@ -1659,6 +1682,7 @@ export default function Browser () {
     else if (route.to === 'reader') openFeed(route.url)
     else if (route.to === 'messages') openScreen({ name: 'messages', link: route.url })
     else if (route.to === 'invite') openInvite(route.url)
+    else if (route.to === 'tv') openScreen({ name: 'devices', tv: route.code })
     else openOutside(id, route.url, route.fallback)
     return false
   }, [navigate, openFeed, openOutside, openScreen, openInvite])
@@ -1856,6 +1880,66 @@ export default function Browser () {
     }
   }, [])
 
+  // --- a TV (ADR-0065) -----------------------------------------------------
+  // TV mode covers the browser; a game or an app opened from it is a tab, shown with no bars, and
+  // back from its first page closes it and shows TV mode again.
+  tvShownRef.current = tvShown
+  const tvRef = useRef<TvModeHandle>(null)
+  const showTv = useCallback(() => {
+    if (tvShownRef.current) return
+    setTvShown(true)
+    const id = activeIdRef.current
+    closeTab(id)
+    inputTabs.current.delete(id)
+  }, [closeTab])
+  const openOnTv = useCallback((url: string) => {
+    setTvShown(false)
+    openInNewTab(url)
+  }, [openInNewTab])
+  const addTvGame = useCallback(async (id: string) => {
+    const tpl = DRIVE_TEMPLATES.find((x) => x.id === id)
+    const sp = spacesApi.activeSpace
+    if (!tpl || !sp.rootDriveKey) throw new Error('No such game')
+    const res = await backend.create('autobase', tpl.title, tpl.description, templateDrive(tpl, { collaborative: true }))
+    if (!res.ok || !res.url || !res.key) throw new Error(res.message || 'Couldn’t make the game’s drive')
+    persist.rememberDrive(res.url, tpl.title, 'autobase', res.ns)
+    const added = await backend.addSpaceDrive(sp.rootDriveKey, sp.ns, res.key, 'autobase')
+    if (!added.ok) throw new Error(added.message || 'Couldn’t add the game to this Space')
+    setRegistryDrives(added.drives || [])
+  }, [backend, persist, spacesApi.activeSpace])
+  // The user's phones as its remotes: to the page on screen, as one more controller.
+  const runOnScreen = useCallback((script: string) => {
+    if (tvShownRef.current) tvRef.current?.run(script)
+    else webviews.current[activeIdRef.current]?.injectJavaScript(script)
+  }, [])
+  const onTvPage = useCallback((data: string) => {
+    let msg: any
+    try { msg = JSON.parse(data) } catch { return }
+    const screen = tvShownRef.current ? 'tv' : 'page'
+    if (msg?.type === 'tv-screen') void backend.remote('screen', { screen, title: String(msg.title || ''), field: msg.field || null })
+    else if (msg?.type === 'tv-rumble') void backend.remote('rumble', { id: msg.id, ms: msg.ms, strong: msg.strong })
+  }, [backend])
+  onTvPageRef.current = onTvPage
+  useEffect(() => {
+    if (!ON_TV) return
+    return backend.onRemote((e) => {
+      if (e.kind === 'tv') return showTv()
+      // Back on a page that takes no controller steps the tab, as the TV's own remote does.
+      if (e.kind === 'pad' && e.pressed.includes('back') && !tvShownRef.current && !inputTabs.current.has(activeIdRef.current)) {
+        if (!goBackActive()) showTv()
+        return
+      }
+      const script = tvPhoneScript(e as TvPhoneEvent)
+      if (script) runOnScreen(script)
+    })
+  }, [backend, showTv, goBackActive, runOnScreen])
+  // What's on screen changed: the phones hear of it, and the page there hears of them.
+  useEffect(() => {
+    if (!ON_TV) return
+    runOnScreen('window.__tvPhone&&window.__tvPhone.again(true);true;')
+    void backend.remote('again')
+  }, [backend, tvShown, activeId, runOnScreen])
+
   // Android hardware back navigates back instead of exiting the app (lib/navStack.ts backAction).
   // The recent-sites card, where an address is typed, is a Modal and closes on back by itself.
   // Returning false when there's
@@ -1869,6 +1953,7 @@ export default function Browser () {
     useCallback(() => {
       if (Platform.OS !== 'android') return
       const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+        if (tvShownRef.current) { tvRef.current?.back(); return true }
         const fullscreen = fullscreenTabs.current.has(activeIdRef.current)
         switch (backAction({ aiOpen, aiChatsOpen, finding: findOpenRef.current, fullscreen })) {
           case 'exitFullscreen':
@@ -1880,6 +1965,7 @@ export default function Browser () {
           case 'closeFind': closeFind(); return true
         }
         if (goBackActive()) return true
+        if (ON_TV) { showTv(); return true }
         const cur = tabsRef.current.find((tb) => tb.id === activeIdRef.current)
         // A tab opened from a link in another tab, back at its first page: it closes and that tab
         // shows again, as in Chrome.
@@ -1893,7 +1979,7 @@ export default function Browser () {
         return false
       })
       return () => sub.remove()
-    }, [goBackActive, aiOpen, aiChatsOpen, closeAi, closeFind, closeTab])
+    }, [goBackActive, aiOpen, aiChatsOpen, closeAi, closeFind, closeTab, showTv])
   )
 
   // --- render ------------------------------------------------------------
@@ -2163,7 +2249,7 @@ export default function Browser () {
         of the screen as in Chrome; the bottom edge keeps pages clear of the navigation bar. */}
     <SafeAreaView style={[s.root, { backgroundColor: bottomColor }]} edges={['bottom']}>
       <StatusBar barStyle={barTheme.scheme === 'dark' ? 'light-content' : 'dark-content'} backgroundColor={barTheme.bg} />
-      {findOpen ? (
+      {ON_TV ? <StatusBar hidden /> : findOpen ? (
         <FindBar
           query={findQuery}
           onChangeText={setFindQuery}
@@ -2249,8 +2335,8 @@ export default function Browser () {
         {active.kind !== 'home' && <SwipeIndicator ref={swipeRef} canGo={canStepActive} onGo={(dir) => step(activeIdRef.current, dir === 'back' ? -1 : 1)} />}
       </View>
 
-      <UpdateBanner />
-      <DesktopUpdateBanner apps={backend.apps} />
+      {ON_TV ? null : <UpdateBanner />}
+      {ON_TV ? null : <DesktopUpdateBanner apps={backend.apps} />}
 
       <ActionSheet
         visible={menuOpen}
@@ -2551,7 +2637,7 @@ export default function Browser () {
       />
 
       <NewPersona
-        visible={personaStep.visible}
+        visible={personaStep.visible && !ON_TV}
         onClose={personaStep.finish}
         onMade={(made) => {
           personaStep.finish()
@@ -2561,8 +2647,17 @@ export default function Browser () {
         onboarding={{ spaceName: spacesApi.spaces[0]?.name || 'Personal', onSkip: personaStep.finish }}
       />
 
+      <Remote
+        visible={isOpen('remote')}
+        onClose={() => closeScreenNamed('remote')}
+        remote={backend.remote}
+        onRemote={backend.onRemote}
+        onOpenDevices={() => openScreen({ name: 'devices' })}
+      />
+
       <Devices
         visible={isOpen('devices')}
+        tvCode={screens.reduce<string | undefined>((code, sc) => (sc.name === 'devices' ? sc.tv : code), undefined)}
         onClose={() => closeScreenNamed('devices')}
         pair={backend.pair}
         vaultStatus={backend.vaultStatus}
@@ -2611,6 +2706,21 @@ export default function Browser () {
         onOpen={(url) => openFromScreens(url, 'autobase')}
       />
     </SafeAreaView>
+
+    {ON_TV ? (
+      <TvMode
+        ref={tvRef}
+        backend={backend}
+        spaces={spacesApi.spaces}
+        activeSpace={spacesApi.activeSpace}
+        setSpace={switchSpace}
+        visible={tvShown}
+        onOpen={openOnTv}
+        onAddGame={addTvGame}
+        onExit={BackHandler.exitApp}
+        onPage={onTvPage}
+      />
+    ) : null}
 
     {/* Rendered OUTSIDE the SafeAreaView on purpose. AiPanel is a full-screen absolute overlay (not
         a Modal — see its render comment), and an absolutely-positioned child is not inset by its

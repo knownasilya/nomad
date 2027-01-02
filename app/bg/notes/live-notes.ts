@@ -161,25 +161,33 @@ async function syncSpaces() {
 
 // --- The link to the user's other Devices ---
 
+// A link between the Devices the Vault lists, each proving its Vault writer key. The phone as a
+// remote (bg/ui/phone-remote.ts) has one too, on a protocol of its own.
+export function vaultLink(opts) {
+  return createNoteLink({
+    swarm: daemon.getSwarm(),
+    Protomux,
+    c,
+    b4a,
+    getVaultKey: () => vault.getVaultKey(),
+    getDeviceKey: deviceKey,
+    randomHex,
+    sign: async (message) => {
+      const sess = await vault.getVault();
+      const kp = sess?.base?.local?.keyPair;
+      if (!kp?.secretKey) return '';
+      return b4a.toString(crypto.sign(b4a.from(message), kp.secretKey), 'hex');
+    },
+    verify: verifyDevice,
+    ...opts,
+  });
+}
+
 export function install() {
   const swarm = daemon.getSwarm();
   if (!swarm) return;
   if (!link) {
-    link = createNoteLink({
-      swarm,
-      Protomux,
-      c,
-      b4a,
-      getVaultKey: () => vault.getVaultKey(),
-      getDeviceKey: deviceKey,
-      randomHex,
-      sign: async (message) => {
-        const sess = await vault.getVault();
-        const kp = sess?.base?.local?.keyPair;
-        if (!kp?.secretKey) return '';
-        return b4a.toString(crypto.sign(b4a.from(message), kp.secretKey), 'hex');
-      },
-      verify: verifyDevice,
+    link = vaultLink({
       openIds: () => notes.openIds(),
       onPeer: (key, up) => notes.onPeer(key, up),
       onFrame: (key, f) =>
@@ -199,6 +207,7 @@ export function install() {
   link.install();
   router.install();
   syncSpaces();
+  events.emit('installed'); // the Vault is open: the phone's remote opens its own link (bg/ui/phone-remote.ts)
 }
 
 // A Vault Device, and its signature over `message` by the signer of its Vault writer core.

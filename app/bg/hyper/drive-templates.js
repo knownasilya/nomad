@@ -37,6 +37,8 @@ export function templateManifest(tpl, meta = {}) {
   return out;
 }
 
+export const templateText = (tpl, file) => fs.readFile(path.join(templatesDir, tpl.id, file), 'utf8');
+
 // The files to write into the new Drive: [{ path, data, inline }]. Small control records go inline.
 /**
  * @param {import('../../lib/drive-templates').DriveTemplate} tpl

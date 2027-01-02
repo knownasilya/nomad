@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  coverFileFor,
   driveApp, duration, homeRows, isFinished, isProgress, isStarted, makeProgress, matchSpoken, namedIn, nextAfter, playersText,
   progressPath, progressText, resumeAt, shelfOf, spokenCommand, subtitlesFor, titleOf, toVtt
 } from '../../shared/media.mjs'
@@ -85,6 +86,20 @@ describe('names and kinds', () => {
     expect(driveApp({ app: { kind: 'app', players: 'x' } })).toEqual({ kind: 'app', players: 1, input: 'remote' })
     for (const m of [null, {}, { app: 'game' }, { app: { kind: 'film' } }]) expect(driveApp(m)).toBe(null)
     expect(playersText({ players: 4 })).toBe('1 to 4 players')
+  })
+})
+
+describe('a picture kept beside a file', () => {
+  const pic = (name, folder = '', thumb = true) => ({ id: name, kind: 'image', name, folder, thumb })
+  it('is named like the film, or is the album folder’s cover', () => {
+    const film = { kind: 'video', name: 'The Ferry.mkv', folder: 'Films' }
+    const song = { kind: 'audio', name: '01 Low Tide.flac', folder: 'Roads' }
+    const all = [pic('the ferry.jpg', 'Films'), pic('cover.jpg', 'Films'), pic('Cover.PNG', 'Roads'), pic('cover.jpg')]
+    expect(coverFileFor(film, all).name).toBe('the ferry.jpg')
+    expect(coverFileFor(song, all).name).toBe('Cover.PNG')
+    expect(coverFileFor({ ...film, name: 'Other.mkv' }, all)).toBe(null)
+    expect(coverFileFor({ ...song, folder: '' }, all)).toBe(null)
+    expect(coverFileFor(song, [pic('cover.jpg', 'Roads', false)])).toBe(null)
   })
 })
 

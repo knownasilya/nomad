@@ -68,6 +68,7 @@ const GLOBAL_SETTINGS = new Set([
   'linux_machine_default',
   'url_routing_rules',
   'sync_open_tabs',
+  'phone_remote',
   'hosting_pause_battery_saver',
   'inbox_notify',
   'notify_jobs',
@@ -226,6 +227,8 @@ export const setup = async function (opts: { userDataPath: string; homePath?: st
     // Share this Device's open tabs with the user's other Devices through the Vault
     // (bg/ui/open-tabs.js). Settings → Devices turns it off; off also removes them from the Vault.
     sync_open_tabs: 1,
+    // The user's own phones can be a remote and a controller for this computer (bg/ui/phone-remote.ts).
+    phone_remote: 1,
     // Stop hosting drives for other people while the computer is in battery saver mode
     // (bg/hyper/hosting-pause.ts). Settings → Browser Settings turns it off.
     hosting_pause_battery_saver: 1,

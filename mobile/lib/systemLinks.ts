@@ -1,6 +1,7 @@
 // What the router does with a link Android hands the app (app/+native-intent.tsx).
 //
-// A web page another app opens (Nomad as the default browser), an invite link (ADR-0040) and the
+// A web page another app opens (Nomad as the default browser), an invite link (ADR-0040), the link in a
+// TV's QR code (ADR-0065) and the
 // home screen search widget's links (nomad-widget://, lib/widgetLinks.ts) belong to the browser
 // screen, which reads them with Linking. The router only has to start on that screen.
 //
@@ -11,7 +12,7 @@
 // (lib/tabSwitcher.ts): the card stayed up after Go, and every tab picked in the grid showed the
 // same page. Tests: tests/unit/mobile-system-links.test.js.
 
-const BROWSER_LINK = /^(https?:|nomad-invite:|nomad-widget:)|\/invite\/?#/i
+const BROWSER_LINK = /^(https?:|nomad-invite:|nomad-tv:|nomad-widget:)|\/(invite|tv)\/?#/i
 
 export function isBrowserLink (path: string | null | undefined): boolean {
   return BROWSER_LINK.test(path || '')

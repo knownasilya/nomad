@@ -163,6 +163,17 @@ export async function thumbOf (kind: string, uri: string, mime = '', duration?: 
   return ''
 }
 
+// A song's thumbnail, from the cover in its own tags: the backend writes that to the file it is given
+// (`assets`/`cover`, which says whether the song has one).
+export async function coverThumb (id: string, write: (to: string) => Promise<boolean>): Promise<string> {
+  const at = cachedFile(id, 'cover')
+  try {
+    return (await write(at.uri)) ? await smallJpeg(at.uri) : ''
+  } finally {
+    try { at.delete() } catch {}
+  }
+}
+
 // Where an Asset's file goes in this phone's cache, for a viewer or another app to open (the
 // backend writes it there, `assets`/`readTo`). The cache is the app's own, so nothing else sees it
 // until the user shares it.

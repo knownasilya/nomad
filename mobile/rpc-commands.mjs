@@ -51,6 +51,12 @@ export const RPC_OBJECT = 61 // { reqId, op: 'read' | 'call' | 'info' | 'watch',
 export const RPC_OBJECT_RESULT = 62 // { reqId, ok, value?, message? }
 // An object's state or info changed, here, replicated in, or an alarm fired. Not a reply.
 export const RPC_OBJECT_EVENT = 63 // { drive, name, version }
+
+// This phone as a remote and a controller for a computer (ADR-0064, backend/lib/remote-pad.mjs).
+// 'pad' is every button press, so it gets no reply.
+export const RPC_REMOTE = 64 // { reqId, action: 'computers' | 'use' | 'leave' | 'pad' | 'text' | 'volume' | 'tv', key?, pad?, text?, done?, by? }
+export const RPC_REMOTE_RESULT = 65 // { reqId, ok, value?, message? }
+export const RPC_REMOTE_EVENT = 66 // { kind: 'computers', computers } | { kind: 'rumble', ms, strong }
 // The Logs page (Settings → Logs): the backend's console lines with id > since, plus the previous
 // session's when `previous` (to read what led up to a crash).
 export const RPC_LOGS = 48 // { reqId, since?, previous? }

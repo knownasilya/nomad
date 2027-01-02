@@ -10,6 +10,7 @@ import objectsManifest from '../manifests/external/objects';
 import schemasManifest from '../manifests/external/schemas';
 import shellManifest from '../manifests/external/shell';
 import { createInput } from '../../../../shared/page-input.mjs';
+import { remotePads } from '../../../fg/webview-preload/phone-remote';
 import sessionManifest from '../manifests/external/session';
 
 const RPC_OPTS = { timeout: false, errors };
@@ -134,7 +135,8 @@ export const setup = function (rpc) {
     ...aiModule.setup(rpc),
     capabilities,
     contacts,
-    input: createInput(window), // nomad.input (ADR-0062): all in the page, no bg side
+    // nomad.input (ADR-0062): all in the page, but for the user's phone as a controller (ADR-0064).
+    input: createInput(window, undefined, remotePads),
     markdown,
     panes,
     objects,

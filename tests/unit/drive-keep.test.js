@@ -16,6 +16,8 @@ describe('which drives stay open', () => {
     expect(n.invitesUntil).toBe(Date.parse('2027-01-02T00:00:00Z'))
     expect(noteOf(null, { writable: false })).toEqual({ writable: false, listing: null, collaborative: false, invitesUntil: 0, app: null })
     expect(noteOf({ app: { kind: 'game', players: 2 } }, { writable: true }).app).toEqual({ kind: 'game', players: 2, input: 'remote' })
+    expect(noteOf({ type: 'nomad.dev/chess', app: { kind: 'game', cover: '/cover.svg' } }, { writable: true })).toMatchObject({ type: 'nomad.dev/chess', app: { cover: '/cover.svg' } })
+    for (const cover of ['cover.svg', '/../x.svg', '/a.html', '/a.svg?x']) expect(noteOf({ app: { kind: 'game', cover } }, { writable: true }).app.cover).toBe(undefined)
   })
 
   it('counts as hosted what others come here for, and only when this computer can edit it', () => {

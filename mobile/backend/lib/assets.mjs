@@ -18,6 +18,7 @@
 
 import b4a from 'b4a'
 import * as as from '../../../shared/assets.mjs'
+import { readTags } from '../../../shared/media-tags.mjs'
 import { inlineOp, boundedUpdate } from './vault.mjs'
 import { memberRecords } from './space-library.mjs'
 import { decodeInlineJson, makeMetadata } from '../../../shared/fs-core.mjs'
@@ -144,6 +145,27 @@ export function createAssets ({ libraryOf, vaultOf = () => null, blobs, fs = nul
     if (!thumb && (await blobs.fileSizeOf(place.base, at)) > as.MAX_DATA_URL_BYTES) throw new Error('That file is too big to read at once')
     const buf = await blobs.readFileOf(place.base, at).catch(() => null)
     return buf ? b4a.toString(buf, 'base64') : null
+  }
+
+  // The cover in a song's own tags, as it is there, written to `to` (the app scales it into the
+  // song's thumbnail). Reads the tags only. -> true, or false when it has none or isn't here yet.
+  async function cover (space, id, to) {
+    const out = localPath(to)
+    const place = await placeOf(space)
+    if (!place || !as.isAssetId(id)) return false
+    const at = await fileOf(place, id, false)
+    const size = await blobs.fileSizeOf(place.base, at)
+    const { picture } = await readTags(async (start, length) => {
+      const n = Math.min(length, size - start)
+      if (n <= 0) return b4a.alloc(0)
+      const buf = await blobs.readFileOf(place.base, at, { start, length: n })
+      if (!buf) throw new Error('Not here yet')
+      return buf
+    })
+    if (!picture) return false
+    await fs.promises.mkdir(out.slice(0, out.lastIndexOf('/')), { recursive: true })
+    await fs.promises.writeFile(out, picture.data)
+    return true
   }
 
   // Write an Asset's file to `to` (a file: URI in the app's cache), CHUNK_BYTES at a time, through
@@ -407,5 +429,5 @@ export function createAssets ({ libraryOf, vaultOf = () => null, blobs, fs = nul
     return { removed: plan.assets.length }
   }
 
-  return { list, read, readTo, stream, endStream, add, setThumb, update, updateMany, remove, removeMany, addFolder, moveFolder, removeFolder }
+  return { list, read, cover, readTo, stream, endStream, add, setThumb, update, updateMany, remove, removeMany, addFolder, moveFolder, removeFolder }
 }

@@ -99,6 +99,15 @@ export const isSubtitles = (a) => /\.(srt|vtt)$/i.test((a && a.name) || '')
 
 const folderOf = (a) => a.folder || ''
 
+// The picture kept beside a film or a song: "Film.jpg" for "Film.mkv", and for a song its folder's
+// "cover", "folder", "front" or "album". Only one that has a thumbnail to draw. -> the Asset or null
+export function coverFileFor (item, assets) {
+  const stem = (a) => String(a.name || '').replace(/\.[^.]+$/, '').toLowerCase()
+  const near = assets.filter((a) => a.kind === 'image' && a.thumb && folderOf(a) === folderOf(item))
+  return near.find((a) => stem(a) === stem(item)) ||
+    (item.kind === 'audio' && item.folder && near.find((a) => /^(cover|folder|front|album)$/.test(stem(a)))) || null
+}
+
 // The subtitle files that belong to a video: beside it, named like it ("Film.srt", "Film.en.srt").
 // -> [{ id, label }]
 export function subtitlesFor (video, assets) {
@@ -166,6 +175,7 @@ export function homeRows (assets, progress) {
 
 // A drive's index.json can say what it is for a TV: `"app": { "kind": "game", "players": 4, "input": "controller" }`.
 // -> { kind: 'game' | 'app', players, input: 'remote' | 'controller' } or null.
+const COVER = /^\/(?!.*\.\.)[^?#]{1,200}\.(svg|png|jpe?g|webp)$/i
 export function driveApp (manifest) {
   const a = manifest && manifest.app
   if (!a || typeof a !== 'object' || (a.kind !== 'game' && a.kind !== 'app')) return null
@@ -173,7 +183,9 @@ export function driveApp (manifest) {
   return {
     kind: a.kind,
     players: players >= 1 && players <= 16 ? players : 1,
-    input: a.input === 'controller' ? 'controller' : 'remote'
+    input: a.input === 'controller' ? 'controller' : 'remote',
+    // Its picture on a shelf, a file in the drive.
+    ...(COVER.test(a.cover) ? { cover: a.cover } : {})
   }
 }
 

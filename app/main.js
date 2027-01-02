@@ -56,6 +56,7 @@ import * as aiSkills from './bg/ai/skills';
 import * as aiPackages from './bg/ai/packages';
 import * as pageControl from './bg/ui/page-control';
 import * as openTabs from './bg/ui/open-tabs';
+import * as phoneRemote from './bg/ui/phone-remote';
 import * as remoteUpdate from './bg/remote-update';
 import * as machines from './bg/machines';
 import * as inbox from './bg/hyper/inbox';
@@ -248,6 +249,8 @@ app.on('ready', async function () {
   // When the user last used this computer, told to their other Devices, so a notification shows
   // only on the one they're using (shared/device-activity.mjs).
   deviceActivity.setup();
+  // The user's phone as a remote and a controller (ADR-0064).
+  phoneRemote.setup();
   // Direct messages to the user's Personas (ADR-0036): this Device's mailboxes and outbox. A click on
   // a notification opens the Conversation.
   inbox.setup({

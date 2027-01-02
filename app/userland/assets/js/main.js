@@ -36,6 +36,9 @@ import { openBook, BookError } from './book/parse.js'
 import { createReader } from './book/reader.js'
 import { safeHtml } from './safe-html.js'
 import { drawThumb, pdfThumb, bookThumb, picture as pictureOf } from './thumbs.js'
+import { mediaThumb, coverThumb, frameOf, NotHere } from './media-thumb.ts'
+import { openFilm } from './film.ts'
+import { readTags } from '../../../../shared/media-tags.mjs'
 import { showAiOrigins } from '../../app-stdlib/js/ai-origin.js'
 
 const MD_URL = 'nomad://app-stdlib/vendor/markdown-it.js'
@@ -155,7 +158,11 @@ function urlNow() {
 }
 
 function setOpen(id, replace = false) {
-  if (id !== state.open) state.source = false
+  if (id !== state.open) {
+    state.source = false
+    reading?.stop()
+    reading = null
+  }
   state.open = id
   if (replace) history.replaceState(null, '', urlNow())
   else history.pushState(null, '', urlNow())
@@ -400,7 +407,7 @@ const isMedia = (a) => a.kind === 'image' || a.kind === 'video'
 const hasPicture = (a) => isMedia(a) && (a.thumb || (a.kind === 'image' && a.bytes <= SMALL_PICTURE))
 const hasCover = (a) => !isMedia(a) && !!a.thumb
 // No thumbnail yet, and this page can make one now as the tile shows.
-const canMakeThumb = (a) => canAdd() && as.needsThumb(a) && (a.kind === 'video' || a.bytes <= MAKE_THUMB_BYTES) && !thumbTried.has(a.id)
+const canMakeThumb = (a) => canAdd() && as.needsThumb(a) && (a.kind === 'video' || a.kind === 'audio' || a.bytes <= MAKE_THUMB_BYTES) && !thumbTried.has(a.id)
 
 function renderFolderTile(f) {
   return el(
@@ -590,16 +597,8 @@ function makeMissingThumb(a, blob = null) {
   thumbQueue = thumbQueue.then(async () => {
     try {
       let thumb
-      if (a.kind === 'video' && !blob) {
-        // A frame needs a little of the film, so it plays from a stream, never read whole.
-        const st = await nomad.vault.assetStream(a.id)
-        if (!st?.url) return thumbTried.delete(a.id) // not replicated yet: the next render asks again
-        try {
-          thumb = (await frameOf(st.url))?.thumb
-        } finally {
-          nomad.vault.endAssetStream(st.url.split('/').pop()).catch(() => {})
-        }
-      } else {
+      if ((a.kind === 'video' || a.kind === 'audio') && !blob) thumb = await mediaThumb(a)
+      else {
         const data = blob || (await readWhole(a.id))
         if (!data) return thumbTried.delete(a.id) // not replicated yet: the next render asks again
         thumb = await thumbFor(a, new File([data], a.name, { type: a.mime }))
@@ -615,6 +614,7 @@ function makeMissingThumb(a, blob = null) {
       const cell = document.querySelector(`.tile[data-id="${a.id}"]`)?.closest('.cell')
       if (cell && i >= 0) cell.replaceWith(renderTile(list[i]))
     } catch (err) {
+      if (err instanceof NotHere) return thumbTried.delete(a.id) // not replicated yet: the next render asks again
       console.warn('[assets] no thumbnail for', a.name, err?.message || err)
     }
   })
@@ -651,6 +651,8 @@ async function thumbFor(a, file) {
     }
   } else if (kind === 'video') {
     return (await videoFrame(file))?.thumb || ''
+  } else if (kind === 'audio') {
+    blob = await coverThumb(await readTags(async (start, n) => new Uint8Array(await file.slice(start, start + n).arrayBuffer())))
   } else if (kind === 'pdf') {
     blob = await pdfThumb(await loadPdfjs(), new Uint8Array(await file.arrayBuffer()), opts)
   } else if (kind === 'book') {
@@ -803,6 +805,7 @@ function renderViewer(a) {
       ]),
       as.hasSource(a.kind) ? renderSourceSwitch() : null,
       a.kind === 'html' ? el('button', { class: 'icon-btn', title: 'Make a drive from this page', 'aria-label': 'Make a drive from this page', 'aria-disabled': f ? 'false' : 'true', onclick: () => makeDrive(a) }, [icon('hdd')]) : null,
+      READABLE.has(a.kind) ? el('button', { class: 'icon-btn', title: 'Read aloud', 'aria-label': 'Read aloud', onpointerenter: () => nomad.speech.warm().catch(() => {}), onclick: () => readAsset(a) }, [icon('volume-up')]) : null,
       el('button', { class: 'icon-btn', title: 'Copy link for a note', 'aria-label': 'Copy link for a note', onclick: () => copyLink(a.name, assetLink(a.id)) }, [icon('link')]),
       editable ? el('button', { class: 'icon-btn', title: 'Move to a folder', 'aria-label': 'Move to a folder', onclick: () => moveAssets([a.id]) }, [icon('folder')]) : null,
       a.sourceUrl ? el('a', { class: 'icon-btn', href: a.sourceUrl, target: '_blank', rel: 'noopener', title: 'Open where it came from', 'aria-label': 'Open where it came from' }, [icon('external-link-alt')]) : null,
@@ -835,6 +838,22 @@ function renderViewer(a) {
       renderOrigins(a),
     ]),
   ])
+}
+
+// Read the file aloud in a bar over the page (app-stdlib/read-aloud/bar.ts). It stops when the viewer
+// moves to another file or closes.
+const READ_ALOUD_URL = 'nomad://app-stdlib/js/read-aloud.build.js'
+const READABLE = new Set(['pdf', 'book', 'markdown', 'text'])
+let reading = null // { stop }
+async function readAsset(a) {
+  try {
+    const mod = await import(/* @vite-ignore */ READ_ALOUD_URL)
+    if (state.open !== a.id) return
+    reading = { stop: mod.closeReading }
+    mod.readAloud({ id: a.id, name: a.name, kind: a.kind })
+  } catch (e) {
+    say(e?.message || String(e), true)
+  }
 }
 
 // Preview / Source for Markdown and HTML.
@@ -943,11 +962,14 @@ function renderPreview(a, f) {
     node = el('img', { class: 'picture', src: f.url, alt: a.caption || a.name })
     node.addEventListener('error', () => node.replaceWith(noPreview(a, f, 'This picture can’t be shown here')))
   } else if (a.kind === 'video') {
-    node = el('video', { class: 'video', src: f.url, controls: true, preload: 'metadata', playsinline: true })
-    node.addEventListener('error', () => node.replaceWith(noPreview(a, f, 'This video can’t be played here')))
+    node = el('video', { class: 'video', controls: true, preload: 'metadata', playsinline: true })
+    const wont = (why) => node.replaceWith(noPreview(a, f, why || 'This video can’t be played here'))
+    node.addEventListener('error', () => wont())
+    if (f.token) renderFilm(node, a, f).catch((err) => wont(String(err?.message || err).replace(/\.$/, '')))
+    else node.src = f.url
   } else if (a.kind === 'audio') {
     node = el('div', { class: 'card audio' }, [
-      el('div', { class: 'big-icon' }, [icon('music')]),
+      thumbs.get(a.id) ? el('img', { class: 'song-cover', src: thumbs.get(a.id), alt: '' }) : el('div', { class: 'big-icon' }, [icon('music')]),
       el('div', { class: 'card-name' }, [a.name]),
       el('audio', { src: f.url, controls: true, preload: 'metadata' }),
     ])
@@ -1100,6 +1122,14 @@ let modelView = null
 async function loadModelView() {
   if (!modelView) modelView = await import(/* @vite-ignore */ MODEL_URL)
   return modelView
+}
+
+// A film plays as it is, or through js/formats/ when Chromium can't read it or its sound.
+async function renderFilm(node, a, f) {
+  const film = await openFilm(a.id, f.url, node, (why) => node.replaceWith(noPreview(a, f, why.replace(/\.$/, ''))))
+  readers.set(node, { destroy: film.close })
+  node.src = film.url
+  if (film.note) say(film.note)
 }
 
 async function renderModel(node, a, blob) {
@@ -1488,6 +1518,8 @@ async function prepare(file) {
     const d = await mediaDuration(file).catch(() => 0)
     if (d) out.duration = d
     out.takenAt = undefined
+    const thumb = await thumbFor({ kind, name: file.name }, file).catch(() => '')
+    if (thumb) out.thumb = thumb
   } else if (kind === 'pdf' || kind === 'book') {
     out.takenAt = undefined // a document goes by when it was added
     if (file.size <= MAKE_THUMB_BYTES) {
@@ -1527,26 +1559,10 @@ async function draw(pic, side, quality) {
 async function videoFrame(file) {
   const url = URL.createObjectURL(file)
   try {
-    return await frameOf(url)
+    const f = await frameOf(url)
+    return { ...f, thumb: await base64(f.blob) }
   } finally {
     URL.revokeObjectURL(url)
-  }
-}
-
-async function frameOf(url) {
-  const v = document.createElement('video')
-  try {
-    v.muted = true
-    v.preload = 'auto'
-    v.src = url
-    await once(v, 'loadeddata')
-    v.currentTime = Math.min(1, (v.duration || 0) / 3)
-    await once(v, 'seeked')
-    const thumb = await base64((await draw({ width: v.videoWidth, height: v.videoHeight, source: v }, as.THUMB_SIDE, as.THUMB_QUALITY)).blob)
-    return { width: v.videoWidth, height: v.videoHeight, duration: Number.isFinite(v.duration) ? v.duration : 0, thumb }
-  } finally {
-    v.removeAttribute('src') // stops what it was still reading
-    v.load()
   }
 }
 

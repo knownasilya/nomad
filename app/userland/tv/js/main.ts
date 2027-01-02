@@ -8,15 +8,19 @@
 
 import { html, nothing, render } from 'lit';
 import { Dictation } from '../../../fg/shell-window/dictation';
-import { homeRows, matchSpoken, namedIn, playersText, progressText, duration, shelfOf, spokenCommand, titleOf, isStarted } from '../../../../shared/media.mjs';
+import { coverFileFor, homeRows, matchSpoken, namedIn, playersText, progressText, duration, shelfOf, spokenCommand, titleOf, isStarted, isFinished } from '../../../../shared/media.mjs';
 import { noteTitle } from '../../../../shared/vault-apps.mjs';
 import { matchesWords, queryWords } from '../../app-stdlib/js/search-match.js';
+import { mediaThumb, NotHere } from '../../assets/js/media-thumb';
 import { LOGO, icon, plainArt } from './art';
-import { thumbOf } from './files';
+import { coverOf, thumbOf } from './files';
 import { Player } from './player';
 import { Reader } from './reader';
 
 declare const nomad: any;
+
+// What the Nomad app on a TV adds (on-tv.ts, ADR-0065); nothing on a computer.
+export const tvApp: any = nomad.tv.app || null;
 
 const TABS = [
   ['', 'Home'],
@@ -25,6 +29,7 @@ const TABS = [
   ['read', 'Reading'],
   ['apps', 'Games and apps'],
 ] as const;
+const ASKED = 'tv-asked-ai'; // the user has asked their AI from here once
 const ROW = 20; // a home row's most cards; the shelf has them all
 const KIND_ICON: Record<string, string> = { video: 'film', audio: 'music', read: 'book' };
 
@@ -39,14 +44,26 @@ export class App {
   progress: Record<string, any> = {};
   calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
   private apps: any[] = [];
+  private games: any[] = []; // built-in games to add
+  private adding = '';
+  private canAsk = false; // this computer has an AI
+  private asked: { words: string; busy: boolean; items: any[]; why: string; error: string } | null = null;
   private space = '';
   private color = '';
   private loaded = false;
   private trouble = '';
+  private link: { code: string } | null = null; // on a TV not linked yet: the code to type on a computer
+  private linkTimer: any = 0;
+  private opening = false; // on a TV just linked: its things are on their way
+  private spaces: any[] = []; // on a TV, where no browser window says which Space
   private route = '';
   private view: Player | Reader | null = null;
   private query = '';
   private thumbs = new Map<string, string>();
+  private wanted: any[] = []; // shown with no picture yet: one is made from the file, one at a time
+  private tried = new Set<string>(); // once a visit: some have none to give
+  private making = false;
+  private canKeep = false; // this computer can write the Space, so a picture made here is kept for all
   private still: { key: string; el: HTMLVideoElement | null; token: string } = { key: '', el: null, token: '' };
   private chooser: { title: string; items: Choice[] } | null = null;
   private note = '';
@@ -72,8 +89,15 @@ export class App {
       api,
     );
     this.mic.refresh();
+    nomad.tv.canAsk().then((yes: boolean) => {
+      this.canAsk = yes;
+      this.draw();
+    });
     window.addEventListener('hashchange', () => this.go());
     window.addEventListener('pagehide', () => this.view?.save(true));
+    // The remote's own Back leaves the app from the home page, as in any TV app. A phone's or a
+    // controller's never does: it couldn't bring Nomad back.
+    window.addEventListener('tv-back', () => this.back() || tvApp.exit());
     document.addEventListener('fullscreenchange', () => {
       const kb = (navigator as any).keyboard;
       // Escape is Back here, so a tap of it shouldn't also leave full screen (holding it does).
@@ -93,6 +117,12 @@ export class App {
       clearTimeout(soon);
       soon = setTimeout(() => this.load(), 1500);
     });
+    watch?.addEventListener('update', () => this.lookForUpdate());
+    // A game or app was closed on the TV.
+    watch?.addEventListener('shown', () => {
+      if (!this.view && document.activeElement === document.body) this.refocus();
+    });
+    void this.lookForUpdate();
     this.load().then(() => this.go());
     this.draw();
   }
@@ -103,10 +133,13 @@ export class App {
   async load() {
     try {
       const [home, notes] = await Promise.all([nomad.tv.home(), nomad.vault.listNotes().catch(() => ({ notes: [] }))]);
+      if (await this.notYet(home)) return;
       this.space = home.spaceName;
       this.color = home.color;
       this.progress = home.progress;
       this.apps = home.apps;
+      this.games = home.games;
+      this.canKeep = home.canAdd;
       this.assets = [
         ...home.assets,
         ...notes.notes
@@ -126,7 +159,52 @@ export class App {
           this.draw();
         });
       }
+    for (const d of [...this.apps, ...this.games]) {
+      const key = d.key || d.id;
+      if (d.app?.cover && !this.thumbs.has(key)) {
+        this.thumbs.set(key, '');
+        coverOf(d).then((t) => {
+          this.thumbs.set(key, t);
+          this.draw();
+        });
+      }
+    }
     this.draw();
+  }
+
+  // A TV that isn't linked, or whose Vault is still opening. It looks again until it is.
+  private async notYet(home: any) {
+    if (!tvApp) return false;
+    clearTimeout(this.linkTimer);
+    this.spaces = await tvApp.spaces().catch(() => []);
+    this.opening = !!home.opening;
+    const code = home.unlinked ? await tvApp.linkCode().catch(() => null) : null;
+    const waited = this.link || this.linkTimer;
+    this.link = home.unlinked && !code?.pairing && !code?.linked ? { code: code?.code || '' } : null;
+    this.opening = this.opening || (home.unlinked && !this.link);
+    if (!home.unlinked && !home.opening) {
+      this.linkTimer = 0;
+      if (waited) setTimeout(() => this.focusFirst());
+      return false;
+    }
+    this.linkTimer = setTimeout(() => this.load(), 2000);
+    this.loaded = true;
+    this.draw();
+    return true;
+  }
+
+  // A TV's remote can't reach the app's own update banner, so the page has it.
+  private update: { version: string; busy: boolean } | null = null;
+  private async lookForUpdate() {
+    if (!tvApp) return;
+    this.update = await tvApp.update().catch(() => null);
+    this.draw();
+  }
+  private updateButton() {
+    if (!this.update) return nothing;
+    return this.update.busy
+      ? html`<span class="space" role="status">Updating Nomad…</span>`
+      : html`<button class="tab" data-key="update" title="Install Nomad ${this.update.version}" @click=${() => tvApp.installUpdate()}>Update Nomad</button>`;
   }
 
   async saveProgress(p: any) {
@@ -158,6 +236,7 @@ export class App {
     this.chooser = null;
     this.view?.close();
     this.view = null;
+    void this.makePictures();
     const m = /^(play|read|search)=(.*)$/s.exec(this.route);
     if (m && m[1] === 'search') this.query = m[2];
     else if (m) {
@@ -169,17 +248,29 @@ export class App {
         return void this.replace('');
       }
     }
+    if (this.route === 'read') this.warmVoice();
     this.draw();
     this.title();
-    const view = this.root.querySelector('.view');
-    const left = this.root.querySelector<HTMLElement>(`[data-key="${CSS.escape(this.cameFrom.get(this.route) || '')}"]`);
-    if (left) {
-      left.focus({ preventScroll: true, focusVisible: true } as FocusOptions);
-      left.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' as any });
-    } else {
-      view?.scrollTo({ top: 0, behavior: 'instant' as any });
+    if (!this.refocus()) {
+      this.root.querySelector('.view')?.scrollTo({ top: 0, behavior: 'instant' as any });
       this.focusFirst();
     }
+  }
+
+  // Back on the control this place was left from.
+  private refocus() {
+    const left = this.root.querySelector<HTMLElement>(`[data-key="${CSS.escape(this.cameFrom.get(this.route) || '')}"]`);
+    left?.focus({ preventScroll: true, focusVisible: true } as FocusOptions);
+    left?.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' as any });
+    return !!left;
+  }
+
+  // The voice takes a few seconds to start, so it starts when something to read is likely next.
+  private warmed = 0;
+  private warmVoice() {
+    if (Date.now() - this.warmed < 60_000) return;
+    this.warmed = Date.now();
+    nomad.speech.warm().catch(() => {});
   }
 
   private title() {
@@ -188,9 +279,13 @@ export class App {
     document.title = what ? `${what} · TV Mode` : 'TV Mode';
   }
 
-  to(route: string) {
+  private leave() {
     const key = (document.activeElement as HTMLElement)?.dataset?.key;
     if (key) this.cameFrom.set(this.route, key);
+  }
+
+  to(route: string) {
+    this.leave();
     if (route === this.route) return;
     this.cameFrom.delete(route);
     history.pushState({ tv: (history.state?.tv || 0) + 1 }, '', route ? `#${encodeURIComponent(route)}` : location.pathname);
@@ -201,19 +296,24 @@ export class App {
     history.replaceState(history.state, '', route ? `#${encodeURIComponent(route)}` : location.pathname);
     this.go();
   }
-  back() {
-    if (this.micFor) return this.stopListening(true);
-    if (this.chooser) {
+  /** false when there is nowhere to go back to. */
+  back(): boolean {
+    if (this.micFor) this.stopListening(true);
+    else if (this.chooser) {
       this.chooser = null;
       this.draw();
-      return this.focusFirst();
-    }
-    if (history.state?.tv) history.back();
+      this.focusFirst();
+    } else if (history.state?.tv) history.back();
     else if (this.route) this.replace('');
+    else return false;
+    return true;
   }
 
   open(item: any, fromStart = false) {
-    if (item.url) return void (location.href = item.url);
+    if (item.url) {
+      this.leave();
+      return void (tvApp ? tvApp.open(item.url, item.title) : (location.href = item.url));
+    }
     this.to(`${shelfOf(item) === 'read' ? 'read' : 'play'}=${item.id}${fromStart ? '&start' : ''}`);
   }
 
@@ -294,6 +394,7 @@ export class App {
 
   /** Listen for a command, or for words in the search field. */
   listen(into: 'command' | 'field' = 'command') {
+    if (tvApp) return;
     if (this.micFor) return this.stopListening(false);
     this.chooser = null;
     this.micFor = into;
@@ -390,6 +491,60 @@ export class App {
       return void resume();
     }
     this.search(c.words);
+    // No name here fits what was said. Once the user has asked their AI, it is asked again by itself.
+    if (localStorage.getItem(ASKED) && this.canAsk && !this.named(c.words).length) void this.ask(true);
+  }
+
+  // The user's own AI picks for what was said or typed: "something short for the kids".
+  private async ask(spoken = false) {
+    const words = this.query.trim();
+    if (!words || (this.asked?.busy && this.asked.words === words)) return;
+    localStorage.setItem(ASKED, '1');
+    const all = [...this.assets.filter(shelfOf), ...this.apps].slice(0, 400);
+    const mine = { words, busy: true as boolean, items: [] as any[], why: '', error: '' };
+    this.asked = mine;
+    this.draw();
+    const held = () => !document.activeElement || document.activeElement === document.body || !!document.activeElement.closest('.ask');
+    this.root.querySelector<HTMLElement>('.ask .btn')?.focus({ focusVisible: true } as FocusOptions);
+    try {
+      const now = new Date().toLocaleString([], { weekday: 'long', hour: 'numeric', minute: '2-digit', hour12: true });
+      const got = await nomad.tv.ask(words, all.map((a) => this.factsOf(a)), now);
+      if (!got) mine.error = 'This computer has no AI to ask right now.';
+      else {
+        mine.items = got.picks.map((i: number) => all[i]).filter(Boolean);
+        mine.why = got.why;
+      }
+    } catch (err: any) {
+      mine.error = /abort|timed? ?out/i.test(err?.message || '') ? 'Your AI took too long to answer.' : err?.message || 'Your AI couldn’t be asked.';
+    }
+    mine.busy = false;
+    if (this.asked !== mine) return;
+    const move = held() || (spoken && document.activeElement === this.root.querySelector('[data-key="field"]'));
+    this.draw();
+    if (move) this.root.querySelector<HTMLElement>('.ask .card, .ask .btn')?.focus({ focusVisible: true } as FocusOptions);
+  }
+
+  // What a card shows, for the AI: a name, a kind, a length, where it is kept and how far the user got.
+  private factsOf(a: any) {
+    if (a.url) return { title: a.title, kind: a.app?.kind === 'game' ? 'game' : 'app', about: a.app?.kind === 'game' ? playersText(a.app) : a.description };
+    const kind = a.note ? 'note' : ({ video: 'film or video', audio: 'song', pdf: 'PDF', book: 'book' } as Record<string, string>)[a.kind] || 'document';
+    return {
+      title: this.nameOf(a),
+      kind,
+      about: [a.duration ? duration(a.duration) : '', a.folder ? `in ${a.folder}` : '', (a.tags || []).map((t: string) => `#${t}`).join(' '), a.caption, progressText(this.progress[a.id])]
+        .filter(Boolean)
+        .join('; '),
+    };
+  }
+
+  // The things whose names, folders or tags have every word.
+  private named(query: string) {
+    const words = queryWords(query);
+    if (!words.length) return [];
+    return [
+      ...this.assets.filter((a) => shelfOf(a) && matchesWords(`${this.nameOf(a)} ${a.name} ${a.folder || ''} ${(a.tags || []).join(' ')}`, words)),
+      ...this.apps.filter((d) => matchesWords(`${d.title} ${d.description}`, words)),
+    ];
   }
 
   private things() {
@@ -412,14 +567,21 @@ export class App {
   }
 
   micButton() {
+    if (tvApp) return nothing;
     return html`<button class="round small" data-key="mic" aria-label="Speak" title="Speak (V)" @click=${() => this.listen()}>${icon('mic')}</button>`;
   }
   fullButton() {
+    if (tvApp) return nothing;
     const on = !!document.fullscreenElement;
     const label = on ? 'Leave full screen' : 'Full screen';
     return html`<button class="round small" data-key="full" aria-label=${label} title="${label} (F)" @click=${() => this.fullscreen()}>
       ${icon(on ? 'unfull' : 'full')}
     </button>`;
+  }
+
+  /** The picture shown for a file, or ''. */
+  pictureOf(id: string) {
+    return this.thumbs.get(id) || '';
   }
 
   private nameOf(a: any) {
@@ -433,6 +595,9 @@ export class App {
   }
 
   private shelves() {
+    if (this.link) return this.linkPage(this.link.code);
+    if (this.opening)
+      return html`<main class="view link">${LOGO}<h1>Getting your things</h1><p>This TV is linked. What’s in your Spaces comes from your other devices, so keep one of them on.</p><div class="spin" role="status" aria-label="Loading"></div></main>`;
     const search = this.route.startsWith('search');
     return html`<main class="view">
       ${!this.loaded
@@ -447,10 +612,52 @@ export class App {
     </main>`;
   }
 
+  private linkPage(code: string) {
+    return html`<main class="view link">
+      ${LOGO}
+      <h1>Link this TV</h1>
+      ${code
+        ? html`<div class="ways">
+            <div class="scan">${tvApp.qr(code)}</div>
+            <div>
+              <p><b>With your phone:</b> scan this with its camera and open the link in Nomad.</p>
+              <p><b>On your computer:</b> in Nomad, open Settings, then Devices. Under Add a TV, type this code.</p>
+              <p class="code" aria-label="Code: ${[...code].join(' ')}">${code}</p>
+            </div>
+          </div>`
+        : html`<div class="spin" role="status" aria-label="Making a code"></div>`}
+      <p class="small">Your films, music, books, notes and games then show up here. Anyone who uses this TV can open them.</p>
+    </main>`;
+  }
+
+  // The Space's name; on a TV with more than one, the way to another.
+  private spaceChip() {
+    if (!this.space) return nothing;
+    const color = `--space: ${this.color || '#8a8a8a'}`;
+    if (this.spaces.length < 2) return html`<span class="space" style=${color}>${this.space}</span>`;
+    return html`<button class="tab space" style=${color} data-key="space" aria-label="Space: ${this.space}. Change it" title="Change Space" @click=${() => this.pickSpace()}>${this.space}</button>`;
+  }
+  private pickSpace() {
+    this.choose(
+      'Spaces',
+      this.spaces.map((sp) => ({
+        label: sp.name,
+        on: sp.on,
+        pick: async () => {
+          await tvApp.setSpace(sp.id);
+          this.loaded = false;
+          this.draw();
+          await this.load();
+          this.focusFirst();
+        },
+      })),
+    );
+  }
+
   private top() {
     return html`<header>
       ${LOGO}
-      ${this.space ? html`<span class="space" style="--space: ${this.color || '#8a8a8a'}">${this.space}</span>` : nothing}
+      ${this.spaceChip()}
       <nav aria-label="Sections">
         ${TABS.map(
           ([r, label]) => html`<button
@@ -464,15 +671,50 @@ export class App {
         )}
       </nav>
       <button class="round small" data-key="search" aria-label="Search" title="Search (/)" @click=${() => this.to('search=')}>${icon('search')}</button>
-      ${this.micButton()} ${this.fullButton()}
+      ${this.micButton()} ${this.fullButton()} ${this.updateButton()}
       <span class="time">${this.time}</span>
     </header>`;
   }
 
-  private art(a: any) {
+  // Pictures for the films and songs on screen that have none: a picture kept beside the file, a
+  // frame of the film, the cover in the song. Nothing is read while something plays.
+  private want(a: any) {
+    if (a.thumb || this.tried.has(a.id) || (a.kind !== 'video' && a.kind !== 'audio')) return;
+    this.tried.add(a.id);
+    this.wanted.push(a);
+    void this.makePictures();
+  }
+
+  private async makePictures() {
+    if (this.making) return;
+    this.making = true;
+    while (this.wanted.length && !this.view) {
+      const a = this.wanted.shift();
+      const beside = coverFileFor(a, this.assets);
+      try {
+        if (beside) {
+          const t = await thumbOf(beside.id);
+          if (t) this.thumbs.set(a.id, t);
+          else this.tried.delete(a.id);
+        } else {
+          const b64 = await mediaThumb(a);
+          if (b64) this.thumbs.set(a.id, `data:image/jpeg;base64,${b64}`);
+          if (b64 && this.canKeep) await nomad.vault.setAssetThumb(a.id, b64);
+        }
+        this.draw();
+      } catch (err) {
+        // Still on its way from another device: asked for again in a while.
+        if (err instanceof NotHere) setTimeout(() => this.tried.delete(a.id), 30_000);
+      }
+    }
+    this.making = false;
+  }
+
+  private art(a: any, big = false) {
     const t = this.thumbs.get(a.id);
-    const page = a.kind === 'pdf' || a.kind === 'book';
-    if (t && page) return html`<img class="behind" src=${t} alt="" /><img class="sheetpic" src=${t} alt="" />`;
+    if (!t) this.want(a);
+    const page = a.kind === 'pdf' || a.kind === 'book' || (big && a.kind === 'audio');
+    if (t && page) return html`<img class="behind" src=${t} alt="" /><img class="sheetpic ${a.kind === 'audio' ? 'album' : ''}" src=${t} alt="" />`;
     if (t) return html`<img src=${t} alt="" />`;
     return plainArt(this.nameOf(a), a.note ? 'note' : KIND_ICON[shelfOf(a)!] || 'film');
   }
@@ -482,8 +724,8 @@ export class App {
     const shelf = shelfOf(a);
     const pct = isStarted(p) && p.of ? Math.max(3, Math.min(100, (p.at / p.of) * 100)) : 0;
     const what = a.note ? 'Note' : a.kind === 'pdf' ? 'PDF' : a.kind === 'book' ? 'Book' : shelf === 'read' ? 'Document' : '';
-    const sub = [progressText(p) || (a.duration ? duration(a.duration) : what), row !== a.folder && a.folder ? a.folder.split('/').pop() : ''].filter(Boolean).join(' · ');
-    return html`<button class="card ${shelf === 'audio' ? 'square' : ''}" data-key="${row}-${a.id}" ?data-first=${first} @click=${() => this.open(a)}>
+    const sub = [(shelf === 'audio' && isFinished(p) ? '' : progressText(p)) || (a.duration ? duration(a.duration) : what), row !== a.folder && a.folder ? a.folder.split('/').pop() : ''].filter(Boolean).join(' · ');
+    return html`<button class="card ${shelf === 'audio' ? 'square' : ''}" data-key="${row}-${a.id}" ?data-first=${first} @focus=${shelf === 'read' ? () => this.warmVoice() : nothing} @click=${() => this.open(a)}>
       <span class="art">${this.art(a)}${pct ? html`<span class="bar"><span style="width: ${pct}%"></span></span>` : nothing}</span>
       <span class="name">${this.nameOf(a)}</span>
       <span class="sub">${sub}</span>
@@ -493,10 +735,39 @@ export class App {
   private appCard(d: any, row: string, first = false) {
     const game = d.app?.kind === 'game';
     return html`<button class="card" data-key="${row}-${d.key}" ?data-first=${first} @click=${() => this.open(d)}>
-      <span class="art">${plainArt(d.title, game ? 'pad' : 'app')}</span>
+      <span class="art">${this.appArt(d)}</span>
       <span class="name">${d.title}</span>
       <span class="sub">${d.app ? icon(d.app.input === 'controller' ? 'pad' : 'remote') : nothing}${game ? playersText(d.app) : d.description || (d.app ? 'App' : 'Drive')}</span>
     </button>`;
+  }
+
+  private appArt(d: any) {
+    const pic = this.thumbs.get(d.key || d.id);
+    return pic ? html`<img src=${pic} alt="" />` : plainArt(d.title, d.app?.kind === 'game' ? 'pad' : 'app');
+  }
+
+  private gameCard(g: any, first = false) {
+    return html`<button class="card new" data-key="new-${g.id}" ?data-first=${first} @click=${() => this.addGame(g)}>
+      <span class="art">${this.appArt(g)}<span class="add">${icon('plus')}${this.adding === g.id ? 'Adding…' : 'Add'}</span></span>
+      <span class="name">${g.title}</span>
+      <span class="sub">${g.description}</span>
+    </button>`;
+  }
+
+  // The game becomes a drive of the user's own, and opens.
+  private async addGame(g: any) {
+    if (this.adding) return;
+    this.adding = g.id;
+    this.draw();
+    try {
+      const url = await nomad.tv.addGame(g.id);
+      this.open({ url, title: g.title });
+      this.load();
+    } catch (err: any) {
+      this.toast(err?.message || `${g.title} wasn’t added`);
+    }
+    this.adding = '';
+    this.draw();
   }
 
   private row(title: string, cards: unknown[], more = '') {
@@ -535,9 +806,13 @@ export class App {
   private empty() {
     return html`<div class="empty">
       <h1>Nothing to watch here yet</h1>
-      <p>Add films, music, PDFs and books to ${this.space ? `${this.space}’s` : 'this Space’s'} Assets, and they show up here, on every computer in the Space.</p>
-      <button class="btn" data-first @click=${() => (location.href = 'nomad://assets/')}>Open Assets</button>
+      <p>Add films, music, PDFs and books to ${this.space ? `${this.space}’s` : 'this Space’s'} Assets${tvApp ? ' on your computer or phone' : ''}, and they show up here${tvApp ? '' : ', on every computer in the Space'}.</p>
+      ${this.assetsButton()}
     </div>`;
+  }
+
+  private assetsButton() {
+    return tvApp ? nothing : html`<button class="btn" data-first @click=${() => (location.href = 'nomad://assets/')}>Open Assets</button>`;
   }
 
   private hero(a: any) {
@@ -553,7 +828,7 @@ export class App {
     if (a.kind === 'video') this.heroFrame(a, going ? p.at : 0);
     const frame = a.kind === 'video' && this.still.key.startsWith(`${a.id}@`) ? this.still.el : null;
     return html`<div class="hero">
-        <div class="h-art ${shelf === 'video' ? '' : 'still'}">${frame || this.art(a)}</div>
+        <div class="h-art ${shelf === 'video' ? '' : 'still'}">${frame || this.art(a, true)}</div>
         <div class="h-shade"></div>
       </div>
       ${this.top()}
@@ -629,7 +904,7 @@ export class App {
           ${folders.map((f) => this.grid(f.split('/').join(' · '), inOrder(files.filter((a) => a.folder === f)), f))} ${this.grid('Notes', notes, 'notes')}`
         : html`<div class="empty small">
             <p>${nothingYet}</p>
-            <button class="btn" data-first @click=${() => (location.href = 'nomad://assets/')}>Open Assets</button>
+            ${this.assetsButton()}
           </div>`;
     }
     return html`${this.top()}
@@ -645,27 +920,24 @@ export class App {
     const pads = nomad.input.players();
     const part = (title: string, list: any[], row: string) =>
       list.length ? html`<section><h2>${title}</h2><div class="grid">${list.map((d) => this.appCard(d, row))}</div></section>` : nothing;
-    if (!this.apps.length)
-      return html`<div class="empty small">
-        <p>Drives in this Space’s library show up here. A game or an app made for a TV goes first.</p>
-        <button class="btn" data-first @click=${() => (location.href = 'nomad://library/')}>Open My Library</button>
-      </div>`;
     return html`<div class="pads">
         ${pads.length
           ? pads.map((p: any) => html`<span class="pad">${icon('pad')}Player ${p.player + 1}</span>`)
-          : html`<span class="pad off">${icon('pad')}Press a button on a controller to join. The keyboard works too.</span>`}
+          : html`<span class="pad off">${icon('pad')}Press a button on a controller to join. ${tvApp ? 'Your phone is one too: open Remote in Nomad on it.' : 'The keyboard works too.'}</span>`}
       </div>
       ${part('Games', this.apps.filter((d) => d.app?.kind === 'game'), 'games')}
+      ${this.games.length ? html`<section><h2>Add a game</h2><div class="grid">${this.games.map((g, i) => this.gameCard(g, !i && !this.apps.length))}</div></section>` : nothing}
       ${part('Apps', this.apps.filter((d) => d.app?.kind === 'app'), 'tvapps')}
       ${part(this.apps.some((d) => d.app) ? 'Other drives' : 'Drives', this.apps.filter((d) => !d.app), 'drives')}`;
   }
 
   private searchPage() {
     const words = queryWords(this.query);
-    const has = (t: string) => words.length && matchesWords(t, words);
-    let files = this.assets.filter((a) => shelfOf(a) && has(`${this.nameOf(a)} ${a.name} ${a.folder || ''} ${(a.tags || []).join(' ')}`));
-    let apps = this.apps.filter((d) => has(`${d.title} ${d.description}`));
-    if (!files.length && !apps.length) {
+    const named = new Set(this.named(this.query));
+    let files = this.assets.filter((a) => named.has(a));
+    let apps = this.apps.filter((d) => named.has(d));
+    const said = this.asked?.words === this.query.trim() ? this.asked : null;
+    if (!named.size) {
       // Nothing has every word: what comes close, since words are often heard or typed a little wrong.
       const near = new Set(matchSpoken(this.query, this.things()).map((t: any) => t.item));
       files = this.assets.filter((a) => near.has(a));
@@ -692,15 +964,41 @@ export class App {
               this.draw();
             }}
             @keydown=${(e: KeyboardEvent) => {
-              if (e.key === 'Enter') this.root.querySelector<HTMLElement>('.rows .card')?.focus();
+              if (e.key !== 'Enter') return;
+              e.preventDefault(); // or the same Enter opens what it lands on
+              this.root.querySelector<HTMLElement>('.rows .card')?.focus();
             }}
           />
-          <button class="round small" aria-label="Say what to search for" title="Say what to search for" @click=${() => this.listen('field')}>${icon('mic')}</button>
+          ${tvApp
+            ? nothing
+            : html`<button class="round small" aria-label="Say what to search for" title="Say what to search for" @click=${() => this.listen('field')}>${icon('mic')}</button>`}
         </label>
-        ${none ? html`<p class="none">Nothing here matches “${this.query}”.</p>` : nothing} ${this.grid('Movies and videos', of('video'), 's-video')}
+        ${none && !said ? html`<p class="none">Nothing here has “${this.query}” in its name.</p>` : nothing}
+        ${words.length && !named.size && this.canAsk ? this.askPart(said) : nothing}
+        ${this.grid('Movies and videos', of('video'), 's-video')}
         ${this.grid('Music', of('audio'), 's-audio')} ${this.grid('Reading', of('read'), 's-read')}
         ${apps.length ? html`<section><h2>Games and apps</h2><div class="grid">${apps.map((d) => this.appCard(d, 's-apps'))}</div></section>` : nothing}
       </div>`;
+  }
+
+  private askPart(said: App['asked']) {
+    const button = (label: string) => html`<button class="btn" data-key="ask" @click=${() => this.ask()}>${icon('spark')}${label}</button>`;
+    if (!said)
+      return html`<section class="ask">
+        ${button('Ask your AI')}
+        <p>It picks from the names and details of what’s here. It doesn’t get the files.</p>
+      </section>`;
+    if (said.busy) return html`<section class="ask" aria-busy="true"><button class="btn" data-key="ask">${icon('spark')}Your AI is choosing…</button></section>`;
+    if (said.error || !said.items.length)
+      return html`<section class="ask">
+        ${button('Ask again')}
+        <p role="status">${said.error || said.why || 'Your AI found nothing here that fits.'}</p>
+      </section>`;
+    return html`<section class="ask">
+      <h2>Your AI suggests</h2>
+      ${said.why ? html`<p role="status">${said.why}</p>` : nothing}
+      <div class="grid">${said.items.map((a) => (a.url ? this.appCard(a, 'ask') : this.card(a, 'ask')))}</div>
+    </section>`;
   }
 
   private chooserSheet() {

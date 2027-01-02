@@ -20,6 +20,7 @@ const EXT_MIME: Record<string, string> = {
   jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', gif: 'image/gif', webp: 'image/webp', avif: 'image/avif',
   bmp: 'image/bmp', svg: 'image/svg+xml', heic: 'image/heic', heif: 'image/heif', ico: 'image/x-icon', tif: 'image/tiff', tiff: 'image/tiff',
   mp4: 'video/mp4', m4v: 'video/mp4', webm: 'video/webm', mov: 'video/quicktime', ogv: 'video/ogg', mkv: 'video/x-matroska', '3gp': 'video/3gpp',
+  mts: 'video/mp2t', m2ts: 'video/mp2t', avi: 'video/x-msvideo', mpg: 'video/mpeg', mpeg: 'video/mpeg', wmv: 'video/x-ms-wmv',
   mp3: 'audio/mpeg', m4a: 'audio/mp4', aac: 'audio/aac', wav: 'audio/wav', ogg: 'audio/ogg', oga: 'audio/ogg', opus: 'audio/opus', flac: 'audio/flac', weba: 'audio/webm',
   pdf: 'application/pdf',
   md: 'text/markdown', markdown: 'text/markdown',
@@ -94,9 +95,9 @@ export function kindOf (mime: string, name = '') {
   return 'other'
 }
 
-// Kinds a thumbnail can be made for: a picture, a frame of a video, a PDF's first page, a book's
+// Kinds a thumbnail can be made for: a picture, a frame of a video, the cover in a song's tags, a PDF's first page, a book's
 // cover, a 3D model drawn from the front and a little above.
-export const THUMB_KINDS = ['image', 'video', 'pdf', 'book', 'model']
+export const THUMB_KINDS = ['image', 'video', 'audio', 'pdf', 'book', 'model']
 
 // An Asset with no thumbnail that one could be made for (shared/assets.mjs needsThumb).
 export function needsThumb (rec: { thumb?: boolean, kind?: string, mime?: string, name?: string } | null | undefined) {

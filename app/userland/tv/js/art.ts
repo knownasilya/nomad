@@ -6,6 +6,7 @@ const PATHS: Record<string, any> = {
   play: svg`<path d="M7 4.5v15l12.5-7.5z" fill="currentColor"/>`,
   pause: svg`<path d="M7 4.5h3.5v15H7zM13.5 4.5H17v15h-3.500z" fill="currentColor"/>`,
   search: svg`<circle cx="11" cy="11" r="6.5"/><path d="M16 16l5 5"/>`,
+  spark: svg`<path d="M11 3.500 13 9.500 19 11.500 13 13.500 11 19.500 9 13.500 3 11.500 9 9.500ZM18.500 3v4M16.500 5h4M19 17v3.500M17.250 18.750h3.500"/>`,
   mic: svg`<rect x="9" y="2.5" width="6" height="11.5" rx="3"/><path d="M5.500 11.500a6.500 6.500 0 0 0 13 0M12 18v3.500"/>`,
   full: svg`<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>`,
   unfull: svg`<path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"/>`,
@@ -21,6 +22,7 @@ const PATHS: Record<string, any> = {
   prev: svg`<path d="M19 5L8.500 12 19 19z" fill="currentColor"/><path d="M5 5v14"/>`,
   speed: svg`<path d="M4 17a9 9 0 1 1 16 0"/><path d="M12 14l4-5"/>`,
   close: svg`<path d="M6 6l12 12M18 6L6 18"/>`,
+  plus: svg`<path d="M12 5v14M5 12h14"/>`,
   check: svg`<path d="M5 12.500l4.500 4.500L19 7.500"/>`,
   film: svg`<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M10 9.500v5l4.500-2.500z" fill="currentColor"/>`,
   music: svg`<path d="M9 18V5.500l10.500-2V16"/><circle cx="6.500" cy="18" r="2.500"/><circle cx="17" cy="16" r="2.500"/>`,
@@ -32,10 +34,12 @@ const PATHS: Record<string, any> = {
 export const icon = (name: string) =>
   html`<svg class="ic" viewBox="0 0 24 24" aria-hidden="true">${PATHS[name]}</svg>`;
 
+// The phone and TV app's logo is blue, desktop's brown.
+const [ROUND, BARS] = 'ReactNativeWebView' in window ? ['#1f2a86', '#8d93c4'] : ['#5a2e17', '#a58a80'];
 export const LOGO = html`<svg class="logo" viewBox="0 0 256 256" role="img" aria-label="Nomad">
-  <circle cx="128" cy="128" r="128" fill="#5a2e17" />
-  <path d="M72 88L108 146V194H72Z" fill="#a58a80" />
-  <path d="M148 62H185V168L148 108Z" fill="#a58a80" />
+  <circle cx="128" cy="128" r="128" fill=${ROUND} />
+  <path d="M72 88L108 146V194H72Z" fill=${BARS} />
+  <path d="M148 62H185V168L148 108Z" fill=${BARS} />
   <path d="M72 62H110L185 194H147Z" fill="#f1ebe8" />
 </svg>`;
 

@@ -17,8 +17,8 @@ const DIR = path.join(process.cwd(), 'app/drive-templates')
 beforeAll(() => setTemplatesDir(DIR))
 
 describe('drive templates', () => {
-  it('offers Blank first, then Document, then the gallery apps', () => {
-    expect(DRIVE_TEMPLATES.map((t) => t.id)).toEqual(['blank', 'document', 'blog', 'website', 'photo-album', 'forum'])
+  it('offers Blank first, then Document, then the gallery apps and the games', () => {
+    expect(DRIVE_TEMPLATES.map((t) => t.id)).toEqual(['blank', 'document', 'blog', 'website', 'photo-album', 'forum', 'chess', 'magpies', 'moonbeam'])
     expect(getTemplate().id).toBe('blank')
     expect(getTemplate(undefined).id).toBe('blank')
     expect(() => getTemplate('nope')).toThrow(/Unknown drive template/)

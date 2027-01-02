@@ -35,20 +35,24 @@ export const FRAME = Object.freeze({
   LEAVE: 'leave',
 });
 
-const PAIRED_FLAG = '_nomadNoteLivePaired:';
+const PAIRED_FLAG = '_nomadLinkPaired:';
 const KEY_RE = /^[0-9a-f]{64}$/;
 const HEX_RE = /^[0-9a-f]+$/;
 const ID_RE = /^[a-z0-9-]{1,40}$/;
 // A frame bigger than this is dropped: a Note is at most 100,000 characters.
 export const MAX_FRAME = 1_000_000;
 
+// A Device that just paired may connect before its record has synced here: it is asked again a few
+// times before it is left out until the next connection.
+const ASK_AGAIN_MS = [1500, 5000, 20000, 60000];
+
 function noop(..._args) {}
 
 // What a Device signs to answer a CHALLENGE. The protocol name keeps the signature from passing as
 // any other protocol's proof (the AI Bridge signs bare 32-byte nonces), and the connection's Noise
 // handshake hash, which both ends share, keeps it from being relayed onto another connection.
-export function proofMessage(nonceHex, handshakeHex) {
-  return `${NOTE_LIVE_PROTOCOL}\n${nonceHex}\n${handshakeHex || ''}`;
+export function proofMessage(nonceHex, handshakeHex, protocol = NOTE_LIVE_PROTOCOL) {
+  return `${protocol}\n${nonceHex}\n${handshakeHex || ''}`;
 }
 
 export function encodeFrame(b4a, frame) {
@@ -56,7 +60,8 @@ export function encodeFrame(b4a, frame) {
 }
 
 // The frame, or null when it's malformed. A peer must never break the channel on bad bytes.
-export function decodeFrame(b4a, buf) {
+// `decodeOther(f)` reads the frames of a link that isn't a Note's (shared/remote-pad.mjs).
+export function decodeFrame(b4a, buf, decodeOther = null) {
   try {
     if (!buf || buf.length > MAX_FRAME) return null;
     const f = JSON.parse(b4a.toString(buf));
@@ -75,6 +80,9 @@ export function decodeFrame(b4a, buf) {
           : null;
       case FRAME.OK:
         return { t: f.t };
+    }
+    if (decodeOther) return decodeOther(f);
+    switch (f.t) {
       case FRAME.OPEN:
         return Array.isArray(f.ids)
           ? {
@@ -109,6 +117,12 @@ export function decodeFrame(b4a, buf) {
  * onPeer(deviceKey, up)    a checked Device connected (up) or went
  * onFrame(deviceKey, f)    an OPEN/JOIN/WANT/STATE/MSG/LEAVE frame from a checked Device
  * openIds()                the Notes open here, sent to each Device once it checks out
+ *
+ * Another link between the same Devices with the same proof (the phone as a remote, remote-pad.mjs)
+ * gives its own `protocol`, `decodeOther` and `hello`.
+ * protocol                 its Protomux protocol, which its proofs name
+ * decodeOther(f)           its frame, cleaned, or null
+ * hello()                  the first frame to each Device once it checks out, or null for none
  */
 export function createNoteLink({
   swarm,
@@ -123,8 +137,12 @@ export function createNoteLink({
   onPeer = noop,
   onFrame = noop,
   openIds = () => [],
+  protocol = NOTE_LIVE_PROTOCOL,
+  decodeOther = null,
+  hello = () => ({ t: FRAME.OPEN, ids: openIds() }),
   log = noop,
 }) {
+  const pairedFlag = `${PAIRED_FLAG}${protocol}:`;
   const channels = new Set(); // every open channel's peer state
   const byDevice = new Map(); // deviceKey -> peer, once checked
   let installed = false;
@@ -147,9 +165,9 @@ export function createNoteLink({
       if (!vaultKey || !deviceKey) return;
       const mux = Protomux.from(conn);
       const id = b4a.from(vaultKey, 'hex');
-      if (!mux[PAIRED_FLAG + vaultKey]) {
-        mux[PAIRED_FLAG + vaultKey] = true;
-        mux.pair({ protocol: NOTE_LIVE_PROTOCOL, id }, () => openChannel(mux, id, deviceKey, conn));
+      if (!mux[pairedFlag + vaultKey]) {
+        mux[pairedFlag + vaultKey] = true;
+        mux.pair({ protocol, id }, () => openChannel(mux, id, deviceKey, conn));
       }
       openChannel(mux, id, deviceKey, conn);
     } catch (err) {
@@ -168,9 +186,11 @@ export function createNoteLink({
       checked: false,
       accepted: false,
       up: false,
+      tries: 0,
+      again: null,
     };
     const channel = mux.createChannel({
-      protocol: NOTE_LIVE_PROTOCOL,
+      protocol,
       id,
       messages: [
         {
@@ -181,10 +201,10 @@ export function createNoteLink({
         },
       ],
       onopen() {
-        peer.nonce = randomHex();
-        sendRaw(peer, { t: FRAME.CHALLENGE, nonce: peer.nonce });
+        challenge(peer);
       },
       onclose() {
+        clearTimeout(peer.again);
         channels.delete(peer);
         if (peer.up && byDevice.get(peer.deviceKey) === peer) {
           byDevice.delete(peer.deviceKey);
@@ -198,6 +218,11 @@ export function createNoteLink({
     channel.open();
   }
 
+  function challenge(peer) {
+    peer.nonce = randomHex();
+    sendRaw(peer, { t: FRAME.CHALLENGE, nonce: peer.nonce });
+  }
+
   function sendRaw(peer, frame) {
     try {
       peer.channel.messages[0].send(encodeFrame(b4a, frame));
@@ -205,13 +230,13 @@ export function createNoteLink({
   }
 
   async function onMessage(peer, ownKey, buf) {
-    const f = decodeFrame(b4a, buf);
+    const f = decodeFrame(b4a, buf, decodeOther);
     if (!f) return;
     if (f.t === FRAME.CHALLENGE) {
       sendRaw(peer, {
         t: FRAME.AUTH,
         deviceKey: ownKey,
-        sig: await sign(proofMessage(f.nonce, peer.hs)),
+        sig: await sign(proofMessage(f.nonce, peer.hs, protocol)),
       });
       return;
     }
@@ -219,8 +244,10 @@ export function createNoteLink({
       const nonce = peer.nonce;
       peer.nonce = null; // one answer per challenge
       if (!nonce || peer.checked || f.deviceKey === ownKey) return;
-      if (!(await verify(f.deviceKey, proofMessage(nonce, peer.hs), f.sig))) {
-        log('note-live auth failed', f.deviceKey.slice(0, 8));
+      if (!(await verify(f.deviceKey, proofMessage(nonce, peer.hs, protocol), f.sig))) {
+        log(`${protocol} auth failed`, f.deviceKey.slice(0, 8));
+        const wait = ASK_AGAIN_MS[peer.tries++];
+        if (wait && channels.has(peer)) peer.again = setTimeout(() => challenge(peer), wait);
         return;
       }
       peer.deviceKey = f.deviceKey;
@@ -242,7 +269,8 @@ export function createNoteLink({
     const old = byDevice.get(peer.deviceKey);
     byDevice.set(peer.deviceKey, peer);
     if (!old) onPeer(peer.deviceKey, true);
-    sendRaw(peer, { t: FRAME.OPEN, ids: openIds() });
+    const first = hello();
+    if (first) sendRaw(peer, first);
   }
 
   // Send to one checked Device. False when it isn't connected.

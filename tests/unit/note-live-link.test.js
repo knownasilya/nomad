@@ -121,6 +121,22 @@ describe('note-live link', () => {
     sa.destroy()
   })
 
+  it('asks again when a Device just paired and its record hasn’t synced yet', async () => {
+    const ka = crypto.keyPair()
+    const kb = crypto.keyPair()
+    const members = new Set([b4a.toString(ka.publicKey, 'hex')])
+    const A = device(members, ka)
+    const B = device(new Set([b4a.toString(ka.publicKey, 'hex')]), kb)
+    const [sa, sb] = pipePair()
+    A.swarm.connect(sa)
+    B.swarm.connect(sb)
+    await new Promise((r) => setTimeout(r, 300))
+    expect(A.link.devices()).toEqual([])
+    members.add(B.key)
+    await until(() => A.link.devices().length && B.link.devices().length)
+    sa.destroy()
+  })
+
   it('refuses a Device that names a listed key it can’t sign for', async () => {
     const ka = crypto.keyPair()
     const kb = crypto.keyPair()

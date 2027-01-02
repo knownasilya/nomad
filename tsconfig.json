@@ -38,6 +38,7 @@
     "app/types/**/*",
     "app/userland/assets/js/model/**/*",
     "app/userland/tv/js/**/*",
+    "app/userland/app-stdlib/read-aloud/**/*",
     "shared/**/*"
   ],
   "exclude": [

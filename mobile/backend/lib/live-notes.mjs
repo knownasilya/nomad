@@ -125,24 +125,33 @@ export function createPhoneLiveNotes ({ swarm, store, getVault, libraryOf = asyn
     }
   }
 
+  // A link between the Devices the Vault lists, each proving its Vault writer key. The phone as a
+  // remote (lib/remote-pad.mjs) has one too, on a protocol of its own.
+  function vaultLink (opts) {
+    return createNoteLink({
+      swarm,
+      Protomux,
+      c,
+      b4a,
+      getVaultKey: vaultKeyHex,
+      getDeviceKey: deviceKeyHex,
+      randomHex,
+      sign: async (message) => {
+        const kp = getVault()?.local?.keyPair
+        if (!kp?.secretKey) return ''
+        return b4a.toString(crypto.sign(b4a.from(message), kp.secretKey), 'hex')
+      },
+      verify: verifyDevice,
+      log,
+      ...opts
+    })
+  }
+
   let link = null
   function install () {
     if (!swarm) return
     if (!link) {
-      link = createNoteLink({
-        swarm,
-        Protomux,
-        c,
-        b4a,
-        getVaultKey: vaultKeyHex,
-        getDeviceKey: deviceKeyHex,
-        randomHex,
-        sign: async (message) => {
-          const kp = getVault()?.local?.keyPair
-          if (!kp?.secretKey) return ''
-          return b4a.toString(crypto.sign(b4a.from(message), kp.secretKey), 'hex')
-        },
-        verify: verifyDevice,
+      link = vaultLink({
         openIds: () => notes.openIds(),
         onPeer: (key, up) => notes.onPeer(key, up),
         onFrame: (key, f) => notes.onFrame(key, f).catch((err) => console.log('[notes-live] frame failed', err && err.message)),
@@ -249,6 +258,8 @@ export function createPhoneLiveNotes ({ swarm, store, getVault, libraryOf = asyn
     install,
     reset,
     handle,
+    vaultLink,
+    me,
     // The Vault (or a Space Library) changed: the leader folds a change made elsewhere in.
     recordsChanged: () => router.recordsChanged(),
     // The Vault's list of Spaces changed: open or close their links.

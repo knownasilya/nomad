@@ -3,6 +3,7 @@ import { describe, it, expect, vi } from 'vitest'
 import fs from 'fs'
 import vm from 'vm'
 import { createInput } from '../../shared/page-input.mjs'
+import { gamepadShape } from '../../shared/remote-pad.mjs'
 import { inputShim, OUT } from '../../scripts/build-page-input.mjs'
 import { INPUT_SHIM } from '../../mobile/lib/inputShim.ts'
 
@@ -121,6 +122,49 @@ describe('controllers', () => {
     g.vibrationActuator = { playEffect: vi.fn(async () => 'complete') }
     expect(await input.rumble(0, { ms: 99999, strong: 3 })).toBe(true)
     expect(g.vibrationActuator.playEffect).toHaveBeenCalledWith('dual-rumble', { duration: 5000, strongMagnitude: 1, weakMagnitude: 0.6 })
+  })
+})
+
+describe('a phone as a controller (ADR-0064)', () => {
+  const phone = (id, state = {}) => gamepadShape({ id, name: 'Pixel', ...state })
+
+  it('takes the first free place, and says each press as it comes, between frames too', () => {
+    const { win, pads } = page()
+    const extra = { pads: [] }
+    const input = createInput(win, undefined, extra)
+    expect(extra.used).toBeUndefined()
+    const seen = log(input)
+    input.on('connect', (e) => seen.push(`hi ${e.name} ${e.player}`))
+    expect(extra.used).toBe(true)
+    pads[0] = pad()
+    const say = (...list) => { extra.pads = list; extra.wake() }
+    say(phone('a', { buttons: ['ok'] }))
+    say(phone('a'))
+    say(phone('a', { buttons: ['play'] }), phone('b', { x: 1 }))
+    expect(seen).toEqual(['hi Pad 0', 'hi Pixel 1', '1+ok', '1-ok', '1+play', 'hi Pixel 2', '2+right'])
+    expect(input.players()).toEqual([{ player: 0, name: 'Pad' }, { player: 1, name: 'Pixel' }, { player: 2, name: 'Pixel' }])
+    expect(input.read(1).play).toBe(true)
+    expect(input.read(2).stick).toEqual({ x: 1, y: 0 })
+    say(phone('b', { x: 1 }))
+    expect(seen.slice(7)).toEqual(['1-play']) // b keeps its place
+    expect(input.players().map((p) => p.player)).toEqual([0, 2])
+  })
+
+  it('gives its place up to a controller that has it', () => {
+    const { win, pads } = page()
+    const extra = { pads: [phone('a')] }
+    const input = createInput(win, undefined, extra)
+    expect(input.players()).toEqual([{ player: 0, name: 'Pixel' }])
+    pads[0] = pad()
+    expect(input.players()).toEqual([{ player: 0, name: 'Pad' }, { player: 1, name: 'Pixel' }])
+  })
+
+  it('a real controller’s button 17 is never Play', () => {
+    const { win, pads } = page()
+    const input = createInput(win)
+    pads[0] = pad()
+    pads[0].buttons[17] = { pressed: true, value: 1 }
+    expect(input.read(0).play).toBe(false)
   })
 })
 

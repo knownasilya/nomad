@@ -212,7 +212,7 @@ export class HistoryApp extends LitElement {
         (d) => html`
           <div class="device">
             <div class="device-heading">
-              <i class="fas fa-fw ${d.platform === 'mobile' ? 'fa-mobile-alt' : 'fa-laptop'}"></i>
+              <i class="fas fa-fw ${d.platform === 'mobile' ? 'fa-mobile-alt' : d.platform === 'tv' ? 'fa-tv' : 'fa-laptop'}"></i>
               <span class="device-name">${d.name}</span>
               <span class="device-when">
                 ${d.connected

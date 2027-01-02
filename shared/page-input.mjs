@@ -12,8 +12,11 @@
 /**
  * @param {any} win        the page's window
  * @param {() => void} [onUse]  called once, when the page first uses it
+ * @param {{ pads: any[], used?: boolean, wake?: () => void }} [extra]  controllers the browser doesn't
+ *   know of, in the Gamepad API's shape but with an `id` of their own for an index: the user's phone
+ *   (fg/webview-preload/phone-remote.ts). `wake()` after changing one reads it at once.
  */
-export function createInput (win, onUse) {
+export function createInput (win, onUse, extra) {
   const doc = win.document
   // The standard layout (w3.org/TR/gamepad): index -> button.
   const PAD = ['ok', 'back', 'x', 'y', 'l1', 'r1', 'l2', 'r2', 'view', 'menu', 'l3', 'r3', 'up', 'down', 'left', 'right', 'home']
@@ -64,6 +67,7 @@ export function createInput (win, onUse) {
     // Chromium shows a page a controller once one of its buttons is pressed there.
     win.addEventListener('gamepadconnected', poll)
     win.addEventListener('gamepaddisconnected', poll)
+    if (extra) extra.used = true
     poll()
     if (onUse) try { onUse() } catch (err) { win.console.error(err) }
   }
@@ -112,8 +116,30 @@ export function createInput (win, onUse) {
   // =
 
   function gamepads () {
-    try { return Array.from(win.navigator.getGamepads() || []).filter((g) => g && g.connected !== false) } catch { return [] } // the page's frame may not be allowed them
+    let list = []
+    try { list = Array.from(win.navigator.getGamepads() || []).filter((g) => g && g.connected !== false) } catch {} // the page's frame may not be allowed them
+    return extra && extra.pads.length ? list.concat(extraPads(list)) : list
   }
+
+  // Each of the extra ones takes the first free place and keeps it, until a controller comes that has it.
+  const places = new Map() // id -> player
+  function extraPads (list) {
+    const taken = new Set(list.map((g) => g.index))
+    for (const [id, player] of Array.from(places)) {
+      if (taken.has(player) || !extra.pads.some((p) => p.id === id)) places.delete(id)
+      else taken.add(player)
+    }
+    return extra.pads.map((p) => {
+      let player = places.get(p.id)
+      if (player === undefined) {
+        for (player = 0; taken.has(player);) player++
+        taken.add(player)
+        places.set(p.id, player)
+      }
+      return { ...p, id: p.name, index: player }
+    })
+  }
+  if (extra) extra.wake = () => { if (used) poll() }
 
   const stick = (v) => (Math.abs(v || 0) < DEAD ? 0 : Math.max(-1, Math.min(1, v)))
 
@@ -123,6 +149,8 @@ export function createInput (win, onUse) {
       const b = g.buttons[i]
       if (b && (b.pressed || b.value > 0.5)) down.add(PAD[i])
     }
+    // A phone's Play (a controller has none: some have their touchpad at 17).
+    if (g.remote && g.buttons[PAD.length] && g.buttons[PAD.length].pressed) down.add('play')
     const x = (g.axes && g.axes[0]) || 0
     const y = (g.axes && g.axes[1]) || 0
     for (const [dir, v] of [['left', -x], ['right', x], ['up', -y], ['down', y]]) {
